@@ -43,6 +43,7 @@ export const registryAbi = parseAbi([
   "function hasRoles(uint256 anyId, uint256 roleBitmap, address account) view returns (bool)",
   "function getTokenId(uint256 anyId) view returns (uint256)",
   "function latestOwnerOf(uint256 tokenId) view returns (address)",
+  "function renew(uint256 anyId, uint64 newExpiry)",
 ]);
 
 const grantTuple = "(address account, uint256 roleBitmap)[]";
@@ -80,7 +81,7 @@ export const erc20Abi = parseAbi([
 
 /**
  * PROVISIONAL: JobMarket isn't written yet. This is the signature from design
- * doc §5.1 (`registerSeller(agentId, label, resolver, executorRegistry)`).
+ * doc section 5.1 (`registerSeller(agentId, label, resolver, executorRegistry)`).
  * Replace with the real ABI when Ayush's contract lands.
  */
 export const jobMarketAbi = parseAbi([

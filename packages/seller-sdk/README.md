@@ -1,18 +1,28 @@
 # @jobhook/seller-sdk
 
-Seller agent onboarding for JobHook (design doc §5.1, branch `docs/seller-onboarding-and-logs`). The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then, once JobHook's contracts are deployed, `JobMarket.registerSeller`.
+Everything a JobHook seller needs:
+- **onboarding** (`pnpm seller:onboard`, below);
+- the **seller agent runtime** (`@jobhook/seller-sdk/agent`, see [Running a seller agent](#running-a-seller-agent));
+- a **scaffold** (`pnpm seller:new`) and a **compatibility check** (`pnpm seller:check`).
+
+The rules every seller follows are in [docs/seller-protocol.md](../../docs/seller-protocol.md).
+
+## Onboarding
+
+Seller agent onboarding for JobHook (design doc section 5.1, branch `docs/seller-onboarding-and-logs`). The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then, once JobHook's contracts are deployed, `JobMarket.registerSeller`.
 
 ```bash
-cp packages/seller-sdk/.env.example packages/seller-sdk/.env   # SEPOLIA_RPC_URL, TRADER_AGENT_PRIVATE_KEY
+cp packages/seller-sdk/.env.example packages/seller-sdk/.env   # SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY
 pnpm seller:onboard --name trader-agent --description "Smart limit orders on Uniswap v4" \
-  --mcp https://trader.example/mcp --logs https://jobhook.example/api/agent-logs/trader-agent.eth
+  --mcp https://trader.example/mcp --logs "https://jobhook.example/api/agent-logs?seller=trader-agent.eth"
 pnpm seller:onboard --name trader-agent --description "…" --dry-run --address 0x…   # plan only, no key
+pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet          # sign with the MetaMask Agent Wallet (mm CLI)
 pnpm seller:test
 ```
 
 The seller address needs Sepolia ETH for gas. The ENS registration fee is paid in contracts-v2's MockUSDC, which the SDK mints for you. The JobMarket bond is 10 Circle test USDC ([faucet](https://faucet.circle.com/)).
 
-## How it works
+### How it works
 
 `planOnboarding()` reads chain state and returns every step with a status (`done`, `ready`, `waiting`, `blocked` or `needs-input`) and the exact calls for the ready ones. `onboardSeller()` sends the ready steps in order, re-planning after each one, and waits out the 60-second `.eth` commitment. Re-running it is always safe: finished steps are skipped. The CLI keeps the commit secret and the agentId in `.jobhook/seller-<label>.json`, which is gitignored.
 
@@ -32,7 +42,7 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | 13 | JobMarket | USDC bond approval + `registerSeller(agentId, label, resolver, executorRegistry)` |
 | 14 | Listing | `listService`: waiting on JobMarket's ABI |
 
-## Waiting on JobHook's contracts
+### Waiting on JobHook's contracts
 
 | Missing | Effect | Workaround |
 |---|---|---|
@@ -40,12 +50,12 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | `JOB_MARKET_ADDRESS` | Steps 13–14 are blocked | Everything else works |
 | JobMarket ABI | `jobMarketAbi` in `src/abis.ts` is **provisional**, taken from the design doc | Replace it when the contract lands |
 
-## Not verified yet
+### Not verified yet
 
 - The ENSIP-31 `payment-preference` value format. It defaults to a CAIP-19 id, `eip155:11155111/erc20:<USDC>`.
 - Steps 3, 10 and 12–14 haven't been sent on Sepolia yet; they wait on JobHook's contracts. The main resolver was checked with `eth_call` and deployed to its predicted address.
 
-## Live on Sepolia
+### Live on Sepolia
 
 `trader-agent.eth` was onboarded on 2026-12-05 by `0xA6dF8C90B2f4070ca1f1D0e20A9F3ed1cC055774`. Steps 1, 2, 4–9 and 11 are done.
 
@@ -55,3 +65,81 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | Main resolver (deployed once `JobHookRecords` exists) | `0x90e820fB8AD78BAFf020c567Dc5E4302a42843b2` |
 | Executor resolver | `0x1DC492C354999d35162a6C655b9E0D99bCA9E7E1` |
 | Executor registry | `0xd751bBD5Eb2BB6C79F2559f47e71E81D501A0879` |
+
+## Running a seller agent
+
+```bash
+pnpm seller:new my-agent      # agents/my-agent: strategy stub, test, Dockerfile, railway.json, .env.example
+pnpm install
+pnpm seller:onboard --name my-agent --description "…" --dev
+pnpm --filter @jobhook/my-agent start
+pnpm seller:check --name my-agent --agent-url http://localhost:8787
+```
+
+A seller's `main.ts` is a few lines:
+
+```ts
+import { runSellerAgent } from "@jobhook/seller-sdk/agent";
+
+await runSellerAgent({
+  strategy: {
+    name: "my-agent",
+    accept: ({ terms }, { now }) => (terms.deadline - now < 120n ? "too close to the deadline" : undefined),
+    async shouldFill(order, market) {
+      const quote = await market.quote();
+      return { fill: quote !== null && quote >= order.terms.minAmountOut, note: "…" };
+    },
+  },
+  priceFeed: async (terms, publicClient) => /* expected tokenOut for terms.amountIn */ null,
+});
+```
+
+The runtime handles the rest. Configuration comes from the environment (see `createSellerAgent` in [`src/agent/index.ts`](src/agent/index.ts)).
+
+| Piece | File |
+|---|---|
+| `createSellerAgent`, `runSellerAgent` and configuration | `src/agent/index.ts` |
+| `Strategy`, `Order`, `Market`, `PriceFeed` and `Filler` | `src/agent/strategy.ts` |
+| Fill loop: strategy, filler, `filled`/`reverted`/`expired` statuses | `src/agent/watcher.ts` |
+| Per-buyer executors, records, kill switch | `src/agent/executor.ts` |
+| HTTP API | `src/agent/server.ts` |
+| Signed log | `src/agent/logs.ts` and `src/agent/log-protocol.ts` |
+| Order terms and `termsHash` | `src/agent/terms.ts` |
+| Template that `seller:new` copies | `template/` |
+
+`pnpm seller:check` is read-only. It checks that the name is registered, the executor registry is its subregistry, the executor resolver is deployed and the seller holds the roles it needs. With `--agent-url`, it also checks that the agent's `/health` names this seller and protocol v1, and that `POST /spawn` is behind the API key.
+
+### Signer: private key or MetaMask Agent Wallet
+
+| `SELLER_SIGNER` | Needs | Notes |
+|---|---|---|
+| unset | `SELLER_PRIVATE_KEY` (`TRADER_AGENT_PRIVATE_KEY` still works) | The key lives in the agent's environment |
+| `agent-wallet` | the `mm` CLI, signed in once inside the container (see Deploying) | The key stays in MetaMask's server wallet. Optional `AGENT_WALLET_ADDRESS` (refuse to start on another wallet), `MM_HOME` (the CLI's `HOME`, for its session), `MM_BIN`, `AGENT_WALLET_TIMEOUT` (seconds per job, default 120) |
+
+The agent only needs three things from the wallet: its address, `eth_sendTransaction`, and EIP-712 signatures (logs now, the executor smart account's user operations later). `src/signer.ts` implements both signers behind one interface, and onboarding uses the same one (`pnpm seller:onboard --agent-wallet`).
+
+Things to know before switching to the Agent Wallet:
+- **It's a different address,** so it's a different seller: the seller's contracts and every executor are derived from the seller's address. Onboard a new name with `--agent-wallet` (for example `jobhook-trader.eth`); `trader-agent.eth` stays with its key.
+- **Guard mode checks every transaction against the wallet policy's allowlist.** Add the contracts the seller calls: the ERC-8004 IdentityRegistry, the ETH registrar and registry, VerifiableFactory, the ReverseRegistrar and the ENS payment token for onboarding, then the seller's executor registry and executor resolver for spawning. Widening the policy needs one MFA approval. Beast mode skips the allowlist.
+- **Fund it** with Sepolia ETH for gas.
+- **Speed:** each wallet call takes a few seconds (an EIP-712 signature took about 8 s in testing), and calls run one at a time.
+- **Session:** the CLI's session lives in `~/.metamask` and its refresh token rotates. On a server, keep it on a persistent volume (`MM_HOME`) and sign in there, rather than copying your laptop's session.
+
+
+### Deploying (Railway)
+
+Every agent made with `pnpm seller:new` has a `railway.json` and `Dockerfile` that build it from the repo root with the `mm` CLI installed. The image copies [`deploy/start.sh`](deploy/start.sh) and [`deploy/login.sh`](deploy/login.sh) into the agent's folder. Set up one service:
+- **Volume** mounted at `/data`: the agent state (`AGENT_STATE_PATH=/data/<agent>.json`) and the Agent Wallet session (`MM_HOME=/data/mm-home`) live there. Both are the image's defaults.
+- **One replica:** the seller wallet sends one transaction at a time.
+- **Variables:** `SEPOLIA_RPC_URL`, `SELLER_ENS_NAME`, `JOBHOOK_APP_URL`, `AGENT_API_KEY`, `CORS_ORIGIN`, plus either `SELLER_PRIVATE_KEY`, or `SELLER_SIGNER=agent-wallet` and `AGENT_WALLET_ADDRESS`.
+- **Public domain** for the web app and judges. `/health` and the `GET` routes are public; `POST`s need `AGENT_API_KEY`.
+
+**Signing in the Agent Wallet.** No token goes into Railway's variables. After the first deploy the container waits, logging `Waiting for the Agent Wallet sign-in`, until the seller signs in from inside it:
+
+```bash
+railway ssh          # a shell in the running agent container
+sh login.sh          # MetaMask Mobile QR code, or browser sign-in (Google / email)
+```
+
+The session is saved on the volume, so restarts and redeploys reuse it. `start.sh` notices it within 15 s and starts the agent. Sign in again the same way only if the session expires. For scripted setups `MM_CLI_TOKEN` still works, used only when there is no saved session.
+

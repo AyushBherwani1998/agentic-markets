@@ -185,6 +185,12 @@ export function parseSubmission(body: unknown, nowSeconds: number): ParseResult 
 export type VerifyDeps = {
   /** addr(60) of an ENS name, or null if unset. */
   resolveAddress: (name: string) => Promise<Address | null>;
+  /**
+   * Registry owner of the name, used only when it doesn't resolve: a seller
+   * whose resolver isn't deployed yet (it waits on JobHookRecords) can still
+   * sign its log with the key that owns the name.
+   */
+  resolveOwner?: (name: string) => Promise<Address | null>;
   /** EIP-712 check for EOAs and smart accounts (ERC-1271 / ERC-6492). */
   verifyTypedData: (args: {
     address: Address;
@@ -200,18 +206,23 @@ export type VerifyResult =
   | { ok: true; signer: Address }
   | { ok: false; error: string; status: 400 | 401 | 422 };
 
-/** The signer must be the address the seller's ENS name resolves to. */
+/**
+ * The signer must be the address the seller's ENS name resolves to, or, if
+ * the name resolves to nothing, the name's owner in the ENS registry.
+ */
 export async function verifySubmission(
   message: AgentLogMessage,
   signature: Hex,
   deps: VerifyDeps,
 ): Promise<VerifyResult> {
-  const signer = await deps.resolveAddress(message.seller);
+  const signer =
+    (await deps.resolveAddress(message.seller)) ??
+    (deps.resolveOwner ? await deps.resolveOwner(message.seller) : null);
   if (!signer || !isAddress(signer)) {
     return {
       ok: false,
       status: 422,
-      error: `${message.seller} does not resolve to an address`,
+      error: `${message.seller} does not resolve to an address and has no owner`,
     };
   }
   const valid = await deps
@@ -302,14 +313,19 @@ export function buildAgentLog(input: {
 // ---------------------------------------------------------------------------
 // ENS status and log anchoring (docs/design.md, section 5.7, options B and C).
 //
-// The trader agent writes milestone status to the executor subname's
-// `jobhook.status` record (history is in the resolver's TextUpdated events),
-// and at settle writes `jobhook.logHash`, the hash of the order's signed log.
-// The UI recomputes the hash from /api/agent-logs and compares.
+// One executor subname serves all of a buyer's orders with a seller. The
+// trader agent writes each order's milestones to `jobhook.order.<id>.status`
+// and the latest to `jobhook.status` (history is in the resolver's
+// TextUpdated events). At settle it writes `jobhook.order.<id>.logHash`, the
+// hash of the order's signed log; the UI recomputes it from /api/agent-logs.
 // ---------------------------------------------------------------------------
 
 export const JOBHOOK_STATUS_KEY = "jobhook.status";
-export const JOBHOOK_LOG_HASH_KEY = "jobhook.logHash";
+
+/** Per-order record on the executor subname, e.g. `jobhook.order.0xab….logHash`. */
+export function orderRecordKey(orderId: Hex, field: "status" | "permission" | "logHash"): string {
+  return `jobhook.order.${orderId.toLowerCase()}.${field}`;
+}
 
 export const EXECUTOR_STATUSES = [
   "spawned",
@@ -365,7 +381,7 @@ export function entryDigest(entry: AgentLogEntry | AgentLogMessage): Hex {
 }
 
 /**
- * `jobhook.logHash` for one order: keccak256 of the EIP-712 digests of the
+ * `jobhook.order.<id>.logHash` for one order: keccak256 of the EIP-712 digests of the
  * seller's entries for that order, concatenated in ascending `seq` order.
  * Entries from other names are ignored: anyone can post under their own name
  * with any orderId, so only the order's seller counts.

@@ -1,0 +1,23 @@
+{
+  "name": "@jobhook/__NAME__",
+  "version": "0.1.0",
+  "private": true,
+  "description": "__NAME__: a JobHook seller agent",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@jobhook/seller-sdk": "workspace:*",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "5.9.3"
+  }
+}

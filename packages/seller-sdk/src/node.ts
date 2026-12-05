@@ -34,3 +34,4 @@ export async function saveState(path: string, state: OnboardingState) {
   await writeFile(tmp, `${JSON.stringify(stored, null, 2)}\n`, { mode: 0o600 });
   await rename(tmp, path);
 }
+export * from "./signer.ts";

@@ -425,7 +425,7 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
     const calls: Call[] = [];
     if (allowance < bond) calls.push(call(c.usdc, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.jobMarket, bond] })));
     calls.push(call(c.jobMarket, encodeFunctionData({ abi: jobMarketAbi, functionName: "registerSeller", args: [agentId, label, mainResolver, executorRegistry] })));
-    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "ready", detail: "provisional ABI from design doc §5.1", calls });
+    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "ready", detail: "provisional ABI from design doc section 5.1", calls });
   }
   add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "waiting on JobMarket's listService ABI" });
 

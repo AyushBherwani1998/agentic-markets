@@ -18,8 +18,9 @@ const account = privateKeyToAccount(generatePrivateKey());
 const other = privateKeyToAccount(generatePrivateKey());
 const now = () => Math.floor(Date.now() / 1000);
 
-const depsFor = (records: Record<string, Address | null>): VerifyDeps => ({
+const depsFor = (records: Record<string, Address | null>, owners: Record<string, Address> = {}): VerifyDeps => ({
   resolveAddress: async (name) => records[name] ?? null,
+  resolveOwner: async (name) => owners[name] ?? null,
   verifyTypedData: (args) => verifyTypedData(args),
 });
 
@@ -70,11 +71,15 @@ describe("parseSubmission", () => {
 });
 
 describe("verifySubmission", () => {
-  async function verify(body: Awaited<ReturnType<typeof signedBody>>, records: Record<string, Address | null>) {
+  async function verify(
+    body: Awaited<ReturnType<typeof signedBody>>,
+    records: Record<string, Address | null>,
+    owners: Record<string, Address> = {},
+  ) {
     const parsed = parseSubmission(body, now());
     assert.equal(parsed.ok, true);
     if (!parsed.ok) throw new Error("unreachable");
-    return { parsed, result: await verifySubmission(parsed.message, parsed.signature, depsFor(records)) };
+    return { parsed, result: await verifySubmission(parsed.message, parsed.signature, depsFor(records, owners)) };
   }
 
   it("accepts a signature from the address the name resolves to", async () => {
@@ -97,6 +102,20 @@ describe("verifySubmission", () => {
     const { result } = await verify(await signedBody(), {});
     assert.equal(result.ok, false);
     if (!result.ok) assert.equal(result.status, 422);
+  });
+
+  it("falls back to the registry owner when the name doesn't resolve", async () => {
+    const { result } = await verify(await signedBody(), {}, { [seller]: account.address });
+    assert.deepEqual(result, { ok: true, signer: account.address });
+    const wrong = await verify(await signedBody(other), {}, { [seller]: account.address });
+    assert.equal(wrong.result.ok, false);
+    if (!wrong.result.ok) assert.equal(wrong.result.status, 401);
+  });
+
+  it("prefers the resolved address over the owner", async () => {
+    const { result } = await verify(await signedBody(), { [seller]: other.address }, { [seller]: account.address });
+    assert.equal(result.ok, false);
+    if (!result.ok) assert.equal(result.status, 401);
   });
 
   it("rejects a tampered message", async () => {

@@ -1,20 +1,16 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
-import { attachOrder, spawnExecutor, type ExecutorContext, type OrderTerms } from "./executor.ts";
+import { isHex, type Address, type Hex } from "viem";
+import { attachOrder, spawnExecutor, type ExecutorContext } from "./executor.ts";
 import type { ExecutorRecord } from "./store.ts";
+import type { Strategy } from "./strategy.ts";
+import { HttpError, parseAddress as address, parseTerms, termsHash } from "./terms.ts";
+
+/** Bumped when the HTTP API or the records it writes change incompatibly. */
+export const SELLER_PROTOCOL_VERSION = "1";
 
 const MAX_BODY = 8 * 1024;
-const MAX_ORDER_SECONDS = 30n * 24n * 60n * 60n;
 const SPAWNS_PER_BUYER = 5;
 const SPAWN_WINDOW_MS = 10 * 60_000;
-
-class HttpError extends Error {
-  readonly status: number;
-  constructor(status: number, message: string) {
-    super(message);
-    this.status = status;
-  }
-}
 
 async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   let size = 0;
@@ -33,67 +29,58 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   }
 }
 
-const address = (v: unknown, field: string): Address => {
-  if (typeof v !== "string" || !isAddress(v)) throw new HttpError(400, `${field} must be an address`);
-  return getAddress(v);
-};
-const uint = (v: unknown, field: string): bigint => {
-  if ((typeof v !== "string" && typeof v !== "number") || !/^\d{1,78}$/.test(String(v))) {
-    throw new HttpError(400, `${field} must be a non-negative integer (decimal string)`);
-  }
-  return BigInt(v);
-};
 const bytes32 = (v: unknown, field: string): Hex => {
   if (typeof v !== "string" || !isHex(v) || v.length !== 66) throw new HttpError(400, `${field} must be 32-byte hex`);
   return v;
 };
-
-export function parseTerms(v: unknown, nowSeconds: bigint): OrderTerms {
-  if (typeof v !== "object" || v === null) throw new HttpError(400, "terms must be an object");
-  const t = v as Record<string, unknown>;
-  const terms: OrderTerms = {
-    tokenIn: address(t.tokenIn, "terms.tokenIn"),
-    tokenOut: address(t.tokenOut, "terms.tokenOut"),
-    amountIn: uint(t.amountIn, "terms.amountIn"),
-    minAmountOut: uint(t.minAmountOut, "terms.minAmountOut"),
-    deadline: uint(t.deadline, "terms.deadline"),
-  };
-  if (terms.amountIn === 0n) throw new HttpError(400, "terms.amountIn must be > 0");
-  if (terms.deadline <= nowSeconds) throw new HttpError(400, "terms.deadline is in the past");
-  if (terms.deadline > nowSeconds + MAX_ORDER_SECONDS) throw new HttpError(400, "terms.deadline is more than 30 days out");
-  return terms;
-}
 
 const view = (r: ExecutorRecord) => ({
   name: r.name,
   label: r.label,
   executor: r.executor,
   buyer: r.buyer,
+  generation: r.generation,
   tokenId: r.tokenId,
-  termsHash: r.termsHash,
-  deadline: r.deadline,
   expiry: r.expiry,
   status: r.status,
-  orderId: r.orderId ?? null,
-  delegationHash: r.delegationHash ?? null,
+  orders: r.orders,
 });
 
+export type AgentServerOptions = {
+  strategy: Strategy;
+  apiKey?: string;
+  corsOrigin?: string;
+  /** Across all buyers: each new executor costs the seller gas (default 30). */
+  spawnsPerHour?: number;
+};
+
 /**
- * The trader agent's HTTP API (design doc §5.6):
- *   POST /spawn                          {buyer, terms} → executor address, name, tokenId
- *   POST /executors/:label/order         {orderId, delegationHash} after JobMarket.createOrder
+ * The seller agent's HTTP API (design doc section 5.6, docs/seller-protocol.md):
+ *   POST /spawn                          {buyer, terms} → the buyer's executor (created or reused) + termsHash
+ *   POST /executors/:label/order         {orderId, delegationHash, termsHash?} after JobMarket.createOrder
  *   GET  /executors/:label | /executors  | /health
  * With `apiKey` set, POSTs need `Authorization: Bearer <apiKey>` (the web app's server calls this).
  */
-export function createAgentServer(ctx: ExecutorContext, opts: { apiKey?: string; corsOrigin?: string }) {
+export function createAgentServer(ctx: ExecutorContext, opts: AgentServerOptions) {
+  const spawnsPerHour = opts.spawnsPerHour ?? 30;
   const spawns = new Map<Address, number[]>();
+  let allSpawns: number[] = [];
 
   const handle = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://agent");
     const path = url.pathname.replace(/\/+$/, "") || "/";
 
     if (req.method === "GET" && path === "/health") {
-      return { status: 200, body: { ok: true, seller: ctx.sellerName, executors: ctx.store.all().length } };
+      return {
+        status: 200,
+        body: {
+          ok: true,
+          protocol: SELLER_PROTOCOL_VERSION,
+          seller: ctx.sellerName,
+          strategy: opts.strategy.name,
+          executors: ctx.store.all().length,
+        },
+      };
     }
     if (req.method === "GET" && path === "/executors") {
       return { status: 200, body: ctx.store.all().map(view) };
@@ -115,15 +102,24 @@ export function createAgentServer(ctx: ExecutorContext, opts: { apiKey?: string;
       const terms = parseTerms(body.terms, now);
       const recent = (spawns.get(buyer) ?? []).filter((t) => Date.now() - t < SPAWN_WINDOW_MS);
       if (recent.length >= SPAWNS_PER_BUYER) throw new HttpError(429, "Too many spawns for this buyer");
+      allSpawns = allSpawns.filter((t) => Date.now() - t < 3_600_000);
+      if (allSpawns.length >= spawnsPerHour) throw new HttpError(429, "The agent is busy: try again later");
+      if (opts.strategy.accept) {
+        const refusal = await opts.strategy.accept({ buyer, terms }, { now, publicClient: ctx.publicClient, sellerName: ctx.sellerName });
+        if (typeof refusal === "string" && refusal) throw new HttpError(422, `${ctx.sellerName} declined this order: ${refusal}`);
+      }
       spawns.set(buyer, [...recent, Date.now()]);
-      return { status: 201, body: view(await spawnExecutor(ctx, buyer, terms)) };
+      allSpawns.push(Date.now());
+      const rec = await spawnExecutor(ctx, buyer, terms);
+      return { status: 201, body: { ...view(rec), termsHash: termsHash(terms) } };
     }
     const order = path.match(/^\/executors\/([^/]+)\/order$/);
     if (order) {
       const body = await readJson(req);
       const label = decodeURIComponent(order[1]);
       if (!ctx.store.executor(label)) throw new HttpError(404, "Unknown executor");
-      const rec = await attachOrder(ctx, label, bytes32(body.orderId, "orderId"), bytes32(body.delegationHash, "delegationHash"));
+      const tHash = body.termsHash === undefined ? undefined : bytes32(body.termsHash, "termsHash");
+      const rec = await attachOrder(ctx, label, bytes32(body.orderId, "orderId"), bytes32(body.delegationHash, "delegationHash"), tHash);
       return { status: 200, body: view(rec) };
     }
     throw new HttpError(404, "Not found");

@@ -4,7 +4,7 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 
 /**
  * Contracts the onboarding flow touches. Everything except the JobHook
- * contracts is already deployed on Sepolia (design doc §15). The JobHook
+ * contracts is already deployed on Sepolia (design doc section 15). The JobHook
  * contracts are optional until they are deployed: the steps that need them
  * show up as `blocked` in the plan.
  */

@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Seller agent onboarding CLI (design doc §5.1, "How onboarding is run").
+// Seller agent onboarding CLI (design doc section 5.1, "How onboarding is run").
 //
 //   pnpm seller:onboard --name trader-agent --description "…" --mcp https://…/mcp
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
+//   pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet   # MetaMask Agent Wallet
 //
-// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, TRADER_AGENT_PRIVATE_KEY,
+// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY,
 // and once deployed JOBHOOK_RECORDS_ADDRESS, JOB_MARKET_ADDRESS, DISPUTE_MODULE_ADDRESS.
 
 import { existsSync } from "node:fs";
@@ -12,7 +13,6 @@ import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   createPublicClient,
-  createWalletClient,
   getAddress,
   http,
   isAddress,
@@ -20,12 +20,11 @@ import {
   type Address,
   type Hex,
 } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import type { SellerContracts } from "./addresses.ts";
 import { onboardSeller, type OnboardEvent } from "./onboard.ts";
 import { planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
-import { loadState, saveState } from "./node.ts";
+import { loadState, saveState, signerFromEnv } from "./node.ts";
 
 const USAGE = `Usage: jobhook-seller --name <label> --description <text> [options]
 
@@ -41,6 +40,8 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --dev                  without JobHookRecords: give the seller all resolver roles
   --dry-run              print the plan and send nothing
   --address <0x…>        seller address for --dry-run without a key
+  --agent-wallet         sign with the MetaMask Agent Wallet (mm CLI) instead of
+                         SELLER_PRIVATE_KEY (env SELLER_SIGNER=agent-wallet)
   --rpc <url>            Sepolia RPC (env SEPOLIA_RPC_URL)`;
 
 const ICON: Record<StepStatus, string> = {
@@ -88,6 +89,7 @@ async function main() {
       "dry-run": { type: "boolean", default: false },
       address: { type: "string" },
       rpc: { type: "string" },
+      "agent-wallet": { type: "boolean", default: false },
       help: { type: "boolean", short: "h", default: false },
     },
   });
@@ -103,13 +105,13 @@ async function main() {
   const transport = http(rpc);
   const publicClient = createPublicClient({ chain: sepolia, transport });
 
-  const key = process.env.TRADER_AGENT_PRIVATE_KEY as Hex | undefined;
   const dryRun = a["dry-run"];
-  if (!key && !(dryRun && a.address)) {
-    throw new Error("Set TRADER_AGENT_PRIVATE_KEY (or use --dry-run --address 0x…).");
+  const signer =
+    dryRun && a.address ? undefined : await signerFromEnv({ chain: sepolia, transport, agentWallet: a["agent-wallet"] });
+  if (!signer && !(dryRun && a.address)) {
+    throw new Error("Set SELLER_PRIVATE_KEY, or use --agent-wallet (or --dry-run --address 0x…).");
   }
-  const account = key ? privateKeyToAccount(key) : undefined;
-  const seller = account?.address ?? getAddress(a.address!);
+  const seller = signer?.address ?? getAddress(a.address!);
 
   const statePath = resolve(a.state ?? `.jobhook/seller-${label}.json`);
   const state = await loadState(statePath);
@@ -136,14 +138,13 @@ async function main() {
     devMode: a.dev,
   };
 
-  if (dryRun || !account) {
+  if (dryRun || !signer) {
     // Throwaway secret so the plan can check the commit; never saved.
     state.secret ??= toHex(crypto.getRandomValues(new Uint8Array(32)));
     printPlan(await planOnboarding({ ...common, client: publicClient, seller, state }));
     return;
   }
 
-  const walletClient = createWalletClient({ account, chain: sepolia, transport });
   const onEvent = async (e: OnboardEvent) => {
     if (e.type === "state") await saveState(statePath, e.state);
     if (e.type === "step") console.log(`→ ${e.step.title}`);
@@ -153,8 +154,8 @@ async function main() {
       console.log(`… waiting ~${s}s for the .eth commitment to mature`);
     }
   };
-  console.log(`Onboarding ${label}.eth as ${seller} (state: ${statePath})`);
-  printPlan(await onboardSeller({ ...common, publicClient, walletClient, state, onEvent }));
+  console.log(`Onboarding ${label}.eth as ${seller} with ${signer.kind === "agent-wallet" ? "the MetaMask Agent Wallet" : "a private key"} (state: ${statePath})`);
+  printPlan(await onboardSeller({ ...common, publicClient, signer, state, onEvent }));
 }
 
 main().catch((e: unknown) => {

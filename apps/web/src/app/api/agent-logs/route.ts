@@ -3,6 +3,10 @@ import {
   createPublicClient,
   http,
   isHex,
+  keccak256,
+  parseAbi,
+  toBytes,
+  zeroAddress,
   type Address,
   type PublicClient,
 } from "viem";
@@ -21,8 +25,9 @@ import { getServerEnv } from "@/lib/server-env";
 //
 // POST: a seller agent submits an EIP-712 signed entry. It is stored only if
 //       the signature verifies for the address the seller's ENS name resolves
-//       to (EOA or smart account), the seq is higher than the seller's last
-//       one, and the seller is under its rate limit.
+//       to (EOA or smart account), or for a `<label>.eth` that resolves to
+//       nothing yet, its owner in the ETH registry; the seq is higher than the
+//       seller's last one; and the seller is under its rate limit.
 // GET:  ?orderId=0x… | ?seller=name.eth | (neither: global feed)
 //       ?orderId=0x…&seller=name.eth keeps only that seller's entries for the
 //       order (anyone can post under their own name with any orderId).
@@ -43,6 +48,26 @@ function getClient(): PublicClient {
 
 // Per-instance cache of seller name -> addr(60).
 const addressCache = new Map<string, { address: Address | null; expires: number }>();
+
+const ownerCache = new Map<string, { address: Address | null; expires: number }>();
+const ethRegistryAbi = parseAbi(["function getOwner(uint256 anyId) view returns (address)"]);
+
+/** ETH registry owner of a `<label>.eth` name (sellers' names are second-level). */
+async function resolveOwner(name: string): Promise<Address | null> {
+  const parts = name.split(".");
+  if (parts.length !== 2 || parts[1] !== "eth") return null;
+  const hit = ownerCache.get(name);
+  if (hit && hit.expires > Date.now()) return hit.address;
+  const owner = await getClient().readContract({
+    address: ensEnv.ethRegistry,
+    abi: ethRegistryAbi,
+    functionName: "getOwner",
+    args: [BigInt(keccak256(toBytes(parts[0])))],
+  });
+  const address = owner === zeroAddress ? null : owner;
+  ownerCache.set(name, { address, expires: Date.now() + ADDRESS_CACHE_MS });
+  return address;
+}
 
 async function resolveAddress(name: string): Promise<Address | null> {
   const hit = addressCache.get(name);
@@ -83,6 +108,7 @@ export async function POST(request: NextRequest) {
   try {
     verified = await verifySubmission(parsed.message, parsed.signature, {
       resolveAddress,
+      resolveOwner,
       verifyTypedData: (args) => getClient().verifyTypedData(args),
     });
   } catch {

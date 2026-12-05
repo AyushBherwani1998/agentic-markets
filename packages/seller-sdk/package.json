@@ -2,17 +2,22 @@
   "name": "@jobhook/seller-sdk",
   "version": "0.1.0",
   "private": true,
-  "description": "Seller agent onboarding for JobHook: ERC-8004 identity, ENSv2 name, resolvers and executor registry",
+  "description": "JobHook seller SDK: onboarding (ERC-8004 identity, ENSv2 name, resolvers, executor registry) and the seller agent runtime",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./node": "./src/node.ts"
+    "./node": "./src/node.ts",
+    "./agent": "./src/agent/index.ts"
   },
   "bin": {
-    "jobhook-seller": "./src/cli.ts"
+    "jobhook-seller": "./src/cli.ts",
+    "jobhook-seller-new": "./src/new.ts",
+    "jobhook-seller-check": "./src/check.ts"
   },
   "scripts": {
     "onboard": "node src/cli.ts",
+    "new": "node src/new.ts",
+    "check": "node src/check.ts",
     "test": "node --test 'test/*.test.ts'",
     "typecheck": "tsc --noEmit"
   },
@@ -20,6 +25,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "@metamask/smart-accounts-kit": "2.0.0",
     "viem": "2.58.10"
   },
   "devDependencies": {

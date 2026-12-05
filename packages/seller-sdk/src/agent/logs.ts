@@ -1,20 +1,28 @@
-import type { Account, Hex } from "viem";
+import type { Hex, TypedDataDefinition } from "viem";
 import { buildAgentLog, type AgentLogLevel } from "./log-protocol.ts";
 import type { Store } from "./store.ts";
 
 export type LogFields = { orderId?: Hex; txHash?: Hex };
 
+type LoggerOptions = {
+  seller: string;
+  /** The seller's wallet signs each entry (private key or Agent Wallet). */
+  signTypedData: (typedData: TypedDataDefinition) => Promise<Hex>;
+  store: Store;
+  apiUrl?: string;
+};
+
 /**
- * Signed activity log (design doc §5.7). Every entry goes to the console;
- * with `apiUrl` set it is also EIP-712 signed with the seller key and POSTed
+ * Signed activity log (design doc section 5.7). Every entry goes to the console;
+ * with `apiUrl` set it is also EIP-712 signed by the seller's wallet and POSTed
  * to /api/agent-logs. Posting is best effort and sequential, so seq order
  * holds. It never throws into the agent's main work.
  */
 export class AgentLogger {
   private queue: Promise<void> = Promise.resolve();
-  private readonly opts: { seller: string; account: Account; store: Store; apiUrl?: string };
+  private readonly opts: LoggerOptions;
 
-  constructor(opts: { seller: string; account: Account; store: Store; apiUrl?: string }) {
+  constructor(opts: LoggerOptions) {
     this.opts = opts;
   }
 
@@ -39,10 +47,10 @@ export class AgentLogger {
   }
 
   private async post(level: AgentLogLevel, message: string, fields: LogFields, attempt = 0, minSeq = 0): Promise<void> {
-    const { seller, account, store, apiUrl } = this.opts;
+    const { seller, signTypedData, store, apiUrl } = this.opts;
     const seq = await store.nextSeq(minSeq);
     const { typedData, toBody } = buildAgentLog({ seller, seq, level, message, ...fields });
-    const signature = await account.signTypedData!(typedData);
+    const signature = await signTypedData(typedData as TypedDataDefinition);
     const res = await fetch(new URL("/api/agent-logs", apiUrl), {
       method: "POST",
       headers: { "content-type": "application/json" },

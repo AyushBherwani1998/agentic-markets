@@ -41,7 +41,7 @@ const withAdmin = (...roles: bigint[]) =>
 const R = ResolverRoles;
 
 /**
- * Seller's root roles on its main resolver (design doc §5.1): every setter
+ * Seller's root roles on its main resolver (design doc section 5.1): every setter
  * except text, plus their admins. No ROLE_SET_TEXT(_ADMIN), ROLE_LINK or
  * ROLE_UPGRADE, so the `jobhook.*` score records stay JobHookRecords' alone.
  */
@@ -64,12 +64,15 @@ export const FORBIDDEN_SELLER_RESOLVER_ROLES =
 const G = RegistryRoles;
 
 /**
- * Seller's root roles on its executor UserRegistry: issue and revoke executor
- * subnames, grant ROLE_UNREGISTER per token to the buyer and JobMarket, and
- * set the canonical parent. Nobody gets ROLE_UPGRADE(_ADMIN).
+ * Seller's root roles on its executor UserRegistry: issue, renew and revoke
+ * executor subnames, grant ROLE_UNREGISTER per token to the buyer and
+ * JobMarket, and set the canonical parent. Nobody gets ROLE_UPGRADE(_ADMIN).
+ * ROLE_RENEW lets one executor per buyer outlive its first order; registries
+ * deployed before it was added register executors with a long expiry instead.
  */
 export const SELLER_EXECUTOR_REGISTRY_ROLES =
   G.ROLE_REGISTRAR |
+  G.ROLE_RENEW |
   G.ROLE_UNREGISTER |
   admin(G.ROLE_UNREGISTER) |
   G.ROLE_SET_PARENT;
