@@ -5,17 +5,22 @@ import {Currency} from "v4-core/types/Currency.sol";
 
 /// @notice The part of JobMarket that JobHook and JobRouter depend on.
 ///
-/// JobMarket (planned) stores sellers, orders and escrow. The hook reads one
+/// JobMarket stores sellers, orders and escrow. The hook reads one
 /// `FillTerms` per swap to check the fill, and reports the result through `onFill`.
 /// See docs/design.md, sections 5.1, 5.3 and 5.6.
 interface IJobMarket {
+    /// @dev Values are append-only: the hook and off-chain readers decode them by position.
     enum OrderStatus {
         None,
         Open,
         Filled,
         Settled,
         Refunded,
-        Cancelled
+        Cancelled,
+        /// Filled, then challenged by the buyer inside the challenge window.
+        Disputed,
+        /// Past its deadline without a fill, and closed with `expireOrder`.
+        Expired
     }
 
     /// @notice Everything the hook needs to check one fill, read in a single call.
@@ -57,4 +62,17 @@ interface IJobMarket {
     /// @notice Called by JobHook after a fill passed every check. Marks the order filled and
     ///         starts the challenge window. Must revert unless called by the hook.
     function onFill(bytes32 orderId, uint256 amountIn, uint256 amountOut) external;
+}
+
+/// @notice The part of JobMarket that JobRouter depends on.
+interface IJobMarketRouter is IJobMarket {
+    /// @notice The hook every job pool must use. JobRouter refuses pools with any other hook.
+    function hook() external view returns (address);
+
+    /// @notice EIP-712 hash of the buyer's root delegation recorded at `createOrder`.
+    function orderDelegationHash(bytes32 orderId) external view returns (bytes32);
+
+    /// @notice Pulls the order's fee (in `tokenIn`) from JobRouter into escrow. Router only,
+    ///         once per order, while the order is open.
+    function depositFee(bytes32 orderId) external;
 }

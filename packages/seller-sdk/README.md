@@ -39,16 +39,17 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | 10 | Primary name | `ReverseRegistrar.setName("<label>.eth")` |
 | 11 | Final agentURI | `setAgentURI` with `registrations: [{agentId, agentRegistry}]` and the ENS name |
 | 12 | DisputeModule | `approve(disputeModule, agentId)`, only when `DISPUTE_MODULE_ADDRESS` is set |
-| 13 | JobMarket | USDC bond approval + `registerSeller(agentId, label, resolver, executorRegistry)` |
-| 14 | Listing | `listService`: waiting on JobMarket's ABI |
+| 13 | JobMarket | USDC bond approval (`config().minBond`, read from the market) + `registerSeller(agentId, label, resolver, executorRegistry)`. Done once `sellerOf(seller)` reports it |
+| 14 | Listing | `listService(feeBps)`, `--fee-bps` (default 30 = 0.3%); re-prices if the listed fee differs |
 
-### Waiting on JobHook's contracts
+### JobHook contracts
+
+The contracts are in `packages/contracts` (`JobMarket`, `JobRouter`, `JobHookRecords`, `SellerVerifier`); `jobMarketAbi` in `src/abis.ts` is checked against the compiled contract by `test/abi.test.ts`. Until they are deployed (`script/DeployJobHook.s.sol`), set their addresses yourself:
 
 | Missing | Effect | Workaround |
 |---|---|---|
-| `JOBHOOK_RECORDS_ADDRESS` | Step 3 is blocked: the score writer's address is fixed into the resolver's roles at deployment | `--dev` gives the seller every role so the rest can be tested. `registerSeller` will reject that resolver; later, run with `--version 1` to deploy a correct one and re-point the name |
+| `JOBHOOK_RECORDS_ADDRESS` | Step 3 is blocked: the score writer's address is fixed into the resolver's roles at deployment | `--dev` gives the seller every role so the rest can be tested. `registerSeller` (SellerVerifier) rejects that resolver; once JobHookRecords exists, run with `--version 1` to deploy a correct one and re-point the name |
 | `JOB_MARKET_ADDRESS` | Steps 13–14 are blocked | Everything else works |
-| JobMarket ABI | `jobMarketAbi` in `src/abis.ts` is **provisional**, taken from the design doc | Replace it when the contract lands |
 
 ### Not verified yet
 

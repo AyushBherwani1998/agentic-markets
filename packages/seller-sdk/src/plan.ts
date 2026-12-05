@@ -42,7 +42,7 @@ export type OnboardingState = {
   agentId?: bigint;
   /** Commit-reveal secret for the `.eth` registration. */
   secret?: Hex;
-  /** Set once JobMarket.registerSeller succeeded (JobMarket has no read ABI yet). */
+  /** Set once JobMarket.registerSeller succeeded. The plan also reads `sellerOf` on chain. */
   registerSellerTx?: Hex;
 };
 
@@ -107,8 +107,10 @@ export type PlanOptions = {
   version?: bigint;
   /** `.eth` registration length. Default 365 days. */
   durationSeconds?: bigint;
-  /** Seller bond for JobMarket.registerSeller, in USDC base units. Default 10 USDC. */
+  /** Seller bond to approve, in USDC base units. Default: JobMarket's `config().minBond`. */
   bond?: bigint;
+  /** Limit-order fee for JobMarket.listService, in basis points. Default 30 (0.3%). */
+  feeBps?: number;
   /**
    * Development only: with no JobHookRecords address, give the seller every
    * role on its main resolver so the rest of the flow can be tested.
@@ -127,7 +129,7 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
   const chainId = opts.chainId ?? SEPOLIA_CHAIN_ID;
   const version = opts.version ?? 0n;
   const duration = opts.durationSeconds ?? 365n * 24n * 60n * 60n;
-  const bond = opts.bond ?? 10_000_000n;
+  const feeBps = opts.feeBps ?? 30;
   const label = profile.label;
   const name = sellerName(label);
   const id = labelId(label);
@@ -416,18 +418,40 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
     .every((s) => s.status === "done");
   if (!c.jobMarket) {
     add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "blocked", detail: "JobMarket not deployed yet" });
-  } else if (state.registerSellerTx) {
-    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "done", detail: state.registerSellerTx });
-  } else if (!ensDone || agentId === undefined) {
-    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "blocked", detail: "after the identity and ENS steps" });
+    add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "JobMarket not deployed yet" });
   } else {
-    const allowance = await client.readContract({ address: c.usdc, abi: erc20Abi, functionName: "allowance", args: [seller, c.jobMarket] });
-    const calls: Call[] = [];
-    if (allowance < bond) calls.push(call(c.usdc, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.jobMarket, bond] })));
-    calls.push(call(c.jobMarket, encodeFunctionData({ abi: jobMarketAbi, functionName: "registerSeller", args: [agentId, label, mainResolver, executorRegistry] })));
-    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "ready", detail: "provisional ABI from design doc section 5.1", calls });
+    const market = { address: c.jobMarket, abi: jobMarketAbi } as const;
+    const [registered, registeredId] = await client.readContract({ ...market, functionName: "sellerOf", args: [seller] });
+    if (registered) {
+      add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "done", detail: `agentId ${registeredId}` });
+      const s = await client.readContract({ ...market, functionName: "getSeller", args: [registeredId] });
+      const listed = s.listed && s.feeBps === feeBps;
+      add({
+        id: "market.listService",
+        title: `JobMarket.listService (${feeBps / 100}% fee)`,
+        status: listed ? "done" : "ready",
+        detail: listed ? undefined : s.listed ? `re-price from ${s.feeBps / 100}%` : undefined,
+        calls: listed ? [] : [call(c.jobMarket, encodeFunctionData({ ...market, functionName: "listService", args: [feeBps] }))],
+      });
+    } else if (!ensDone || agentId === undefined) {
+      add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "blocked", detail: "after the identity and ENS steps" });
+      add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "after registerSeller" });
+    } else {
+      const [minBond] = await client.readContract({ ...market, functionName: "config" });
+      const bond = opts.bond ?? minBond;
+      const allowance = await client.readContract({ address: c.usdc, abi: erc20Abi, functionName: "allowance", args: [seller, c.jobMarket] });
+      const balance = await client.readContract({ address: c.usdc, abi: erc20Abi, functionName: "balanceOf", args: [seller] });
+      const calls: Call[] = [];
+      if (allowance < bond) calls.push(call(c.usdc, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.jobMarket, bond] })));
+      calls.push(call(c.jobMarket, encodeFunctionData({ ...market, functionName: "registerSeller", args: [agentId, label, mainResolver, executorRegistry] })));
+      if (balance < bond) {
+        add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "waiting", detail: `needs ${bond} USDC base units for the bond (faucet.circle.com)` });
+      } else {
+        add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "ready", calls });
+      }
+      add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "after registerSeller" });
+    }
   }
-  add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "waiting on JobMarket's listService ABI" });
 
   return {
     seller,

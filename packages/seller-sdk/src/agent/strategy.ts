@@ -67,9 +67,9 @@ export type Market = {
 export type PriceFeed = (terms: OrderTerms, publicClient: PublicClient) => Promise<bigint | null>;
 
 /**
- * Sends the fill. The runtime will ship the JobRouter filler (a user operation
- * from the executor smart account, redeeming the buyer's delegation) once
- * JobRouter is deployed. Until then a seller can plug one in for testing.
+ * Sends the fill: `JobRouter.fill(orderId, poolKey, permissionContext)` from
+ * the executor smart account (docs/seller-protocol.md section 6). The runtime
+ * doesn't ship this filler yet; a seller can plug one in.
  */
 export interface Filler {
   fill(order: Order): Promise<{ txHash: Hex; amountOut?: bigint }>;

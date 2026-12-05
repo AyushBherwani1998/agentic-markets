@@ -56,6 +56,8 @@ interface IPermissionedRegistry is IRegistry {
     function ownerOf(uint256 tokenId) external view returns (address);
     function balanceOf(address account, uint256 tokenId) external view returns (uint256);
 
+    function unregister(uint256 anyId) external;
+    function grantRoles(uint256 anyId, uint256 roleBitmap, address account) external returns (bool);
     function grantRootRoles(uint256 roleBitmap, address account) external returns (bool);
     function hasRootRoles(uint256 roleBitmap, address account) external view returns (bool);
     function roles(uint256 anyId, address account) external view returns (uint256);
@@ -149,9 +151,29 @@ interface IPermissionedResolver {
     function initialize(Grant[] calldata grants, bytes[] calldata calls) external;
     function setAddress(bytes calldata name, uint256 coinType, bytes calldata addressBytes) external;
     function setText(bytes calldata name, string calldata key, string calldata value) external;
+    function hasRootRoles(uint256 roleBitmap, address account) external view returns (bool);
+    /// @dev ENSIP-10 `resolve`: the only read path. `data` is a resolver call such as
+    ///      `text(node, key)`; the PermissionedResolver has no direct `text`/`addr` getters.
+    function resolve(bytes calldata name, bytes calldata data) external view returns (bytes memory);
+}
+
+/// @dev The record getters a resolver answers through `resolve` (ENSIP-10 calldata).
+interface IRecordReads {
     function addr(bytes32 node) external view returns (address payable);
     function addr(bytes32 node, uint256 coinType) external view returns (bytes memory);
     function text(bytes32 node, string calldata key) external view returns (string memory);
+}
+
+/// @dev contracts/src/resolver/libraries/PermissionedResolverLib.sol (role bits; each admin role
+///      sits 128 bits higher).
+library ResolverRolesLib {
+    uint256 internal constant ROLE_SET_ADDRESS = 1 << 0;
+    uint256 internal constant ROLE_SET_TEXT = 1 << 4;
+    uint256 internal constant ROLE_SET_TEXT_ADMIN = ROLE_SET_TEXT << 128;
+    uint256 internal constant ROLE_LINK = 1 << 28;
+    uint256 internal constant ROLE_LINK_ADMIN = ROLE_LINK << 128;
+    uint256 internal constant ROLE_UPGRADE = 1 << 124;
+    uint256 internal constant ROLE_UPGRADE_ADMIN = ROLE_UPGRADE << 128;
 }
 
 /// @dev ens-contracts UniversalResolver (as implemented by UniversalResolverV2 in contracts-v2 v1.0.1)

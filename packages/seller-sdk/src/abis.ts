@@ -79,11 +79,16 @@ export const erc20Abi = parseAbi([
   "function mint(address to, uint256 amount)",
 ]);
 
-/**
- * PROVISIONAL: JobMarket isn't written yet. This is the signature from design
- * doc section 5.1 (`registerSeller(agentId, label, resolver, executorRegistry)`).
- * Replace with the real ABI when Ayush's contract lands.
- */
+/** JobMarket (packages/contracts/src/JobMarket.sol): what onboarding and the agent use. */
 export const jobMarketAbi = parseAbi([
   "function registerSeller(uint256 agentId, string label, address resolver, address executorRegistry)",
+  "function listService(uint16 feeBps)",
+  "function unlistService()",
+  "function sellerOf(address account) view returns (bool registered, uint256 agentId)",
+  "function isSellerActive(uint256 agentId) view returns (bool)",
+  "function getSeller(uint256 agentId) view returns ((address account, uint16 feeBps, bool listed, bool delisted, uint64 exitAt, uint128 bond, uint32 settledJobs, uint32 disputesLost, uint32 activeOrders, address resolver, address executorRegistry, string label))",
+  "function config() view returns (uint128 minBond, uint128 disputeBond, uint16 maxFeeBps, uint32 windowNew, uint32 windowTrusted, uint32 trustedAfter, uint32 disputeTimeout, uint32 exitDelay)",
+  "function settle(bytes32 orderId)",
+  "function claim(address token)",
+  "function claimable(address token, address account) view returns (uint256)",
 ]);

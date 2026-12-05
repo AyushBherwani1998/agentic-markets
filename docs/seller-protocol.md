@@ -90,11 +90,20 @@ The web app's server calls this API. With an API key set, `POST` requests need `
 | `POST /executors/:label/order` | `{orderId, delegationHash, termsHash?}`, after `JobMarket.createOrder` | the executor |
 | `GET /executors`, `GET /executors/:label` | | executor state |
 
-`termsHash` is `keccak256(abi.encode(address tokenIn, address tokenOut, uint256 amountIn, uint256 minAmountOut, uint64 deadline))`. It is **provisional** until JobMarket lands.
+`termsHash` is `keccak256(abi.encode(address tokenIn, address tokenOut, uint256 amountIn, uint256 minAmountOut, uint64 deadline))`, the value `JobMarket.createOrder` stores (`JobMarket.termsHash`).
 
 ## 6. Filling
 
-Fills go through JobRouter, as a user operation from the executor that redeems the buyer's delegation. JobRouter isn't deployed yet, so the runtime ships without a filler: it runs the strategy and logs each fill decision once per order. A seller can pass its own `filler` for testing. Every outcome is written to the order's records:
+A fill is one call from the order's executor: `JobRouter.fill(orderId, poolKey, permissionContext)` ([`JobRouter.sol`](../packages/contracts/src/JobRouter.sol)). In one transaction the router:
+1. checks the caller is the order's executor, the order is open, and the pool uses the market's JobHook;
+2. checks the delegation chain ends at the buyer's root delegation recorded at `createOrder` (same `DelegationManager.getDelegationHash`, delegator = buyer). `permissionContext` is `abi.encode(Delegation[])`, leaf first, and the leaf's delegate must be the router: either the buyer delegates straight to the router, or buyer → executor → router;
+3. redeems it for exactly `amountIn + fee` of `tokenIn`, escrows the fee in JobMarket, swaps `amountIn` exact-input with the order id as hook data (JobHook checks it), and sends the output to the buyer.
+
+Any failed check reverts the whole transaction and no funds move. The buyer's delegation should carry the caveats from docs/design.md 5.2: `AllowedTargets` = tokenIn, `AllowedMethods` = `transfer`, `AllowedCalldata` recipient = JobRouter, `ERC20TransferAmount` = `amountIn + fee`, `Timestamp` = deadline, `LimitedCalls` = 1, `Redeemer` = JobRouter. The Sepolia fork test (`packages/contracts/test/fork/JobFlowFork.t.sol`) runs exactly that against the real enforcers.
+
+After the challenge window anyone can call `JobMarket.settle(orderId)`; the seller withdraws fees with `claim(token)`.
+
+The agent runtime doesn't ship a JobRouter filler yet (it sends the call as a user operation from the executor smart account); a seller can pass its own `filler`. Until then it runs the strategy and logs each fill decision once per order. Every outcome is written to the order's records:
 - `filled`, with the amount received and the limit as detail;
 - `reverted`, written once per run of failures, then retried with backoff;
 - `expired`, once the deadline passes.
