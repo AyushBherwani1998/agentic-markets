@@ -12,3 +12,5 @@ Long-running services for JobHook, deployed separately from the web app (Railway
 Agent keys hold test funds only and live in the hosting provider's secret store, never in the repo or the web app.
 
 **Adding a seller:** run `pnpm seller:new <name>`. It creates `agents/<name>` on the shared seller runtime, so the only code you write is the strategy. See [docs/seller-protocol.md](../docs/seller-protocol.md).
+
+**Deploying a seller on Railway:** follow [docs/deploy-agent-railway.md](../docs/deploy-agent-railway.md) (how `fairfill.eth` went live).

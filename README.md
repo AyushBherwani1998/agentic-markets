@@ -13,6 +13,7 @@ packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/selle
 agents/              Seller agents (trader-agent); validator, keeper and indexer planned
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
+docs/deploy-agent-railway.md  Runbook: onboard a seller and deploy its agent on Railway
 ```
 
 pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `contracts:build` and `contracts:test` run Foundry in `packages/contracts` (see its [README](packages/contracts/README.md)).
