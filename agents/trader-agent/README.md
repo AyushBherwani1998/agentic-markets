@@ -45,7 +45,7 @@ With `AGENT_API_KEY` set, POST requests need `Authorization: Bearer <key>`. Spaw
 | `SELLER_SIGNER` | Needs | Notes |
 |---|---|---|
 | unset | `TRADER_AGENT_PRIVATE_KEY` | The key lives in the agent's environment |
-| `agent-wallet` | the `mm` CLI, signed in (`MM_CLI_TOKEN` on first start) | The key stays in MetaMask's server wallet. Optional `AGENT_WALLET_ADDRESS` (refuse to start on another wallet), `MM_HOME` (the CLI's `HOME`, for its session), `MM_BIN`, `AGENT_WALLET_TIMEOUT` (seconds per job, default 120) |
+| `agent-wallet` | the `mm` CLI, signed in once inside the container (see Deploying) | The key stays in MetaMask's server wallet. Optional `AGENT_WALLET_ADDRESS` (refuse to start on another wallet), `MM_HOME` (the CLI's `HOME`, for its session), `MM_BIN`, `AGENT_WALLET_TIMEOUT` (seconds per job, default 120) |
 
 The agent only needs three things from the wallet: its address, `eth_sendTransaction`, and EIP-712 signatures (logs now, the executor smart account's user operations later). `packages/seller-sdk/src/signer.ts` implements both signers behind one interface, and onboarding uses the same one (`pnpm seller:onboard --agent-wallet`).
 
@@ -54,17 +54,24 @@ Things to know before switching to the Agent Wallet:
 - **Guard mode checks every transaction against the wallet policy's allowlist.** Add the contracts the seller calls: the ERC-8004 IdentityRegistry, the ETH registrar and registry, VerifiableFactory, the ReverseRegistrar and the ENS payment token for onboarding, then the seller's executor registry and executor resolver for spawning. Widening the policy needs one MFA approval. Beast mode skips the allowlist.
 - **Fund it** with Sepolia ETH for gas.
 - **Speed:** each wallet call takes a few seconds (an EIP-712 signature took about 8 s in testing), and calls run one at a time.
-- **Session:** the CLI's refresh token rotates. On a server, keep `~/.metamask` on a persistent volume (`MM_HOME`) and give the server its own CLI token, not the one your laptop uses.
+- **Session:** the CLI's session lives in `~/.metamask` and its refresh token rotates. On a server, keep it on a persistent volume (`MM_HOME`) and sign in there, rather than copying your laptop's session.
 
 ## Deploying (Railway)
 
 `railway.json` and `Dockerfile` build the agent from the repo root, with the `mm` CLI installed. Set up one service:
 - **Volume** mounted at `/data`: the agent state (`AGENT_STATE_PATH=/data/trader-agent.json`) and the Agent Wallet session (`MM_HOME=/data/mm-home`) live there. Both are the image's defaults.
 - **One replica:** the seller wallet sends one transaction at a time.
-- **Variables:** `SEPOLIA_RPC_URL`, `SELLER_ENS_NAME`, `JOBHOOK_APP_URL`, `AGENT_API_KEY`, `CORS_ORIGIN`, plus either `TRADER_AGENT_PRIVATE_KEY` or `SELLER_SIGNER=agent-wallet` with `MM_CLI_TOKEN` and `AGENT_WALLET_ADDRESS`.
+- **Variables:** `SEPOLIA_RPC_URL`, `SELLER_ENS_NAME`, `JOBHOOK_APP_URL`, `AGENT_API_KEY`, `CORS_ORIGIN`, plus either `TRADER_AGENT_PRIVATE_KEY`, or `SELLER_SIGNER=agent-wallet` and `AGENT_WALLET_ADDRESS`.
 - **Public domain** for the web app and judges. `/health` and the `GET` routes are public; `POST`s need `AGENT_API_KEY`.
 
-`start.sh` signs the CLI in with `MM_CLI_TOKEN` only when the volume has no saved session, then starts the agent.
+**Signing in the Agent Wallet.** No token goes into Railway's variables. After the first deploy the container waits, logging `Waiting for the Agent Wallet sign-in`, until the seller signs in from inside it:
+
+```bash
+railway ssh          # a shell in the running agent container
+sh login.sh          # MetaMask Mobile QR code, or browser sign-in (Google / email)
+```
+
+The session is saved on the volume, so restarts and redeploys reuse it. `start.sh` notices it within 15 s and starts the agent. Sign in again the same way only if the session expires. For scripted setups `MM_CLI_TOKEN` still works, used only when there is no saved session.
 
 ## Not built yet
 - **Fill:** watching the pool, the strategy, and `JobRouter.fill` sent as a user operation from the executor. This waits on JobRouter and the strategy interface.
