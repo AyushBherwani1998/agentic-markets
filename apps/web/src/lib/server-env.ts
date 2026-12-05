@@ -7,6 +7,20 @@ export function getServerEnv() {
     pimlicoApiKey: process.env.PIMLICO_API_KEY?.trim() || undefined,
     pimlicoSponsorshipPolicyId:
       process.env.PIMLICO_SPONSORSHIP_POLICY_ID?.trim() || undefined,
+    // Server-side Sepolia RPC (e.g. an unrestricted Alchemy key). Falls back to
+    // NEXT_PUBLIC_SEPOLIA_RPC_URL, then viem's public default.
+    sepoliaRpcUrl:
+      process.env.SEPOLIA_RPC_URL?.trim() || publicEnv.sepoliaRpcUrl,
+    // Upstash Redis for agent logs. The Vercel Marketplace integration sets
+    // KV_REST_API_*; a direct Upstash database uses UPSTASH_REDIS_REST_*.
+    redisRestUrl:
+      process.env.KV_REST_API_URL?.trim() ||
+      process.env.UPSTASH_REDIS_REST_URL?.trim() ||
+      undefined,
+    redisRestToken:
+      process.env.KV_REST_API_TOKEN?.trim() ||
+      process.env.UPSTASH_REDIS_REST_TOKEN?.trim() ||
+      undefined,
   };
 }
 

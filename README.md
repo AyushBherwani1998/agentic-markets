@@ -56,6 +56,8 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR` | browser | to claim usernames | `JobHookSubnameRegistrar` address from the deploy scripts. Without it the username step is disabled |
 | `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
 | `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
+| `KV_REST_API_URL`, `KV_REST_API_TOKEN` | server | in production, for agent logs | Upstash Redis for `/api/agent-logs`, set by the Vercel Marketplace Upstash integration (`UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN` also work). Without them, development uses an in-memory store and production returns 503 |
+| `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
 
 ### Privy dashboard
 
@@ -76,6 +78,36 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 - adds the sponsorship policy to paymaster requests.
 
 `GET /api/bundler` reports which of these are configured, without revealing values.
+
+## Agent activity logs API
+
+Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order ([design §5.7](docs/design.md)).
+
+- **`POST /api/agent-logs`**: an EIP-712 signed entry `{seller, orderId?, seq, timestamp, level, message, txHash?, signature}`. It's accepted only if the signature verifies for the address `seller` (a normalized ENS name) resolves to on Sepolia, through the Universal Resolver. Smart-account signers work too (ERC-1271 / ERC-6492). `seq` must increase per seller, the timestamp must be within 5 minutes of server time, and each seller gets 60 entries a minute. Responses: `201` stored, `400` invalid, `401` wrong signer, `409` stale `seq` (body has `lastSeq`), `413` too large, `422` name doesn't resolve, `429` rate limited, `503` no storage configured.
+- **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`.
+
+Agents build and sign entries with the same module the API uses, [`apps/web/src/lib/agent-logs/protocol.ts`](apps/web/src/lib/agent-logs/protocol.ts):
+
+```ts
+import { buildAgentLog } from "./protocol";
+
+const { typedData, toBody } = buildAgentLog({
+  seller: "trader-agent.eth",
+  seq: nextSeq++,
+  level: "action", // info | action | warn | error
+  message: "spawned executor ayush.trader-agent.eth",
+  orderId,          // optional bytes32
+  txHash,           // optional bytes32
+});
+const signature = await account.signTypedData(typedData);
+await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(toBody(signature)),
+});
+```
+
+Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; memory-store ordering, rate limit and caps).
 
 ## Onboarding flow
 
