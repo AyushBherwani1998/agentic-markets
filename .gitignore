@@ -12,3 +12,8 @@ node_modules/
 packages/contracts/out/
 packages/contracts/cache/
 packages/contracts/broadcast/*/31337/
+
+# Seller onboarding state (commit secret, agentId)
+.jobhook/
+# Agent runtime state (executors, log seq)
+.data/

@@ -1,0 +1,163 @@
+#!/usr/bin/env node
+// Seller agent onboarding CLI (design doc §5.1, "How onboarding is run").
+//
+//   pnpm seller:onboard --name trader-agent --description "…" --mcp https://…/mcp
+//   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
+//
+// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, TRADER_AGENT_PRIVATE_KEY,
+// and once deployed JOBHOOK_RECORDS_ADDRESS, JOB_MARKET_ADDRESS, DISPUTE_MODULE_ADDRESS.
+
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { parseArgs } from "node:util";
+import {
+  createPublicClient,
+  createWalletClient,
+  getAddress,
+  http,
+  isAddress,
+  toHex,
+  type Address,
+  type Hex,
+} from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { sepolia } from "viem/chains";
+import type { SellerContracts } from "./addresses.ts";
+import { onboardSeller, type OnboardEvent } from "./onboard.ts";
+import { planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
+import { loadState, saveState } from "./node.ts";
+
+const USAGE = `Usage: jobhook-seller --name <label> --description <text> [options]
+
+  --name <label>         seller .eth label, e.g. trader-agent (env SELLER_ENS_NAME)
+  --description <text>   agent description (ENSIP-26 agent-context)
+  --mcp <url>            MCP endpoint (agent-endpoint[mcp])
+  --logs <url>           activity-log feed (agent-endpoint[logs])
+  --image <url>          image for the ERC-8004 registration file
+  --agent-uri <uri>      use this agentURI instead of the generated data: URI
+  --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
+  --state <path>         state file (default .jobhook/seller-<label>.json)
+  --version <n>          salt version for fresh resolvers/registry (default 0)
+  --dev                  without JobHookRecords: give the seller all resolver roles
+  --dry-run              print the plan and send nothing
+  --address <0x…>        seller address for --dry-run without a key
+  --rpc <url>            Sepolia RPC (env SEPOLIA_RPC_URL)`;
+
+const ICON: Record<StepStatus, string> = {
+  done: "✓",
+  ready: "→",
+  waiting: "…",
+  blocked: "·",
+  "needs-input": "?",
+};
+
+function printPlan(plan: OnboardingPlan) {
+  console.log(`\nSeller ${plan.name} (${plan.seller})${plan.agentId !== undefined ? `, agentId ${plan.agentId}` : ""}`);
+  console.log(`  main resolver      ${plan.addresses.mainResolver}`);
+  console.log(`  executor resolver  ${plan.addresses.executorResolver}`);
+  console.log(`  executor registry  ${plan.addresses.executorRegistry}\n`);
+  for (const s of plan.steps) {
+    const extra = s.detail ? `  (${s.detail})` : s.calls.length > 1 ? `  (${s.calls.length} txs)` : "";
+    console.log(`  ${ICON[s.status]} ${s.status.padEnd(11)} ${s.title}${extra}`);
+  }
+  for (const w of plan.warnings) console.log(`\n  ! ${w}`);
+  console.log();
+}
+
+function optionalAddress(name: string): Address | undefined {
+  const v = process.env[name];
+  if (!v) return undefined;
+  if (!isAddress(v)) throw new Error(`${name} is not an address: ${v}`);
+  return getAddress(v);
+}
+
+async function main() {
+  if (existsSync(".env")) process.loadEnvFile(".env");
+  const { values: a } = parseArgs({
+    options: {
+      name: { type: "string" },
+      description: { type: "string" },
+      mcp: { type: "string" },
+      logs: { type: "string" },
+      image: { type: "string" },
+      "agent-uri": { type: "string" },
+      "agent-id": { type: "string" },
+      state: { type: "string" },
+      version: { type: "string" },
+      dev: { type: "boolean", default: false },
+      "dry-run": { type: "boolean", default: false },
+      address: { type: "string" },
+      rpc: { type: "string" },
+      help: { type: "boolean", short: "h", default: false },
+    },
+  });
+  if (a.help) return console.log(USAGE);
+
+  const label = (a.name ?? process.env.SELLER_ENS_NAME ?? "").replace(/\.eth$/, "");
+  if (!label) throw new Error(`--name is required\n\n${USAGE}`);
+  const description = a.description ?? process.env.SELLER_DESCRIPTION ?? "";
+  if (!description) throw new Error(`--description is required\n\n${USAGE}`);
+
+  const rpc = a.rpc ?? process.env.SEPOLIA_RPC_URL;
+  if (!rpc) console.warn("SEPOLIA_RPC_URL not set: using viem's public Sepolia RPC (rate limited).");
+  const transport = http(rpc);
+  const publicClient = createPublicClient({ chain: sepolia, transport });
+
+  const key = process.env.TRADER_AGENT_PRIVATE_KEY as Hex | undefined;
+  const dryRun = a["dry-run"];
+  if (!key && !(dryRun && a.address)) {
+    throw new Error("Set TRADER_AGENT_PRIVATE_KEY (or use --dry-run --address 0x…).");
+  }
+  const account = key ? privateKeyToAccount(key) : undefined;
+  const seller = account?.address ?? getAddress(a.address!);
+
+  const statePath = resolve(a.state ?? `.jobhook/seller-${label}.json`);
+  const state = await loadState(statePath);
+  if (a["agent-id"]) state.agentId = BigInt(a["agent-id"]);
+
+  const contracts: Partial<SellerContracts> = {
+    jobHookRecords: optionalAddress("JOBHOOK_RECORDS_ADDRESS"),
+    jobMarket: optionalAddress("JOB_MARKET_ADDRESS"),
+    disputeModule: optionalAddress("DISPUTE_MODULE_ADDRESS"),
+  };
+
+  const profile = {
+    label,
+    description,
+    mcpEndpoint: a.mcp,
+    logsEndpoint: a.logs,
+    image: a.image,
+    agentURI: a["agent-uri"],
+  };
+  const common = {
+    profile,
+    contracts,
+    version: a.version ? BigInt(a.version) : undefined,
+    devMode: a.dev,
+  };
+
+  if (dryRun || !account) {
+    // Throwaway secret so the plan can check the commit; never saved.
+    state.secret ??= toHex(crypto.getRandomValues(new Uint8Array(32)));
+    printPlan(await planOnboarding({ ...common, client: publicClient, seller, state }));
+    return;
+  }
+
+  const walletClient = createWalletClient({ account, chain: sepolia, transport });
+  const onEvent = async (e: OnboardEvent) => {
+    if (e.type === "state") await saveState(statePath, e.state);
+    if (e.type === "step") console.log(`→ ${e.step.title}`);
+    if (e.type === "tx") console.log(`  tx https://sepolia.etherscan.io/tx/${e.hash}`);
+    if (e.type === "wait") {
+      const s = Math.max(0, e.until - Math.floor(Date.now() / 1000));
+      console.log(`… waiting ~${s}s for the .eth commitment to mature`);
+    }
+  };
+  console.log(`Onboarding ${label}.eth as ${seller} (state: ${statePath})`);
+  printPlan(await onboardSeller({ ...common, publicClient, walletClient, state, onEvent }));
+}
+
+main().catch((e: unknown) => {
+  console.error(e instanceof Error ? e.message : e);
+  process.exit(1);
+});

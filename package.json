@@ -8,7 +8,10 @@
     "lint": "pnpm --filter web lint",
     "typecheck": "pnpm --filter web typecheck",
     "contracts:build": "pnpm --filter @jobhook/contracts build",
-    "contracts:test": "pnpm --filter @jobhook/contracts test"
+    "contracts:test": "pnpm --filter @jobhook/contracts test",
+    "seller:onboard": "pnpm --filter @jobhook/seller-sdk onboard",
+    "seller:test": "pnpm --filter @jobhook/seller-sdk test",
+    "agent:trader": "pnpm --filter @jobhook/trader-agent start"
   },
   "engines": {
     "node": ">=20.9"
