@@ -1,6 +1,7 @@
 "use client";
 
 import { useBundlerStatus } from "@/hooks/useBuyerSmartAccount";
+import { isEnsConfigured } from "@/lib/env";
 import { Notice } from "../ui";
 
 export function MissingEnv() {
@@ -15,12 +16,17 @@ export function MissingEnv() {
     {
       name: "PIMLICO_API_KEY",
       ok: bundler.data?.bundlerConfigured,
-      note: "Server-only. Needed to deploy the smart account with sponsored gas.",
+      note: "Server-only. Sponsors the gas of the sign-up transaction.",
     },
     {
       name: "PRIVY_APP_SECRET",
       ok: bundler.data?.authConfigured,
       note: "Server-only. Verifies Privy access tokens before sponsoring gas; required in production.",
+    },
+    {
+      name: "NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR",
+      ok: isEnsConfigured,
+      note: "JobHook ENS registrar from the contracts deploy scripts. Needed to claim usernames.",
     },
   ];
 

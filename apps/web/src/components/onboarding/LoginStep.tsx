@@ -1,16 +1,8 @@
 "use client";
 
-import { usePrivy, useWallets } from "@privy-io/react-auth";
+import { usePrivy } from "@privy-io/react-auth";
 import { useEffect, useState } from "react";
-import { etherscanAddress } from "@/lib/chain";
-import {
-  Button,
-  ExternalLink,
-  Field,
-  Notice,
-  StepCard,
-  type StepState,
-} from "../ui";
+import { Button, Field, Notice, StepCard, type StepState } from "../ui";
 
 function describeUser(user: ReturnType<typeof usePrivy>["user"]) {
   if (!user) return undefined;
@@ -25,8 +17,6 @@ function describeUser(user: ReturnType<typeof usePrivy>["user"]) {
 
 export function LoginStep({ state }: { state: StepState }) {
   const { ready, authenticated, user, login, logout } = usePrivy();
-  const { wallets } = useWallets();
-  const embedded = wallets.find((w) => w.walletClientType === "privy");
   const [slow, setSlow] = useState(false);
 
   useEffect(() => {
@@ -57,20 +47,7 @@ export function LoginStep({ state }: { state: StepState }) {
         <>
           <dl className="space-y-2">
             <Field label="Signed in as">{describeUser(user)}</Field>
-            <Field label="Signer wallet">
-              {embedded ? (
-                <ExternalLink href={etherscanAddress(embedded.address)}>
-                  {embedded.address}
-                </ExternalLink>
-              ) : (
-                "Creating your embedded wallet…"
-              )}
-            </Field>
           </dl>
-          <p className="text-ink-soft">
-            Your Privy embedded wallet only signs for your smart account. It
-            never needs ETH.
-          </p>
           <Button variant="secondary" onClick={logout}>
             Leave
           </Button>
