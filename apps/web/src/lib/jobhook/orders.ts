@@ -4,7 +4,8 @@
 
 import type { Address, Hex, PublicClient } from "viem";
 import { TOKENS, type Token } from "../bazaar.ts";
-import { JOB_MARKET_DEPLOY_BLOCK, jobhookContracts, jobMarketAbi, ORDER_STATUS } from "./contracts.ts";
+import { jobhookContracts, jobMarketAbi, ORDER_STATUS } from "./contracts.ts";
+import { logWindows } from "./logs.ts";
 
 export type OrderView = {
   orderId: Hex;
@@ -28,9 +29,6 @@ export type OrderView = {
   blockNumber: bigint;
 };
 
-/** Public RPCs cap eth_getLogs ranges; read in windows this size. */
-const LOG_WINDOW = 40_000n;
-
 const tokenFor = (address: Address): Token =>
   Object.values(TOKENS).find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? {
     symbol: "WETH",
@@ -41,22 +39,13 @@ const tokenFor = (address: Address): Token =>
 /** Every order `buyer` placed on JobMarket, newest first. */
 export async function readBuyerOrders(client: PublicClient, buyer: Address): Promise<OrderView[]> {
   const latest = await client.getBlockNumber();
-  const created = [];
-  for (let from = JOB_MARKET_DEPLOY_BLOCK; from <= latest; from += LOG_WINDOW) {
-    // The last window ends at "latest": a load-balanced RPC can answer getLogs from a node
-    // a block behind the one that gave `latest`, and rejects a range past its head.
-    const to = from + LOG_WINDOW - 1n < latest ? from + LOG_WINDOW - 1n : ("latest" as const);
-    created.push(
-      ...(await client.getContractEvents({
-        address: jobhookContracts.jobMarket,
-        abi: jobMarketAbi,
-        eventName: "OrderCreated",
-        args: { buyer },
-        fromBlock: from,
-        toBlock: to,
-      })),
-    );
-  }
+  const created = (
+    await Promise.all(
+      logWindows(latest).map((w) =>
+        client.getContractEvents({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, eventName: "OrderCreated", args: { buyer }, ...w }),
+      ),
+    )
+  ).flat();
   if (!created.length) return [];
 
   const market = { address: jobhookContracts.jobMarket, abi: jobMarketAbi } as const;
@@ -88,8 +77,9 @@ export async function readBuyerOrders(client: PublicClient, buyer: Address): Pro
         challengeEnds: Number(o.challengeEnds),
         executor: o.executor,
         executorTokenId: o.executorTokenId,
-        transactionHash: log.transactionHash,
-        blockNumber: log.blockNumber,
+        transactionHash: log.transactionHash!,
+        // Mined logs only ("latest" never returns pending ones); typed nullable by viem.
+        blockNumber: log.blockNumber ?? 0n,
       };
     })
     .sort((a, b) => (a.blockNumber < b.blockNumber ? 1 : -1));

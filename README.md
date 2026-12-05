@@ -73,8 +73,8 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
 | `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
 | `DATABASE_URL` | server | in production, for agent logs | Postgres for `/api/agent-logs`, set by the Vercel Marketplace Neon integration (`POSTGRES_URL` also works). The table is created on first use. Without it, development uses an in-memory store and production returns 503 |
-| `SELLER_AGENT_URLS` | server | for the Bazaar and hiring | Seller agents: `fairfill.eth=https://fairfill.up.railway.app` (comma-separated for several). `/api/bazaar` checks their `/health` |
-| `SELLER_AGENT_KEYS` | server | for hiring | Each agent's `AGENT_API_KEY`: `fairfill.eth=<key>`. `/api/hire/spawn` and `/api/hire/attach` call the agent with it; it never reaches the browser |
+| `SELLER_AGENT_URLS` | server | no | Overrides for sellers onboarded without `--api`: `fairfill.eth=https://fairfill.up.railway.app,a2at.eth=https://…`. The Bazaar lists sellers from JobMarket on chain and reads each agent's URL from its ENS `agent-endpoint[api]` record; this fills the gap for older sellers |
+| `SELLER_AGENT_KEYS` | server | for hiring | Each agent's `AGENT_API_KEY`: `fairfill.eth=<key>`. `/api/hire/spawn` and `/api/hire/attach` call the agent with it; it never reaches the browser. A listed seller without a key shows in the Bazaar but can't be hired |
 | `NEXT_PUBLIC_JOB_MARKET`, `NEXT_PUBLIC_JOB_ROUTER`, `NEXT_PUBLIC_JOB_HOOK` | browser | no | Overrides for the deployed JobHook contracts (defaults: the Sepolia deployment) |
 | `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
 

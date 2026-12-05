@@ -1,7 +1,7 @@
 import { connection, type NextRequest } from "next/server";
 import { createPublicClient, getAddress, http, isAddress, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { LISTINGS, parseAgentKeys, parseAgentUrls } from "@/lib/bazaar";
+import { agentEndpoint, agentKey } from "@/lib/jobhook/agent-endpoints";
 import { readSellerQuote } from "@/lib/jobhook/contracts";
 import { requirePrivyUser } from "@/lib/privy-server";
 import { getServerEnv } from "@/lib/server-env";
@@ -32,7 +32,8 @@ export async function POST(request: NextRequest) {
     return bad("Body must be JSON");
   }
   const seller = typeof body.seller === "string" ? body.seller.toLowerCase() : "";
-  if (!LISTINGS.some((l) => l.name === seller)) return bad("Unknown seller");
+  // Any seller registered on JobMarket (checked on chain below), named <label>.eth.
+  if (!/^[a-z0-9-]{1,63}\.eth$/.test(seller)) return bad("Unknown seller");
   if (typeof body.buyer !== "string" || !isAddress(body.buyer)) return bad("buyer must be an address");
   const t = (body.terms ?? {}) as Record<string, unknown>;
   const amountIn = uint(t.amountIn);
@@ -41,10 +42,9 @@ export async function POST(request: NextRequest) {
     || !amountIn || !uint(t.minAmountOut) || !uint(t.deadline)
   ) return bad("terms are incomplete");
 
-  const env = getServerEnv();
-  const url = parseAgentUrls(env.sellerAgentUrls)[seller];
-  const key = parseAgentKeys(env.sellerAgentKeys)[seller];
-  if (!url || !key) return bad(`${seller}'s agent isn't configured on this server (SELLER_AGENT_URLS / SELLER_AGENT_KEYS)`, 503);
+  const url = await agentEndpoint(seller);
+  const key = agentKey(seller);
+  if (!url || !key) return bad(`${seller}'s agent isn't connected for hiring yet (no agent endpoint or API key on this server)`, 503);
 
   let quote;
   try {

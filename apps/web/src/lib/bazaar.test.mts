@@ -4,7 +4,6 @@ import { describe, it } from "node:test";
 import {
   DEFAULT_DEADLINE_SECONDS,
   EXAMPLES,
-  LISTINGS,
   TOKENS,
   describeDraft,
   isSupported,
@@ -13,7 +12,7 @@ import {
   parseHealth,
   parseIntent,
   rankAgents,
-  type Listing,
+  type BazaarAgent,
 } from "./bazaar.ts";
 
 const ETH = 10n ** 18n;
@@ -117,11 +116,6 @@ describe("parseDeadline", () => {
 });
 
 describe("agents", () => {
-  it("lists only real sellers that take limit orders", () => {
-    assert.deepEqual(LISTINGS.map((l) => l.name), ["fairfill.eth"]);
-    assert.ok(LISTINGS.every((l) => l.services.every(isSupported)));
-  });
-
   it("parseHealth: online only for protocol v1 and this seller", () => {
     const ok = { ok: true, protocol: "1", seller: "trader-agent.eth", strategy: "patient-limit", executors: 2 };
     assert.deepEqual(parseHealth("trader-agent.eth", 200, ok), {
@@ -144,30 +138,41 @@ describe("agents", () => {
     assert.deepEqual(parseAgentUrls(undefined), {});
   });
 
-  const listings: Listing[] = [
-    { name: "a.eth", services: ["limit-order"], description: "A" },
-    { name: "b.eth", services: ["limit-order"], description: "B" },
-    { name: "c.eth", services: ["limit-order"], description: "C" },
-  ];
-
-  it("rankAgents: online first by buyers served; offline can't be best", () => {
-    const ranked = rankAgents(
-      "limit-order",
-      [
-        { name: "a.eth", online: false, problem: "down" },
-        { name: "b.eth", online: true, buyers: 1 },
-        { name: "c.eth", online: true, buyers: 5, description: "From ENS" },
-      ],
-      listings,
-    );
-    assert.deepEqual(ranked.map((r) => [r.name, r.best]), [["c.eth", true], ["b.eth", false], ["a.eth", false]]);
-    assert.equal(ranked[0].description, "From ENS");
-    assert.equal(ranked[1].description, "B", "falls back to the listing's text");
+  const agent = (name: string, over: Partial<BazaarAgent> = {}): BazaarAgent => ({
+    name,
+    online: true,
+    agentId: "1",
+    services: ["limit-order"],
+    feeBps: 30,
+    bond: "10000000",
+    settledJobs: 0,
+    disputesLost: 0,
+    active: true,
+    hireable: true,
+    ...over,
   });
 
-  it("rankAgents: nobody is best when every agent is offline; unsupported services return none", () => {
-    const ranked = rankAgents("limit-order", [], listings);
-    assert.ok(ranked.every((r) => !r.online && !r.best));
-    assert.deepEqual(rankAgents("dca", [], listings), []);
+  it("rankAgents: online first, then settled jobs, buyers, disputes and fee; offline can't be best", () => {
+    const ranked = rankAgents("limit-order", [
+      agent("offline.eth", { online: false, settledJobs: 99 }),
+      agent("cheap.eth", { feeBps: 10 }),
+      agent("busy.eth", { buyers: 5 }),
+      agent("proven.eth", { settledJobs: 3, buyers: 1 }),
+      agent("pricey.eth", { feeBps: 50 }),
+    ]);
+    assert.deepEqual(ranked.map((r) => r.name), ["proven.eth", "busy.eth", "cheap.eth", "pricey.eth", "offline.eth"]);
+    assert.deepEqual(ranked.map((r) => r.best), [true, false, false, false, false]);
+  });
+
+  it("rankAgents: fewer lost disputes rank higher at an equal record", () => {
+    const ranked = rankAgents("limit-order", [agent("loser.eth", { settledJobs: 2, disputesLost: 1 }), agent("clean.eth", { settledJobs: 2 })]);
+    assert.equal(ranked[0].name, "clean.eth");
+  });
+
+  it("rankAgents: hides inactive sellers; nobody is best when all are offline; unsupported services return none", () => {
+    assert.deepEqual(rankAgents("limit-order", [agent("gone.eth", { active: false })]), []);
+    const offline = rankAgents("limit-order", [agent("a.eth", { online: false })]);
+    assert.ok(offline.every((r) => !r.best));
+    assert.deepEqual(rankAgents("dca", [agent("a.eth")]), []);
   });
 });

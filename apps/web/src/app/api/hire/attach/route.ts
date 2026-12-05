@@ -2,7 +2,7 @@ import { hashDelegation } from "@metamask/smart-accounts-kit/utils";
 import { connection, type NextRequest } from "next/server";
 import { createPublicClient, http, isAddressEqual, isHex, type Hex, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { LISTINGS, parseAgentKeys, parseAgentUrls } from "@/lib/bazaar";
+import { agentEndpoint, agentKey } from "@/lib/jobhook/agent-endpoints";
 import { jobhookContracts, jobMarketAbi, ORDER_STATUS, type OrderDelegation } from "@/lib/jobhook/contracts";
 import { requirePrivyUser } from "@/lib/privy-server";
 import { getServerEnv } from "@/lib/server-env";
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
   }
   const seller = typeof body.seller === "string" ? body.seller.toLowerCase() : "";
   const label = typeof body.label === "string" ? body.label : "";
-  if (!LISTINGS.some((l) => l.name === seller) || !/^[a-z0-9-]{1,63}$/.test(label)) return bad("Unknown seller or executor");
+  if (!/^[a-z0-9-]{1,63}\.eth$/.test(seller) || !/^[a-z0-9-]{1,63}$/.test(label)) return bad("Unknown seller or executor");
   if (!isBytes32(body.orderId) || !isBytes32(body.termsHash)) return bad("orderId and termsHash must be 32-byte hex");
   const delegation = body.delegation as OrderDelegation | undefined;
   if (!delegation || typeof delegation !== "object" || !Array.isArray(delegation.caveats)) return bad("delegation is missing");
@@ -57,10 +57,9 @@ export async function POST(request: NextRequest) {
   if (!isAddressEqual(delegation.delegate, jobhookContracts.jobRouter)) return bad("delegation isn't to JobRouter");
   if (order.termsHash.toLowerCase() !== body.termsHash.toLowerCase()) return bad("termsHash doesn't match the order");
 
-  const env = getServerEnv();
-  const url = parseAgentUrls(env.sellerAgentUrls)[seller];
-  const key = parseAgentKeys(env.sellerAgentKeys)[seller];
-  if (!url || !key) return bad(`${seller}'s agent isn't configured on this server`, 503);
+  const url = await agentEndpoint(seller);
+  const key = agentKey(seller);
+  if (!url || !key) return bad(`${seller}'s agent isn't connected for hiring yet`, 503);
 
   const res = await fetch(new URL(`/executors/${encodeURIComponent(label)}/order`, url), {
     method: "POST",

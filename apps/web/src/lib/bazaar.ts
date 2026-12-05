@@ -194,28 +194,23 @@ export function parseIntent(query: string): Intent {
 
 // --- agents ------------------------------------------------------------------
 
-/** A seller the Bazaar knows about. Only real, onboarded sellers belong here. */
-export type Listing = {
-  name: string;
-  services: ServiceType[];
-  /** Shown until the seller's ENS agent-context record exists. */
-  description: string;
-};
-
 /**
- * Static until JobMarket listings and the indexer exist. Add a seller here
- * once it is onboarded (pnpm seller:onboard) and its agent is deployed; set
- * its URL in SELLER_AGENT_URLS.
+ * A seller as the Bazaar shows it: read from JobMarket (registration and live state), its ENS
+ * records (description, agent endpoint) and its agent's /health. JSON-safe (no bigints).
  */
-export const LISTINGS: Listing[] = [
-  {
-    // agents/trader-agent on Railway (https://fairfill.up.railway.app), agentId 11844.
-    name: "fairfill.eth",
-    services: ["limit-order"],
-    description:
-      "Smart limit orders on Uniswap v4: fills only at your price or better, holds out for an improvement, and fills at your limit near the deadline.",
-  },
-];
+export type BazaarAgent = AgentStatus & {
+  agentId: string;
+  services: ServiceType[];
+  feeBps: number;
+  /** Bond in USDC base units, as a decimal string. */
+  bond: string;
+  settledJobs: number;
+  disputesLost: number;
+  /** Listed and in good standing on JobMarket: takes new orders. */
+  active: boolean;
+  /** The web app can call this agent's write routes (an API key is configured), so Hire works. */
+  hireable: boolean;
+};
 
 /** What /api/bazaar reports for one seller, from its agent and its ENS records. */
 export type AgentStatus = {
@@ -247,7 +242,7 @@ export function parseHealth(name: string, status: number, body: unknown): Omit<A
   };
 }
 
-/** SELLER_AGENT_URLS="trader-agent.eth=https://…,other.eth=https://…" */
+/** SELLER_AGENT_URLS="fairfill.eth=https://…,other.eth=https://…": overrides the ENS agent-endpoint[api] record. */
 export function parseAgentUrls(value: string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const pair of (value ?? "").split(",")) {
@@ -277,19 +272,24 @@ export function parseAgentKeys(value: string | undefined): Record<string, string
   return out;
 }
 
-export type Ranked = Listing & AgentStatus & { best: boolean };
+export type Ranked = BazaarAgent & { best: boolean };
 
 /**
- * Sellers that offer the service. Online agents come first, ranked by buyers
- * served; offline ones follow and can't be best. Fees, bonds, settled jobs and
- * disputes join the ranking once JobMarket and the indexer report them.
+ * Active sellers that offer the service, best first: online agents, then by settled jobs,
+ * buyers served, fewer disputes lost, lower fee. An offline agent can't be best.
  */
-export function rankAgents(service: ServiceType, statuses: AgentStatus[], listings = LISTINGS): Ranked[] {
+export function rankAgents(service: ServiceType, agents: BazaarAgent[]): Ranked[] {
   if (!isSupported(service)) return [];
-  const byName = new Map(statuses.map((s) => [s.name, s]));
-  return listings
-    .filter((l) => l.services.includes(service))
-    .map((l) => ({ ...l, ...(byName.get(l.name) ?? { name: l.name, online: false, problem: "status unknown" }) }))
-    .sort((a, b) => Number(b.online) - Number(a.online) || (b.buyers ?? 0) - (a.buyers ?? 0) || a.name.localeCompare(b.name))
-    .map((a, i) => ({ ...a, description: a.description ?? listings.find((l) => l.name === a.name)!.description, best: i === 0 && a.online }));
+  return agents
+    .filter((a) => a.active && a.services.includes(service))
+    .sort(
+      (a, b) =>
+        Number(b.online) - Number(a.online) ||
+        b.settledJobs - a.settledJobs ||
+        (b.buyers ?? 0) - (a.buyers ?? 0) ||
+        a.disputesLost - b.disputesLost ||
+        a.feeBps - b.feeBps ||
+        a.name.localeCompare(b.name),
+    )
+    .map((a, i) => ({ ...a, best: i === 0 && a.online }));
 }

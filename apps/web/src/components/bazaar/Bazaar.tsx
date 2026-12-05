@@ -16,7 +16,7 @@ import {
   rankAgents,
   SERVICE_LABEL,
   UNSUPPORTED,
-  type AgentStatus,
+  type BazaarAgent,
   type Intent,
   type Ranked,
 } from "@/lib/bazaar";
@@ -54,10 +54,10 @@ function Wordmark({ size }: { size: "lg" | "sm" }) {
 function useAgentStatuses() {
   return useQuery({
     queryKey: ["bazaar-agents"],
-    queryFn: async (): Promise<AgentStatus[]> => {
+    queryFn: async (): Promise<BazaarAgent[]> => {
       const res = await fetch("/api/bazaar");
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return ((await res.json()) as { agents: AgentStatus[] }).agents;
+      return ((await res.json()) as { agents: BazaarAgent[] }).agents;
     },
     staleTime: 30_000,
     refetchInterval: 60_000,
@@ -196,7 +196,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                 <p id={resultsId} aria-live="polite" className="m-0 text-sm text-ink-soft">
                   {statuses.isPending
                     ? "Checking which agents are online…"
-                    : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} limit orders. Online agents come first, then by buyers served. Settled jobs and disputes join the ranking once they're indexed.`}
+                    : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} limit orders. Listed on JobMarket. Online agents first, then by settled jobs, buyers served, disputes and fee.`}
                   {statuses.isError ? " (Couldn't reach the status service, so every agent shows as offline.)" : ""}
                 </p>
                 <ol aria-describedby={resultsId} className="m-0 flex list-none flex-col gap-3 p-0">
@@ -207,9 +207,11 @@ export function Bazaar({ className = "" }: { className?: string }) {
                       hireBlocked={
                         !agent.online
                           ? "This agent is offline"
-                          : !intent.draft
-                            ? "Describe a complete order first: an amount and a price, like the examples"
-                            : undefined
+                          : !agent.hireable
+                            ? "This seller's agent isn't connected for hiring yet"
+                            : !intent.draft
+                              ? "Describe a complete order first: an amount and a price, like the examples"
+                              : undefined
                       }
                       onHire={() => setHiring(agent.name)}
                     />
@@ -287,10 +289,10 @@ function ResultCard({
   onHire: () => void;
 }) {
   const stats: [string, string, string?][] = [
-    [agent.strategy ?? "—", "strategy"],
+    [`${agent.feeBps / 100}%`, "fee", "Listed on JobMarket, taken only when an order fills"],
+    [String(agent.settledJobs), "settled jobs", `${agent.disputesLost} dispute${agent.disputesLost === 1 ? "" : "s"} lost`],
     [agent.buyers === undefined ? "—" : String(agent.buyers), "buyers served"],
-    ["On hire", "fee", "Read from JobMarket when you hire"],
-    ["Locked", "bond", "The seller's JobMarket bond backs every order"],
+    [`${Number(agent.bond) / 1e6} USDC`, "bond", "Locked on JobMarket; slashed if the seller loses a dispute"],
   ];
   return (
     <li
@@ -313,7 +315,10 @@ function ResultCard({
               {agent.online ? "ONLINE" : "OFFLINE"}
             </span>
           </div>
-          <span className="text-sm leading-5 text-ink-soft">{agent.description}</span>
+          <span className="text-sm leading-5 text-ink-soft">
+            {agent.description ?? "No description on ENS yet."}
+            {agent.strategy ? <span className="ml-1 font-mono text-xs">· {agent.strategy}</span> : null}
+          </span>
         </div>
       </div>
       <dl className="m-0 grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4">

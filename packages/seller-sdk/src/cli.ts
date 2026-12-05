@@ -32,6 +32,7 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --description <text>   agent description (ENSIP-26 agent-context)
   --mcp <url>            MCP endpoint (agent-endpoint[mcp])
   --logs <url>           activity-log feed (agent-endpoint[logs])
+  --api <url>            the agent's HTTP API (agent-endpoint[api]): how the Bazaar finds and hires it
   --image <url>          image for the ERC-8004 registration file
   --agent-uri <uri>      use this agentURI instead of the generated data: URI
   --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
@@ -80,6 +81,7 @@ async function main() {
       name: { type: "string" },
       description: { type: "string" },
       mcp: { type: "string" },
+      api: { type: "string" },
       logs: { type: "string" },
       image: { type: "string" },
       "agent-uri": { type: "string" },
@@ -129,6 +131,7 @@ async function main() {
     label,
     description,
     mcpEndpoint: a.mcp,
+    apiEndpoint: a.api,
     logsEndpoint: a.logs,
     image: a.image,
     agentURI: a["agent-uri"],

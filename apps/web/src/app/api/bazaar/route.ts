@@ -1,70 +1,61 @@
 import { connection } from "next/server";
-import { createPublicClient, http, type PublicClient } from "viem";
-import { sepolia } from "viem/chains";
-import {
-  LISTINGS,
-  parseAgentUrls,
-  parseHealth,
-  type AgentStatus,
-} from "@/lib/bazaar";
-import { ensEnv } from "@/lib/env";
-import { getServerEnv } from "@/lib/server-env";
+import { parseHealth, type AgentStatus, type BazaarAgent } from "@/lib/bazaar";
+import { agentDescription, agentEndpoint, agentKey, serverClient } from "@/lib/jobhook/agent-endpoints";
+import { readSellers } from "@/lib/jobhook/sellers";
 
-// GET /api/bazaar: the live status of every listed seller.
-//   - online, strategy and buyers served come from the agent's GET /health
-//     (URL from SELLER_AGENT_URLS);
-//   - the description comes from the seller's ENS agent-context record, when
-//     its resolver has one.
-// Cached per instance for 30 s, so the Bazaar doesn't hammer the agents.
+// GET /api/bazaar: every seller on JobMarket, read from the chain (SellerRegistered + getSeller),
+// with its ENS description and its agent's live /health. No hard-coded list: a seller appears
+// once it registers. The agent's URL is its ENS agent-endpoint[api] record, or a
+// SELLER_AGENT_URLS override. Cached per instance for 30 s.
 
 const CACHE_MS = 30_000;
 const HEALTH_TIMEOUT_MS = 4_000;
 
-let client: PublicClient | undefined;
-function getClient(): PublicClient {
-  client ??= createPublicClient({
-    chain: sepolia,
-    transport: http(getServerEnv().sepoliaRpcUrl),
-  }) as PublicClient;
-  return client;
-}
-
-let cache: { statuses: AgentStatus[]; expires: number } | undefined;
+let cache: { agents: BazaarAgent[]; expires: number } | undefined;
 
 async function health(name: string, url: string | undefined): Promise<Omit<AgentStatus, "description">> {
-  if (!url) return { name, online: false, problem: "no agent URL configured (SELLER_AGENT_URLS)" };
+  if (!url) return { name, online: false, problem: "the seller hasn't published its agent's endpoint (agent-endpoint[api])" };
   try {
-    const res = await fetch(new URL("/health", url), {
-      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS),
-      cache: "no-store",
-    });
+    const res = await fetch(new URL("/health", url), { signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS), cache: "no-store" });
     return parseHealth(name, res.status, await res.json().catch(() => null));
   } catch (e) {
     return { name, online: false, problem: e instanceof Error && e.name === "TimeoutError" ? "the agent didn't answer" : "the agent is unreachable" };
   }
 }
 
-async function description(name: string): Promise<string | undefined> {
-  const text = await getClient()
-    .getEnsText({ name, key: "agent-context", universalResolverAddress: ensEnv.universalResolver })
-    .catch(() => null);
-  return text?.trim() || undefined;
+async function load(): Promise<BazaarAgent[]> {
+  const sellers = await readSellers(serverClient());
+  return Promise.all(
+    sellers
+      .filter((s) => s.listed && !s.delisted)
+      .map(async (s): Promise<BazaarAgent> => {
+        const url = await agentEndpoint(s.name);
+        const [h, description] = await Promise.all([health(s.name, url), agentDescription(s.name)]);
+        return {
+          ...h,
+          description,
+          agentId: s.agentId.toString(),
+          services: ["limit-order"], // JobMarket's one service: a limit order filled through JobHook
+          feeBps: s.feeBps,
+          bond: s.bond.toString(),
+          settledJobs: s.settledJobs,
+          disputesLost: s.disputesLost,
+          active: s.active,
+          hireable: Boolean(url && agentKey(s.name)),
+        };
+      }),
+  );
 }
 
 export async function GET() {
   await connection();
   if (!cache || cache.expires < Date.now()) {
-    const urls = parseAgentUrls(getServerEnv().sellerAgentUrls);
-    const statuses = await Promise.all(
-      LISTINGS.map(async (l): Promise<AgentStatus> => {
-        const [h, d] = await Promise.all([health(l.name, urls[l.name]), description(l.name)]);
-        return { ...h, description: d };
-      }),
-    );
-    cache = { statuses, expires: Date.now() + CACHE_MS };
+    try {
+      cache = { agents: await load(), expires: Date.now() + CACHE_MS };
+    } catch (e) {
+      if (!cache) return Response.json({ error: e instanceof Error ? e.message : "Couldn't read JobMarket" }, { status: 502 });
+      // Serve the last good list if a refresh fails (RPC hiccup).
+    }
   }
-  return Response.json(
-    { agents: cache.statuses },
-    { headers: { "cache-control": "public, max-age=15" } },
-  );
+  return Response.json({ agents: cache.agents }, { headers: { "cache-control": "public, max-age=15" } });
 }
