@@ -105,7 +105,13 @@ export function HireDialog({ seller, draft, onClose }: { seller: string; draft: 
                   <span aria-hidden className="w-5 font-mono">
                     {done ? "✓" : failed ? "✗" : active ? "…" : "·"}
                   </span>
-                  <span className={done ? "text-ink" : "text-ink-soft"}>{s.label(seller)}</span>
+                  <span className={done ? "text-ink" : "text-ink-soft"}>
+                    {s.label(seller)}
+                    {active && s.id === "order" ? (
+                      <span className="text-ink-soft"> (usually 15–30 seconds while the transaction is included)</span>
+                    ) : null}
+                    {active && s.id === "sign" ? <span className="text-ink-soft"> (confirm in the wallet prompt)</span> : null}
+                  </span>
                 </li>
               );
             })}

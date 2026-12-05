@@ -157,7 +157,8 @@ function parseLimitOrder(q: string): { draft?: DraftTerms; missing: string[] } {
 
 export const formatAmount = (value: bigint, t: Token) => {
   const [whole, frac = ""] = formatUnits(value, t.decimals).split(".");
-  const shown = frac.slice(0, t.symbol === "USDC" ? 2 : 6).replace(/0+$/, "");
+  // Up to 6 decimals, trailing zeros dropped: 2 USDC, 0.006 USDC, 0.001522 WETH.
+  const shown = frac.slice(0, 6).replace(/0+$/, "");
   return `${Number(whole).toLocaleString("en-US")}${shown ? `.${shown}` : ""} ${t.symbol}`;
 };
 
