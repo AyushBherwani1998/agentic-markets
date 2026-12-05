@@ -107,10 +107,12 @@ await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
 });
 ```
 
-**ENS status and log hash.** Besides the API, the trader agent writes to each executor subname's records on ENSv2:
+**ENS status and log hash.** Besides the API, the trader agent writes to each executor subname's records on ENSv2. A buyer has one executor per seller (for example `ayush.trader-agent.eth`), reused for every order, so records are kept per order:
 
-- `jobhook.status` at each milestone: `spawned`, `waiting`, `filled`, `reverted`, `revoked`, `expired` or `settled`, optionally followed by a short detail such as a transaction hash (`formatStatus` / `parseStatus`). Any ENS client can read the current status. The full history is in the resolver's `TextUpdated` events, which include each value.
-- `jobhook.logHash` once at settle: keccak256 of the EIP-712 digests of the seller's entries for that order, in `seq` order (`computeLogHash`). The UI recomputes it from `GET /api/agent-logs?orderId=…&seller=…` and shows whether it matches, so a dropped or edited entry is detectable.
+- `jobhook.order.<orderId>.status` at each milestone: `spawned`, `waiting`, `filled`, `reverted`, `revoked`, `expired` or `settled`, optionally followed by a short detail such as a transaction hash (`formatStatus` / `parseStatus`). `jobhook.status` holds the latest milestone across orders. Any ENS client can read them. The full history is in the resolver's `TextUpdated` events, which include each value.
+- `jobhook.order.<orderId>.logHash` once at settle (`orderRecordKey`): keccak256 of the EIP-712 digests of the seller's entries for that order, in `seq` order (`computeLogHash`). The UI recomputes it from `GET /api/agent-logs?orderId=…&seller=…` and shows whether it matches, so a dropped or edited entry is detectable.
+
+A seller whose name has no resolver yet can still post: if the name resolves to no address, the API accepts a signature from the name's owner in the ETH registry.
 
 Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; status format and log hash; memory-store ordering, rate limit and caps).
 

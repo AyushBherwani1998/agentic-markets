@@ -31,6 +31,10 @@ export const ensEnv = {
     process.env.NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR,
   ),
   userRegistry: optionalAddress(process.env.NEXT_PUBLIC_ENS_USER_REGISTRY),
+  ethRegistry: addressOr(
+    process.env.NEXT_PUBLIC_ENS_ETH_REGISTRY,
+    "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
+  ),
   universalResolver: addressOr(
     process.env.NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER,
     "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
