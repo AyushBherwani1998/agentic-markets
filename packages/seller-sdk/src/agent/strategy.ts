@@ -1,4 +1,5 @@
 import type { Address, Hex, PublicClient } from "viem";
+import type { StoredDelegation } from "./delegation.ts";
 import type { OrderTerms } from "./terms.ts";
 
 /**
@@ -43,6 +44,12 @@ export type Order = {
   executor: Address;
   /** Its ENS name, e.g. "ayush.trader-agent.eth". */
   executorName: string;
+  /** The executor's label in the seller's registry, e.g. "ayush". */
+  label: string;
+  /** CREATE2 salt of the executor smart account (it signs the fill as this account). */
+  executorSalt: Hex;
+  /** The buyer's signed delegation, from attach: what JobRouter.fill redeems. */
+  delegation?: StoredDelegation;
   terms: OrderTerms;
   termsHash: Hex;
   delegationHash?: Hex;

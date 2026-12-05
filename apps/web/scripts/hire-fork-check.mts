@@ -15,7 +15,7 @@
 //   5. the executor calls JobRouter.fill with the signed delegation; the buyer gets WETH.
 
 import { Implementation, toMetaMaskSmartAccount } from "@metamask/smart-accounts-kit";
-import { encodeDelegations, hashDelegation } from "@metamask/smart-accounts-kit/utils";
+import { hashDelegation } from "@metamask/smart-accounts-kit/utils";
 import {
   createPublicClient,
   createTestClient,
@@ -34,6 +34,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { jobhookContracts, jobMarketAbi, ORDER_STATUS, orderDelegation, readSellerQuote } from "../src/lib/jobhook/contracts.ts";
 import { quoteJobPool } from "../../../packages/seller-sdk/src/agent/pricefeed.ts";
+import { buildFillCall } from "../../../packages/seller-sdk/src/agent/filler.ts";
 
 const RPC = process.env.FORK_RPC ?? "http://localhost:8545";
 const SELLER = "fairfill.eth";
@@ -145,11 +146,15 @@ async function main() {
 
   step("fill: the executor calls JobRouter.fill with the signed delegation");
   const before = await client.readContract({ address: WETH, abi: erc20, functionName: "balanceOf", args: [buyer.address] });
-  await sendAs(executor, jobhookContracts.jobRouter, encodeFunctionData({
-    abi: routerAbi,
-    functionName: "fill",
-    args: [orderId, { currency0: USDC, currency1: WETH, fee: 3000, tickSpacing: 60, hooks: jobhookContracts.jobHook }, encodeDelegations([delegation])],
-  }));
+  // The agent's own call (seller-sdk buildFillCall): job pool key + the stored delegation.
+  const call = buildFillCall(
+    {
+      orderId, buyer: buyer.address, executor, executorName: `${label}.fairfill.eth`, label, executorSalt: "0x",
+      delegation, terms: { tokenIn: USDC, tokenOut: WETH, amountIn, minAmountOut, deadline }, termsHash: order.termsHash, attachedAt: 0,
+    },
+    jobhookContracts.jobRouter,
+  );
+  await sendAs(executor, call.to, call.data);
   const after = await client.readContract({ address: WETH, abi: erc20, functionName: "balanceOf", args: [buyer.address] });
   const filled = await client.readContract({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, functionName: "getOrder", args: [orderId] });
   console.log(`  buyer received ${after - before} WETH wei (limit ${minAmountOut}); order ${ORDER_STATUS[filled.status]}`);

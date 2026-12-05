@@ -79,6 +79,15 @@ export const erc20Abi = parseAbi([
   "function mint(address to, uint256 amount)",
 ]);
 
+/** IJobMarket.OrderStatus, by position. */
+export const ORDER_STATUS = ["None", "Open", "Filled", "Settled", "Refunded", "Cancelled", "Disputed", "Expired"] as const;
+
+/** JobRouter (packages/contracts/src/JobRouter.sol): the executor's fill call and its receipt event. */
+export const jobRouterAbi = parseAbi([
+  "function fill(bytes32 orderId, (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bytes permissionContext) returns (uint256 amountOut)",
+  "event JobFilled(bytes32 indexed orderId, address indexed executor, address indexed buyer, uint256 amountIn, uint256 amountOut, uint256 fee)",
+]);
+
 /** JobMarket (packages/contracts/src/JobMarket.sol): what onboarding and the agent use. */
 export const jobMarketAbi = parseAbi([
   "function registerSeller(uint256 agentId, string label, address resolver, address executorRegistry)",
@@ -90,5 +99,6 @@ export const jobMarketAbi = parseAbi([
   "function config() view returns (uint128 minBond, uint128 disputeBond, uint16 maxFeeBps, uint32 windowNew, uint32 windowTrusted, uint32 trustedAfter, uint32 disputeTimeout, uint32 exitDelay)",
   "function settle(bytes32 orderId)",
   "function claim(address token)",
+  "function getOrder(bytes32 orderId) view returns ((address buyer, uint64 deadline, uint8 status, bool feeFunded, address executor, uint64 filledAt, address tokenIn, uint64 challengeEnds, address tokenOut, uint64 disputeEnds, uint128 amountIn, uint128 minAmountOut, uint128 fee, uint128 amountOut, uint128 disputeBond, uint256 agentId, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash))",
   "function claimable(address token, address account) view returns (uint256)",
 ]);
