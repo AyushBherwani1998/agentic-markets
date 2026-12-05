@@ -14,6 +14,34 @@ import { MissingEnv } from "./MissingEnv";
 import { ScreenNameScreen } from "./ScreenNameScreen";
 import { WelcomeScreen, type ClaimPhase } from "./WelcomeScreen";
 
+// A claim in flight survives a reload: we remember it for this tab and, instead
+// of showing the name picker again, wait for the name to appear on-chain.
+const PENDING_KEY = "jobhook:pending-claim";
+const RESUME_MS = 120_000;
+type PendingClaim = { label: string; account: string; at: number };
+
+function readPending(): PendingClaim | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_KEY);
+    const p = raw ? (JSON.parse(raw) as Partial<PendingClaim>) : null;
+    return p && typeof p.label === "string" && typeof p.account === "string" && typeof p.at === "number"
+      ? { label: p.label, account: p.account, at: p.at }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function writePending(value: PendingClaim | null) {
+  try {
+    if (value) window.sessionStorage.setItem(PENDING_KEY, JSON.stringify(value));
+    else window.sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    // storage blocked: a reload just shows the name picker again
+  }
+}
+
 export function Onboarding() {
   // Privy and wagmi providers are only mounted when the app ID is set, so the
   // hook-based flow must not render without it.
@@ -35,11 +63,40 @@ function OnboardingFlow() {
   const claim = useClaimUsername(buyer.smartAccount);
   const { lastUser, setLastUser } = useLastUser();
   const [setup, setSetup] = useState<{ label: string; attempt: number } | null>(null);
+  const [resume, setResume] = useState<PendingClaim | null>(readPending);
 
   const email = user?.email?.address;
   const name = authenticated ? (claimed.data ?? null) : null;
-  const identityName = setup ? fullName(setup.label) : name;
+  // The claim can return the account's existing name instead of the typed one.
+  const setupName = claim.data?.name ?? (setup ? fullName(setup.label) : null);
+  const identityName = setup ? setupName : name;
   const identity = useEnsIdentity(account, identityName);
+  const resumeActive =
+    resume !== null &&
+    !setup &&
+    !name &&
+    account !== undefined &&
+    resume.account.toLowerCase() === account.toLowerCase();
+
+  // Forget the pending claim once it's settled one way or the other.
+  useEffect(() => {
+    if (name || claim.isSuccess || claim.isError) writePending(null);
+  }, [name, claim.isSuccess, claim.isError]);
+
+  // After a reload mid-claim: poll for the name, give up after RESUME_MS.
+  const refetchClaimed = claimed.refetch;
+  useEffect(() => {
+    if (!resumeActive || !resume) return;
+    const expire = setTimeout(() => {
+      writePending(null);
+      setResume(null);
+    }, Math.max(0, resume.at + RESUME_MS - Date.now()));
+    const poll = setInterval(() => void refetchClaimed(), 4_000);
+    return () => {
+      clearTimeout(expire);
+      clearInterval(poll);
+    };
+  }, [resumeActive, resume, refetchClaimed]);
 
   // Remember who uses this browser, for the returning-user tile.
   useEffect(() => {
@@ -50,6 +107,8 @@ function OnboardingFlow() {
 
   async function logOff() {
     setSetup(null);
+    setResume(null);
+    writePending(null);
     claim.reset();
     await logout();
   }
@@ -65,7 +124,7 @@ function OnboardingFlow() {
     return (
       <WelcomeScreen
         key={setup.attempt}
-        name={fullName(setup.label)}
+        name={setupName ?? fullName(setup.label)}
         phase={phase}
         errorMessage={claim.error?.message}
         verified={identity.data?.verified === true}
@@ -75,6 +134,7 @@ function OnboardingFlow() {
           claim.mutate(setup.label);
         }}
         onPickAnother={() => {
+          writePending(null);
           claim.reset();
           setSetup(null);
         }}
@@ -87,6 +147,10 @@ function OnboardingFlow() {
   const nameLoading = claimed.isPending && claimed.fetchStatus !== "idle";
   if (accountLoading || nameLoading) {
     return <StatusScreen message="Loading your personal settings…" />;
+  }
+
+  if (resumeActive) {
+    return <StatusScreen message={`Finishing setup for ${fullName(resume.label)}…`} />;
   }
 
   if (name) {
@@ -102,6 +166,7 @@ function OnboardingFlow() {
       checkingExisting={nameLoading}
       onBack={() => void logOff()}
       onNext={(label) => {
+        if (account) writePending({ label, account, at: Date.now() });
         setSetup({ label, attempt: 0 });
         claim.mutate(label);
       }}

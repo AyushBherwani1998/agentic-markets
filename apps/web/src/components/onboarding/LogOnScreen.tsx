@@ -1,7 +1,7 @@
 "use client";
 
 import { useLoginWithEmail } from "@privy-io/react-auth";
-import { useId, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent } from "react";
 import { SquareButton } from "@/components/retro/Button";
 import { LogOnBrand, LogOnShell } from "@/components/retro/LogOnShell";
 import { NewUserAvatar, NoteAvatar, UserTile } from "@/components/retro/Tile";
@@ -41,6 +41,8 @@ export function LogOnScreen({
   const [notice, setNotice] = useState<string | null>(null);
   const [showHint, setShowHint] = useState(false);
   const { sendCode, loginWithCode, state } = useLoginWithEmail();
+  // Set synchronously so auto-submit on the 6th digit and Enter can't both fire.
+  const codeInFlight = useRef(false);
 
   const sending = state.status === "sending-code";
   const submitting = state.status === "submitting-code";
@@ -64,7 +66,8 @@ export function LogOnScreen({
   }
 
   async function submitCode(value: string) {
-    if (!/^\d{6}$/.test(value) || submitting) return;
+    if (!/^\d{6}$/.test(value) || submitting || codeInFlight.current) return;
+    codeInFlight.current = true;
     setError(null);
     setNotice(null);
     try {
@@ -73,6 +76,8 @@ export function LogOnScreen({
     } catch (e) {
       setError(describeLoginError(e));
       setCode("");
+    } finally {
+      codeInFlight.current = false;
     }
   }
 
@@ -81,6 +86,10 @@ export function LogOnScreen({
     setExpanded(true);
     setError(null);
     if (lastUser) {
+      // Returning user: go straight to the code box. If sending fails, the
+      // error shows there and "?" sends it again, instead of a blank email form.
+      setSentTo(lastUser.email);
+      setStep("code");
       void send(lastUser.email);
     } else {
       setStep("email");
