@@ -6,6 +6,9 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
+import { AgentActivityWindow } from "@/components/desktop/AgentActivityWindow";
+import { AgentProfileWindow } from "@/components/desktop/AgentProfileWindow";
+import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { HireDialog } from "./HireDialog";
 import {
   EXAMPLES,
@@ -20,7 +23,7 @@ import {
   type Intent,
   type Ranked,
 } from "@/lib/bazaar";
-import { ensAppName } from "@/lib/chain";
+
 
 const WORDMARK = [
   ["B", "text-[#2358d8]"],
@@ -72,6 +75,8 @@ export function Bazaar({ className = "" }: { className?: string }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [hiring, setHiring] = useState<string | null>(null);
+  const [activity, setActivity] = useState<string | null>(null);
+  const [profile, setProfile] = useState<{ name: string; agentId: bigint } | null>(null);
   const statuses = useAgentStatuses();
   const titleId = useId();
   const inputId = useId();
@@ -214,6 +219,8 @@ export function Bazaar({ className = "" }: { className?: string }) {
                               : undefined
                       }
                       onHire={() => setHiring(agent.name)}
+                      onActivity={() => setActivity(agent.name)}
+                      onProfile={() => setProfile({ name: agent.name, agentId: BigInt(agent.agentId) })}
                     />
                   ))}
                 </ol>
@@ -232,6 +239,24 @@ export function Bazaar({ className = "" }: { className?: string }) {
         </span>
         <span>Ethereum Sepolia</span>
       </div>
+      {profile ? (
+        <ErrorBoundary label="The agent profile" onReset={() => setProfile(null)}>
+          <AgentProfileWindow
+            name={profile.name}
+            agentId={profile.agentId}
+            onClose={() => setProfile(null)}
+            onActivity={() => {
+              setActivity(profile.name);
+              setProfile(null);
+            }}
+          />
+        </ErrorBoundary>
+      ) : null}
+      {activity ? (
+        <ErrorBoundary label="The activity log" onReset={() => setActivity(null)}>
+          <AgentActivityWindow seller={activity} onClose={() => setActivity(null)} />
+        </ErrorBoundary>
+      ) : null}
       {hiring && intent?.draft ? (
         <HireDialog seller={hiring} draft={intent.draft} onClose={() => setHiring(null)} />
       ) : null}
@@ -282,11 +307,15 @@ function ResultCard({
   agent,
   hireBlocked,
   onHire,
+  onActivity,
+  onProfile,
 }: {
   agent: Ranked;
   /** Why Hire is disabled, if it is. */
   hireBlocked?: string;
   onHire: () => void;
+  onActivity: () => void;
+  onProfile: () => void;
 }) {
   const stats: [string, string, string?][] = [
     [`${agent.feeBps / 100}%`, "fee", "Listed on JobMarket, taken only when an order fills"],
@@ -301,10 +330,14 @@ function ResultCard({
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:max-w-[340px]">
-        <AgentAvatar name={agent.name} dim={!agent.online} />
+        <button type="button" onClick={onProfile} title={`${agent.name}'s profile`} className="shrink-0 cursor-pointer">
+          <AgentAvatar name={agent.name} dim={!agent.online} />
+        </button>
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <strong className="text-lg break-all">{agent.name}</strong>
+            <button type="button" onClick={onProfile} className="cursor-pointer text-left text-lg font-bold break-all underline-offset-2 hover:underline">
+              {agent.name}
+            </button>
             {agent.best ? <span className="bg-go px-2 text-xs font-bold text-white">BEST MATCH</span> : null}
             <span
               title={agent.online ? "Its agent answered /health just now" : agent.problem}
@@ -333,14 +366,12 @@ function ResultCard({
         <Button variant={agent.best ? "go" : "default"} disabled={Boolean(hireBlocked)} title={hireBlocked} onClick={onHire}>
           Hire
         </Button>
-        <a
-          href={ensAppName(agent.name)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rt-btn rt-press inline-flex items-center justify-center text-sm"
-        >
+        <Button onClick={onProfile} className="text-sm!" title="ERC-8004 identity, ENS records and JobMarket record">
           Profile
-        </a>
+        </Button>
+        <Button onClick={onActivity} className="text-sm!" title={`Everything ${agent.name} has logged`}>
+          Activity
+        </Button>
       </div>
     </li>
   );

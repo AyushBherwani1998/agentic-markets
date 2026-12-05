@@ -11,6 +11,13 @@ import type { TimelineItem } from "@/lib/jobhook/activity";
 import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 
+/** What each buyer action says while it's in flight and once it landed. */
+const ACTION_TEXT = {
+  cancel: { pending: "Cancelling the order…", done: "Order cancelled. The agent can't fill it." },
+  settle: { pending: "Settling: releasing the fee to the seller…", done: "Settled: the fee went to the seller." },
+  revoke: { pending: "Revoking the executor's ENS name…", done: "Executor revoked: every order with this seller stops filling." },
+} as const;
+
 const time = (unix: number) =>
   unix ? new Date(unix * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
 
@@ -102,6 +109,20 @@ export function OrderWindow({
           JobMarket events.
         </p>
 
+        {busy && actions.variables ? (
+          <p role="status" className="m-0 border-2 border-[#7f9db9] bg-white p-2 text-sm">
+            {ACTION_TEXT[actions.variables.kind].pending}{" "}
+            <span className="text-ink-soft">(usually 15–30 seconds while the transaction is included)</span>
+          </p>
+        ) : null}
+        {actions.isSuccess && actions.variables ? (
+          <p role="status" className="m-0 border-2 border-go bg-[#e9f9ea] p-2 text-sm">
+            {ACTION_TEXT[actions.variables.kind].done}{" "}
+            <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
+              tx
+            </a>
+          </p>
+        ) : null}
         {actions.isError ? (
           <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
             {(actions.error as Error).message}
@@ -133,7 +154,7 @@ export function OrderWindow({
             </Button>
           ) : null}
           <Button onClick={onClose} disabled={busy}>
-            {busy ? "Working…" : "Close"}
+            Close
           </Button>
         </div>
       </Window>
