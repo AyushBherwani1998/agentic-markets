@@ -1,0 +1,9 @@
+packages:
+  - apps/*
+  - packages/*
+  - agents/*
+
+ignoredBuiltDependencies:
+  - sharp
+  - unrs-resolver
+  - "@reown/appkit"
