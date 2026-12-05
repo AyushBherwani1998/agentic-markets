@@ -2,7 +2,7 @@
 
 import { hashDelegation } from "@metamask/smart-accounts-kit/utils";
 import { usePrivy } from "@privy-io/react-auth";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, isAddressEqual, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { usePublicClient } from "wagmi";
@@ -10,6 +10,7 @@ import type { DraftTerms } from "@/lib/bazaar";
 import { chain } from "@/lib/chain";
 import { erc20Abi, jobMarketAbi, jobhookContracts, orderDelegation, readSellerQuote } from "@/lib/jobhook/contracts";
 import { sendSponsoredCalls, type BuyerSmartAccount } from "@/lib/smart-account";
+import { buyerOrdersKey } from "./useBuyerOrders";
 
 export type HireStep = "spawn" | "sign" | "order" | "attach";
 
@@ -70,6 +71,7 @@ type SpawnResponse = {
 export function useHire(smartAccount: BuyerSmartAccount | undefined) {
   const { getAccessToken } = usePrivy();
   const publicClient = usePublicClient({ chainId: chain.id });
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<HireStep | null>(null);
 
   const mutation = useMutation({
@@ -145,6 +147,8 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
       );
       return { orderId, executorName: spawned.name, transactionHash };
     },
+    // Show the new order in the Agent List right away.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: buyerOrdersKey(smartAccount?.address) }),
   });
 
   return { ...mutation, step };

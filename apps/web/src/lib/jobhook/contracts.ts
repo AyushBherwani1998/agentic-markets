@@ -34,12 +34,25 @@ export const jobhookContracts = {
   jobHook: addressOr(process.env.NEXT_PUBLIC_JOB_HOOK, "0xc3206B03A047097db57cF72a756Dd5a4255c00C0"),
 } as const;
 
+/** Block JobMarket was deployed in: order history is read from here. */
+export const JOB_MARKET_DEPLOY_BLOCK = 12277638n;
+
 export const jobMarketAbi = parseAbi([
   "function createOrder((uint256 agentId, address executor, uint256 executorTokenId, address tokenIn, address tokenOut, uint128 amountIn, uint128 minAmountOut, uint64 deadline, bytes32 delegationHash, uint128 maxFee) p) returns (bytes32 orderId)",
   "event OrderCreated(bytes32 indexed orderId, uint256 indexed agentId, address indexed buyer, address executor, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash, uint128 fee)",
+  "event OrderCancelled(bytes32 indexed orderId)",
+  "event OrderExpired(bytes32 indexed orderId)",
+  "event FeeDeposited(bytes32 indexed orderId, address token, uint128 fee)",
+  "event OrderFilled(bytes32 indexed orderId, uint256 amountIn, uint256 amountOut, uint64 challengeEnds)",
+  "event OrderSettled(bytes32 indexed orderId, uint256 indexed agentId, uint128 fee)",
+  "event DisputeOpened(bytes32 indexed orderId, address indexed buyer, uint128 bond, bytes32 evidenceHash)",
+  "event DisputeResolved(bytes32 indexed orderId, bool buyerWins, uint128 slashed, bool byDefault)",
+  "function cancelOrder(bytes32 orderId)",
+  "function settle(bytes32 orderId)",
   "function sellerOf(address account) view returns (bool registered, uint256 agentId)",
   "function isSellerActive(uint256 agentId) view returns (bool)",
   "function quoteFee(uint256 agentId, uint128 amountIn) view returns (uint256)",
+  "function getSeller(uint256 agentId) view returns ((address account, uint16 feeBps, bool listed, bool delisted, uint64 exitAt, uint128 bond, uint32 settledJobs, uint32 disputesLost, uint32 activeOrders, address resolver, address executorRegistry, string label))",
   "function getOrder(bytes32 orderId) view returns ((address buyer, uint64 deadline, uint8 status, bool feeFunded, address executor, uint64 filledAt, address tokenIn, uint64 challengeEnds, address tokenOut, uint64 disputeEnds, uint128 amountIn, uint128 minAmountOut, uint128 fee, uint128 amountOut, uint128 disputeBond, uint256 agentId, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash))",
 ]);
 
@@ -47,6 +60,12 @@ export const jobMarketAbi = parseAbi([
 export const ORDER_STATUS = ["None", "Open", "Filled", "Settled", "Refunded", "Cancelled", "Disputed", "Expired"] as const;
 
 const ethRegistryAbi = parseAbi(["function getOwner(uint256 anyId) view returns (address)"]);
+/** The seller's executor registry (ENSv2 UserRegistry): the buyer's kill switch. */
+export const executorRegistryAbi = parseAbi([
+  "function unregister(uint256 anyId)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
+  "function getTokenId(uint256 anyId) view returns (uint256)",
+]);
 export const erc20Abi = parseAbi(["function balanceOf(address account) view returns (uint256)"]);
 
 export type SellerQuote = { agentId: bigint; active: boolean; fee: bigint; account: Address };
