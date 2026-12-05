@@ -102,7 +102,7 @@ Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects th
 
 | Sponsor | Prize | What we built | Where |
 |---|---|---|---|
-| ENS | Best Integration of AI Agents with ENSv2 | Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
+| ENS | Best Integration of AI Agents with ENSv2 | (Buyer side, this branch; seller agents bring their own ENSv2 names) Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
 | MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer accounts; ERC-7710 delegations for hiring (planned) | `apps/web/src/lib/smart-account.ts` |
 | Uniswap | _TBD_ | v4 hook settlement (planned) | `packages/contracts` |
 | _…_ | | | |

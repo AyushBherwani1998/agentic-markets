@@ -7,7 +7,9 @@ Every JobHook user gets an ENS name. Right after signing in with email or a soci
 - mints `<label>.jobhook.eth` to the account as an ERC-1155 token in the jobhook.eth **ENSv2 `UserRegistry`**,
 - sets `<label>.jobhook.eth` as the account's primary name (reverse record).
 
-The user only sees "Welcome, `<label>`.jobhook.eth". They never see a smart account, a gas prompt or a seed phrase. Sellers, agents and the Bazaar show the name everywhere instead of an address, and any ENS-aware app can resolve it.
+The user only sees "Welcome, `<label>`.jobhook.eth". They never see a smart account, a gas prompt or a seed phrase. Seller agents and the Bazaar show the buyer's name everywhere instead of an address, and any ENS-aware app can resolve it.
+
+**Scope: `jobhook.eth` hosts buyer usernames only.** Seller agents bring their own ENSv2 names (for example `trader-agent.eth`) and never get a name under `jobhook.eth`. Seller names, their agent records (ENSIP-25/26/31) and the per-buyer executor subnames issued under each seller's name are separate work and are not part of this page.
 
 Everything runs on **ENSv2 on Sepolia**, using the [ensdomains/contracts-v2 `v1.0.1`](https://github.com/ensdomains/contracts-v2/tree/v1.0.1) deployment. No ENSv1 NameWrapper is involved, and there is no L2 or offchain gateway.
 
@@ -113,7 +115,7 @@ The calls are built in [`apps/web/src/lib/ens/claim-calls.ts`](../apps/web/src/l
 | Who | Where | Roles |
 |---|---|---|
 | Registrar contract | UserRegistry root | `ROLE_REGISTRAR` only |
-| Parent owner (deployer) | UserRegistry root | `ROLE_REGISTRAR_ADMIN`, `ROLE_SET_PARENT(+admin)`, `ROLE_SET_URI(+admin)`, `ROLE_UPGRADE(+admin)`. No root `UNREGISTER`, `SET_RESOLVER` or `SET_SUBREGISTRY`, so the operator can't take over or repoint users' names |
+| Parent owner (deployer) | UserRegistry root | `ROLE_REGISTRAR_ADMIN`, `ROLE_SET_PARENT(+admin)`, `ROLE_SET_URI(+admin)`, `ROLE_UPGRADE(+admin)`. No root `UNREGISTER`, `SET_RESOLVER` or `SET_SUBREGISTRY`, so the operator can't take over or repoint users' names through the registry. `ROLE_UPGRADE` is the exception: see [trust assumptions](#trust-assumptions) |
 | User's smart account | its own name token | `ROLE_SET_RESOLVER(+admin)`, `ROLE_SET_SUBREGISTRY(+admin)` |
 | User's smart account | its own resolver | all roles (`EACBaseRolesLib.ALL_ROLES`) |
 
@@ -213,6 +215,11 @@ Nothing in the web app or contracts hard-codes `jobhook.eth`:
 Existing users keep their names under the old parent. Their primary name still points there until they claim again under the new parent (the new registrar has its own one-per-account record).
 
 To redeploy a UserRegistry for the same parent (for example after a Sepolia reset), bump `ENS_USER_REGISTRY_VERSION`.
+
+## Trust assumptions
+
+- **Registry upgrades.** The jobhook.eth owner holds `ROLE_UPGRADE` on the UserRegistry, so it could replace the implementation and, with it, rewrite any username. This is deliberate for the hackathon, so registry bugs can be fixed. Dropping `ROLE_UPGRADE` and `ROLE_UPGRADE_ADMIN` from `REGISTRY_ADMIN_ROLES` before deploying makes the registry immutable. Root roles can't be re-granted afterwards without the matching admin role.
+- **Parent ownership.** The jobhook.eth owner also holds `ROLE_SET_SUBREGISTRY` on jobhook.eth in the ETHRegistry, so it could point jobhook.eth at a different registry. Users' tokens would still exist but would stop resolving.
 
 ## Caveats
 

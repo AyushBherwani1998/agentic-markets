@@ -61,7 +61,7 @@ forge script script/CommitParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast
 
 **2. Wait at least 60 seconds** (`MIN_COMMITMENT_AGE`), and no more than 24 hours.
 
-**3. Register and set up.** This sends, in order: `MockUSDC.mint`, `approve`, `ETHRegistrar.register` (jobhook.eth to you), `VerifiableFactory.deployProxy` (UserRegistry), `ETHRegistry.setSubregistry`, `UserRegistry.setParent`, the `JobHookSubnameRegistrar` deployment, `UserRegistry.grantRootRoles(ROLE_REGISTRAR, registrar)` and `registrar.setReserved(...)`.
+**3. Register and set up.** This sends, in order: `MockUSDC.mint`, `approve`, `ETHRegistrar.register` (jobhook.eth to you), `VerifiableFactory.deployProxy` (UserRegistry), `ETHRegistry.setSubregistry`, `UserRegistry.setParent`, the `JobHookSubnameRegistrar` deployment, `registrar.setReserved(...)` and then `UserRegistry.grantRootRoles(ROLE_REGISTRAR, registrar)` (reserved names are set before the registrar can mint).
 
 ```bash
 forge script script/RegisterParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast

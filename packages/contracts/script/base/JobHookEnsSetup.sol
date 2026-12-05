@@ -32,9 +32,15 @@ abstract contract JobHookEnsSetup is CommonBase {
         uint256 registryVersion;
     }
 
-    /// @notice Root roles the parent owner keeps on its UserRegistry. Enough to grant/revoke the
-    ///         registrar, set the canonical parent, set the metadata URI and upgrade. No
-    ///         unregister/resolver/subregistry root roles, so the owner can't take users' names.
+    /// @notice Root roles the parent owner keeps on jobhook.eth's UserRegistry. Enough to
+    ///         grant/revoke the registrar, set the canonical parent, set the metadata URI and
+    ///         upgrade. No unregister/resolver/subregistry root roles, so the owner can't take or
+    ///         repoint users' names through the registry's API.
+    /// @dev Trust assumption: `ROLE_UPGRADE` lets the owner swap the UserRegistry implementation,
+    ///      which could rewrite any name. Kept so registry bugs can be fixed during the hackathon.
+    ///      A registry that must be immutable (e.g. a seller's executor registry) should be
+    ///      deployed with `_deployUserRegistry(cfg, admin, roles)` and roles that exclude
+    ///      `ROLE_UPGRADE` and `ROLE_UPGRADE_ADMIN`.
     uint256 internal constant REGISTRY_ADMIN_ROLES = RegistryRolesLib.ROLE_REGISTRAR_ADMIN
         | RegistryRolesLib.ROLE_SET_PARENT | RegistryRolesLib.ROLE_SET_PARENT_ADMIN
         | RegistryRolesLib.ROLE_SET_URI | RegistryRolesLib.ROLE_SET_URI_ADMIN
@@ -123,15 +129,26 @@ abstract contract JobHookEnsSetup is CommonBase {
             );
     }
 
-    /// @notice Deploy the parent's UserRegistry proxy through VerifiableFactory (idempotent).
+    /// @notice Deploy the parent's UserRegistry proxy through VerifiableFactory (idempotent),
+    ///         with `REGISTRY_ADMIN_ROLES` for `admin`.
     function _deployUserRegistry(EnsConfig memory cfg, address admin)
+        internal
+        returns (IUserRegistry registry)
+    {
+        return _deployUserRegistry(cfg, admin, REGISTRY_ADMIN_ROLES);
+    }
+
+    /// @notice Deploy the parent's UserRegistry proxy through VerifiableFactory (idempotent),
+    ///         granting `adminRoles` on the registry root to `admin`. Root roles are fixed at
+    ///         initialization unless `admin` also holds the matching `*_ADMIN` roles.
+    function _deployUserRegistry(EnsConfig memory cfg, address admin, uint256 adminRoles)
         internal
         returns (IUserRegistry registry)
     {
         address predicted = _predictUserRegistry(cfg, admin);
         if (predicted.code.length != 0) return IUserRegistry(predicted);
         Grant[] memory grants = new Grant[](1);
-        grants[0] = Grant({account: admin, roleBitmap: REGISTRY_ADMIN_ROLES});
+        grants[0] = Grant({account: admin, roleBitmap: adminRoles});
         registry = IUserRegistry(
             cfg.verifiableFactory
                 .deployProxy(
@@ -165,8 +182,11 @@ abstract contract JobHookEnsSetup is CommonBase {
         returns (JobHookSubnameRegistrar registrar)
     {
         registrar = new JobHookSubnameRegistrar(registry, cfg.parentName, owner);
-        registry.grantRootRoles(RegistryRolesLib.ROLE_REGISTRAR, address(registrar));
+        // Reserve first: these are separate transactions when broadcast, and names are permanent
+        // and soulbound, so a reserved label claimed in between could never be taken back.
+        // Requires the broadcaster to be `owner`.
         registrar.setReserved(_defaultReserved(), true);
+        registry.grantRootRoles(RegistryRolesLib.ROLE_REGISTRAR, address(registrar));
     }
 
     /// @dev Mirrors the brand/system names the web app used to hard-code.
