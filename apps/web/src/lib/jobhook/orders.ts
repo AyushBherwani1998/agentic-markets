@@ -43,7 +43,9 @@ export async function readBuyerOrders(client: PublicClient, buyer: Address): Pro
   const latest = await client.getBlockNumber();
   const created = [];
   for (let from = JOB_MARKET_DEPLOY_BLOCK; from <= latest; from += LOG_WINDOW) {
-    const to = from + LOG_WINDOW - 1n < latest ? from + LOG_WINDOW - 1n : latest;
+    // The last window ends at "latest": a load-balanced RPC can answer getLogs from a node
+    // a block behind the one that gave `latest`, and rejects a range past its head.
+    const to = from + LOG_WINDOW - 1n < latest ? from + LOG_WINDOW - 1n : ("latest" as const);
     created.push(
       ...(await client.getContractEvents({
         address: jobhookContracts.jobMarket,

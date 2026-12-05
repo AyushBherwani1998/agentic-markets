@@ -35,7 +35,11 @@ export function OrderWindow({
   const actions = useOrderActions(smartAccount, order);
   const bottom = useRef<HTMLDivElement>(null);
   const count = timeline.items.length;
-  useEffect(() => bottom.current?.scrollIntoView({ block: "end" }), [count]);
+  // Block body on purpose: scrollIntoView returns a Promise in current browsers, and an
+  // effect that returns a non-function makes React call it as a cleanup and crash.
+  useEffect(() => {
+    void bottom.current?.scrollIntoView({ block: "end" });
+  }, [count]);
 
   const now = useNowSeconds();
   const canCancel = order.status === "Open";
