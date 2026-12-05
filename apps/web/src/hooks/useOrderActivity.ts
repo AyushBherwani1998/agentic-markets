@@ -35,13 +35,14 @@ export type ExecutorState = { registry: Address; name: string | null; live: bool
  * The order's executor: its ENS name (`<buyer label>.<seller>` when the token matches) and
  * whether it's still live. Revoked (unregistered) or expired names make every fill revert.
  */
-export function useExecutorState(order: OrderView, buyerLabel: string | undefined) {
+export function useExecutorState(maybeOrder: OrderView | undefined, buyerLabel: string | undefined) {
   const publicClient = usePublicClient({ chainId: chain.id });
   return useQuery({
-    queryKey: ["executor-state", order.orderId, buyerLabel],
-    enabled: Boolean(publicClient),
+    queryKey: ["executor-state", maybeOrder?.orderId, buyerLabel],
+    enabled: Boolean(publicClient && maybeOrder),
     refetchInterval: 15_000,
     queryFn: async (): Promise<ExecutorState> => {
+      const order = maybeOrder!;
       const seller = await publicClient!.readContract({
         address: jobhookContracts.jobMarket,
         abi: jobMarketAbi,
@@ -71,19 +72,45 @@ export function useOrderActions(smartAccount: BuyerSmartAccount | undefined, ord
   const publicClient = usePublicClient({ chainId: chain.id });
   const queryClient = useQueryClient();
 
-  const send = async (to: Address, data: Hex) => {
+  const sendAll = async (calls: { to: Address; data: Hex }[]) => {
     if (!smartAccount || !publicClient) throw new Error("Your account is still loading. Try again in a moment.");
-    return sendSponsoredCalls({ smartAccount, publicClient, accessToken: await getAccessToken(), calls: [{ to, data, value: 0n }] });
+    return sendSponsoredCalls({
+      smartAccount,
+      publicClient,
+      accessToken: await getAccessToken(),
+      calls: calls.map((c) => ({ ...c, value: 0n })),
+    });
   };
+  const send = (to: Address, data: Hex) => sendAll([{ to, data }]);
+  const cancelCall = (orderId: Hex) => ({
+    to: jobhookContracts.jobMarket,
+    data: encodeFunctionData({ abi: jobMarketAbi, functionName: "cancelOrder", args: [orderId] }),
+  });
   const refresh = () =>
     Promise.all([
       queryClient.invalidateQueries({ queryKey: buyerOrdersKey(smartAccount?.address) }),
-      queryClient.invalidateQueries({ queryKey: ["order-events", order.orderId] }),
-      queryClient.invalidateQueries({ queryKey: ["executor-state", order.orderId] }),
+      queryClient.invalidateQueries({ queryKey: ["order-events"] }),
+      queryClient.invalidateQueries({ queryKey: ["executor-state"] }),
     ]);
 
   return useMutation({
-    mutationFn: async (action: { kind: "cancel" } | { kind: "settle" } | { kind: "revoke"; registry: Address }) => {
+    mutationFn: async (
+      action:
+        | { kind: "cancel" }
+        | { kind: "settle" }
+        | { kind: "revoke"; registry: Address }
+        /** Kill switch: revoke the executor and, in the same user operation, cancel these open orders. */
+        | { kind: "stop"; registry: Address; cancel: Hex[] },
+    ) => {
+      if (action.kind === "stop") {
+        return sendAll([
+          {
+            to: action.registry,
+            data: encodeFunctionData({ abi: executorRegistryAbi, functionName: "unregister", args: [order.executorTokenId] }),
+          },
+          ...action.cancel.map(cancelCall),
+        ]);
+      }
       if (action.kind === "revoke") {
         // The kill switch: unregister the executor's name. Stops every order with this seller.
         return send(action.registry, encodeFunctionData({ abi: executorRegistryAbi, functionName: "unregister", args: [order.executorTokenId] }));

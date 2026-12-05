@@ -6,9 +6,7 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
-import { AgentActivityWindow } from "@/components/desktop/AgentActivityWindow";
-import { AgentProfileWindow } from "@/components/desktop/AgentProfileWindow";
-import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
+import { useDesktopWindows } from "@/components/desktop/windows";
 import { HireDialog } from "./HireDialog";
 import {
   EXAMPLES,
@@ -74,9 +72,8 @@ function useAgentStatuses() {
 export function Bazaar({ className = "" }: { className?: string }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
-  const [hiring, setHiring] = useState<string | null>(null);
-  const [activity, setActivity] = useState<string | null>(null);
-  const [profile, setProfile] = useState<{ name: string; agentId: bigint } | null>(null);
+  const [hiring, setHiring] = useState<{ name: string; agentId: bigint } | null>(null);
+  const { openAgent } = useDesktopWindows();
   const statuses = useAgentStatuses();
   const titleId = useId();
   const inputId = useId();
@@ -218,9 +215,9 @@ export function Bazaar({ className = "" }: { className?: string }) {
                               ? "Describe a complete order first: an amount and a price, like the examples"
                               : undefined
                       }
-                      onHire={() => setHiring(agent.name)}
-                      onActivity={() => setActivity(agent.name)}
-                      onProfile={() => setProfile({ name: agent.name, agentId: BigInt(agent.agentId) })}
+                      onHire={() => setHiring({ name: agent.name, agentId: BigInt(agent.agentId) })}
+                      onActivity={() => openAgent(agent.name, BigInt(agent.agentId), { tab: "activity" })}
+                      onProfile={() => openAgent(agent.name, BigInt(agent.agentId), { tab: "profile" })}
                     />
                   ))}
                 </ol>
@@ -239,26 +236,16 @@ export function Bazaar({ className = "" }: { className?: string }) {
         </span>
         <span>Ethereum Sepolia</span>
       </div>
-      {profile ? (
-        <ErrorBoundary label="The agent profile" onReset={() => setProfile(null)}>
-          <AgentProfileWindow
-            name={profile.name}
-            agentId={profile.agentId}
-            onClose={() => setProfile(null)}
-            onActivity={() => {
-              setActivity(profile.name);
-              setProfile(null);
-            }}
-          />
-        </ErrorBoundary>
-      ) : null}
-      {activity ? (
-        <ErrorBoundary label="The activity log" onReset={() => setActivity(null)}>
-          <AgentActivityWindow seller={activity} onClose={() => setActivity(null)} />
-        </ErrorBoundary>
-      ) : null}
       {hiring && intent?.draft ? (
-        <HireDialog seller={hiring} draft={intent.draft} onClose={() => setHiring(null)} />
+        <HireDialog
+          seller={hiring.name}
+          draft={intent.draft}
+          onClose={() => setHiring(null)}
+          onOpenAgent={(orderId) => {
+            openAgent(hiring.name, hiring.agentId, { tab: "chat", orderId });
+            setHiring(null);
+          }}
+        />
       ) : null}
     </Window>
   );
