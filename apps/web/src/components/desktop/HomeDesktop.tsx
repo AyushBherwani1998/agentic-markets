@@ -1,13 +1,19 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import type { Hex } from "viem";
 import { Bazaar } from "@/components/bazaar/Bazaar";
+import { AgentWindow } from "@/components/desktop/AgentWindow";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
+import { DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
 import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
+import { useBuyerOrders } from "@/hooks/useBuyerOrders";
 import { useEnsAvatar, useSetEnsAvatar } from "@/hooks/useEnsAvatar";
+import { formatAmount } from "@/lib/bazaar";
+import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { NoteAvatar } from "@/components/retro/Tile";
+import { AgentAvatar, NoteAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
 import { useClickSounds } from "@/components/sound/ClickSounds";
 import { ensAppName } from "@/lib/chain";
@@ -62,21 +68,72 @@ function Wallpaper() {
   );
 }
 
+type Note = { id: string; seller: string; agentId: bigint; orderId: Hex; title: string; body: string };
+
 /**
- * The desktop after onboarding: wallpaper, the Agent List (the user's name card and the
- * agents they hired, read from JobMarket), the Bazaar, a welcome balloon and the taskbar.
+ * Balloon notifications for the buyer's orders: when a refresh shows an order newly
+ * filled or settled. The first load only records what's there, so nothing pops up for
+ * old news.
  */
-export function HomeDesktop({
-  name,
-  verified,
-  onLogOff,
-  smartAccount,
-}: {
+function useOrderNotes(smartAccount?: BuyerSmartAccount) {
+  const orders = useBuyerOrders(smartAccount?.address);
+  const seen = useRef<Map<string, OrderView["status"]> | null>(null);
+  const [notes, setNotes] = useState<Note[]>([]);
+  useEffect(() => {
+    if (!orders.data) return;
+    const before = seen.current;
+    seen.current = new Map(orders.data.map((o) => [o.orderId, o.status]));
+    if (!before) return;
+    const fresh: Note[] = [];
+    for (const o of orders.data) {
+      const was = before.get(o.orderId);
+      if (was === o.status) continue;
+      if (o.status === "Filled") {
+        fresh.push({
+          id: `${o.orderId}:filled`,
+          seller: o.seller,
+          agentId: o.agentId,
+          orderId: o.orderId,
+          title: `${o.seller} filled your order`,
+          body: `${formatAmount(o.amountIn, o.tokenIn)} → ${formatAmount(o.amountOut, o.tokenOut)}. The fee is held so you can dispute.`,
+        });
+      } else if (o.status === "Settled") {
+        fresh.push({
+          id: `${o.orderId}:settled`,
+          seller: o.seller,
+          agentId: o.agentId,
+          orderId: o.orderId,
+          title: `Order with ${o.seller} settled`,
+          body: `The fee of ${formatAmount(o.fee, o.tokenIn)} went to ${o.seller}.`,
+        });
+      }
+    }
+    // Deferred so the state update isn't synchronous inside the effect body.
+    if (fresh.length) queueMicrotask(() => setNotes((n) => [...n, ...fresh]));
+  }, [orders.data]);
+  return { note: notes.at(-1), dismiss: (id: string) => setNotes((n) => n.filter((x) => x.id !== id)) };
+}
+
+type DesktopProps = {
   name: string;
   verified: boolean;
   onLogOff: () => void;
   smartAccount?: BuyerSmartAccount;
-}) {
+};
+
+/**
+ * The desktop after onboarding: wallpaper, the Agent List (the user's name card and the
+ * agents they hired, read from JobMarket), the Bazaar, agent windows, balloons and the taskbar.
+ */
+export function HomeDesktop(props: DesktopProps) {
+  return (
+    <DesktopWindowsProvider>
+      <Desktop {...props} />
+    </DesktopWindowsProvider>
+  );
+}
+
+function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
   const ensAvatar = useEnsAvatar(name);
   const setAvatar = useSetEnsAvatar(smartAccount, name);
   const clock = useClock();
@@ -85,6 +142,9 @@ export function HomeDesktop({
   const [balloon, setBalloon] = useState(true);
   const listTitleId = useId();
   const menuId = useId();
+  const desk = useDesktopWindows();
+  const { note, dismiss } = useOrderNotes(smartAccount);
+  const buyerLabel = name.split(".")[0];
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[#3a8ee6] text-ink">
@@ -107,7 +167,7 @@ export function HomeDesktop({
             </div>
           </div>
           <ErrorBoundary label="Your agents">
-            <HiredAgents smartAccount={smartAccount} buyerLabel={name.split(".")[0]} />
+            <HiredAgents smartAccount={smartAccount} />
           </ErrorBoundary>
           <p className="m-0 text-sm leading-5 text-ink">
             Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
@@ -115,7 +175,50 @@ export function HomeDesktop({
         </Window>
       </div>
 
-      {balloon ? (
+      {desk.windows
+        .filter((w) => !w.minimized)
+        .map((w) => (
+          <ErrorBoundary key={w.id} label={`${w.seller}'s window`} onReset={() => desk.close(w.id)}>
+            <AgentWindow
+              win={w}
+              smartAccount={smartAccount}
+              buyerLabel={buyerLabel}
+              z={30 + desk.stack.indexOf(w.id)}
+              cascade={desk.windows.indexOf(w) % 4}
+            />
+          </ErrorBoundary>
+        ))}
+
+      {note ? (
+        <div
+          role="status"
+          className="absolute right-3 bottom-[60px] left-3 z-[150] flex gap-3 border-2 border-[#1d1d1d] bg-[#ffffe1] p-3 text-ink shadow-[4px_4px_0_rgba(0,0,0,.35)] sm:left-auto sm:w-[360px]"
+        >
+          <AgentAvatar name={note.seller} size={32} />
+          <div className="flex min-w-0 flex-1 flex-col gap-1 text-base leading-5">
+            <strong className="break-all">{note.title}</strong>
+            <span className="text-sm">{note.body}</span>
+            <button
+              type="button"
+              onClick={() => {
+                desk.openAgent(note.seller, note.agentId, { tab: "chat", orderId: note.orderId });
+                dismiss(note.id);
+              }}
+              className="min-h-11 self-start text-sm text-[#0b3fb5] underline"
+            >
+              Open {note.seller}
+            </button>
+          </div>
+          <button
+            type="button"
+            aria-label="Close notification"
+            onClick={() => dismiss(note.id)}
+            className="grid h-11 w-11 shrink-0 place-items-center self-start bg-transparent text-ink"
+          >
+            <PixelIcon name="close" size={12} />
+          </button>
+        </div>
+      ) : balloon ? (
         <div
           role="status"
           className="absolute right-3 bottom-[60px] left-3 z-10 flex gap-3 border-2 border-[#1d1d1d] bg-[#ffffe1] p-3 text-ink shadow-[4px_4px_0_rgba(0,0,0,.35)] sm:left-auto sm:w-[340px]"
@@ -222,6 +325,24 @@ export function HomeDesktop({
         <span className="hidden h-8 min-w-[180px] items-center border-2 border-[#0b3fb5] bg-[#1e4fbf] px-3 text-base text-white sm:flex">
           Bazaar · find an agent
         </span>
+        {desk.windows.map((w) => {
+          const front = !w.minimized && desk.stack.at(-1) === w.id;
+          return (
+            <button
+              key={w.id}
+              type="button"
+              aria-pressed={front}
+              title={w.minimized ? `Restore ${w.seller}` : front ? `Minimize ${w.seller}` : `Bring ${w.seller} to the front`}
+              onClick={() => desk.toggle(w.id)}
+              className={`rt-press flex h-8 max-w-[180px] min-w-0 items-center gap-2 border-2 border-[#0b3fb5] px-2 text-base text-white ${
+                front ? "bg-[#1e4fbf] shadow-[inset_2px_2px_0_rgba(0,0,0,.35)]" : "bg-[#3d7bf0]"
+              }`}
+            >
+              <AgentAvatar name={w.seller} size={18} />
+              <span className="truncate">{w.seller}</span>
+            </button>
+          );
+        })}
         <span className="flex-1" />
         <div className="flex h-11 items-center gap-3 bg-tray px-3 text-base text-white shadow-[inset_3px_0_0_#0b5fa0]">
           <span className="flex items-center gap-1.5">

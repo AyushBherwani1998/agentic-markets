@@ -59,7 +59,7 @@ body {
   background-color: var(--color-field);
   color: #ffffff;
   font-family: var(--font-pixelify), ui-monospace, monospace;
-  -webkit-font-smoothing: none;
+  /* -webkit-font-smoothing: none; (disabled to compare: browser default smoothing) */
 }
 
 /* ---------- focus + motion ---------- */
