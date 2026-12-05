@@ -33,6 +33,7 @@ import {
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { sepolia } from "viem/chains";
 import { jobhookContracts, jobMarketAbi, ORDER_STATUS, orderDelegation, readSellerQuote } from "../src/lib/jobhook/contracts.ts";
+import { quoteJobPool } from "../../../packages/seller-sdk/src/agent/pricefeed.ts";
 
 const RPC = process.env.FORK_RPC ?? "http://localhost:8545";
 const SELLER = "fairfill.eth";
@@ -138,6 +139,10 @@ async function main() {
     if (!ok) throw new Error(`attach check failed: ${name}`);
   }
 
+  step("price feed: the agent's job-pool quote just before the fill");
+  const quoted = await quoteJobPool(client, { tokenIn: USDC, tokenOut: WETH, amountIn });
+  console.log(`  quote ${quoted?.amountOut} WETH wei for ${amountIn} USDC units`);
+
   step("fill: the executor calls JobRouter.fill with the signed delegation");
   const before = await client.readContract({ address: WETH, abi: erc20, functionName: "balanceOf", args: [buyer.address] });
   await sendAs(executor, jobhookContracts.jobRouter, encodeFunctionData({
@@ -149,6 +154,9 @@ async function main() {
   const filled = await client.readContract({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, functionName: "getOrder", args: [orderId] });
   console.log(`  buyer received ${after - before} WETH wei (limit ${minAmountOut}); order ${ORDER_STATUS[filled.status]}`);
   if (ORDER_STATUS[filled.status] !== "Filled" || after - before < minAmountOut) throw new Error("fill didn't complete");
+  const diff = quoted ? (after - before) - quoted.amountOut : null;
+  console.log(`  price feed vs actual: ${diff === 0n ? "exact" : `off by ${diff} wei`}`);
+  if (diff === null || diff < -1n || diff > 1n) throw new Error("the price feed's quote doesn't match the fill");
   console.log("\nHire flow OK on the Sepolia fork.");
 }
 

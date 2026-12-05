@@ -25,6 +25,7 @@ import { Watcher } from "./watcher.ts";
 export * from "./delegation.ts";
 export * from "./executor.ts";
 export * from "./log-protocol.ts";
+export * from "./pricefeed.ts";
 export { AgentLogger, type LogFields } from "./logs.ts";
 export { createAgentServer, SELLER_PROTOCOL_VERSION, type AgentServerOptions } from "./server.ts";
 export { Store, type ExecutorRecord, type OrderRecord } from "./store.ts";

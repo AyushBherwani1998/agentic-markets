@@ -7,10 +7,11 @@
 // and the fill loop. This file only picks the strategy (and, optionally, a
 // price feed). Env: see .env.example.
 
-import { runSellerAgent } from "@jobhook/seller-sdk/agent";
+import { jobPoolPriceFeed, runSellerAgent } from "@jobhook/seller-sdk/agent";
 import { strategy } from "./strategy.ts";
 
 await runSellerAgent({
   strategy,
-  // priceFeed: async (terms, publicClient) => …,  // what market.quote() returns
+  // What market.quote() returns: the order's job pool, priced from StateView.
+  priceFeed: jobPoolPriceFeed(),
 });
