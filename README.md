@@ -11,6 +11,7 @@ apps/web/            Next.js app (App Router, TypeScript, Tailwind)
 packages/contracts/  Foundry contracts: ENSv2 subname registrar + deploy scripts (others planned)
 agents/              Trader, validator, keeper and indexer services (placeholder)
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
+docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
 ```
 
 pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `contracts:build` and `contracts:test` run Foundry in `packages/contracts` (see its [README](packages/contracts/README.md)).

@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { labelId } from "@jobhook/seller-sdk";
+import { labelId } from "../src/ens.ts";
 import {
   decodeFunctionData,
   encodeAbiParameters,
@@ -24,10 +24,10 @@ import {
   labelCandidates,
   orderKey,
   type ExecutorContext,
-} from "../src/executor.ts";
-import { buildAgentLog, computeLogHash, entryDigest, formatStatus } from "../src/log-protocol.ts";
-import { parseTerms } from "../src/server.ts";
-import { Store, type ExecutorRecord } from "../src/store.ts";
+} from "../src/agent/executor.ts";
+import { buildAgentLog, computeLogHash, entryDigest, formatStatus } from "../src/agent/log-protocol.ts";
+import { parseTerms } from "../src/agent/terms.ts";
+import { Store, type ExecutorRecord } from "../src/agent/store.ts";
 
 const BUYER: Address = "0x00000000000000000000000000000000000000b1";
 const OTHER: Address = "0x00000000000000000000000000000000000000c2";

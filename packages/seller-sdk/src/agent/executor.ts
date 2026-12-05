@@ -1,14 +1,9 @@
 import { Implementation, toMetaMaskSmartAccount } from "@metamask/smart-accounts-kit";
-import {
-  COIN_TYPE_ETH,
-  dnsEncode,
-  labelId,
-  permissionedResolverAbi,
-  readResolverText,
-  RegistryRoles,
-  registryAbi,
-} from "@jobhook/seller-sdk";
-import type { SellerSigner } from "@jobhook/seller-sdk/node";
+import { permissionedResolverAbi, registryAbi } from "../abis.ts";
+import { COIN_TYPE_ETH, dnsEncode, labelId } from "../ens.ts";
+import { readResolverText } from "../records.ts";
+import { RegistryRoles } from "../roles.ts";
+import type { SellerSigner } from "../signer.ts";
 import {
   decodeFunctionResult,
   encodeAbiParameters,
@@ -25,27 +20,7 @@ import {
 import { formatStatus, JOBHOOK_STATUS_KEY, type ExecutorStatus } from "./log-protocol.ts";
 import type { AgentLogger } from "./logs.ts";
 import type { ExecutorRecord, OrderRecord, Store } from "./store.ts";
-
-/**
- * Order terms as the buyer's app sends them to /spawn. PROVISIONAL: the terms
- * hash must match what JobMarket.createOrder stores. Align with JobMarket.
- */
-export type OrderTerms = {
-  tokenIn: Address;
-  tokenOut: Address;
-  amountIn: bigint;
-  minAmountOut: bigint;
-  /** Unix seconds; the delegation's Timestamp caveat and the hook enforce it. */
-  deadline: bigint;
-};
-
-export const termsHash = (t: OrderTerms): Hex =>
-  keccak256(
-    encodeAbiParameters(
-      [{ type: "address" }, { type: "address" }, { type: "uint256" }, { type: "uint256" }, { type: "uint64" }],
-      [t.tokenIn, t.tokenOut, t.amountIn, t.minAmountOut, t.deadline],
-    ),
-  );
+import { termsHash, type OrderTerms } from "./terms.ts";
 
 /**
  * One executor per buyer (per seller): salt = keccak256(abi.encode(buyer)).
@@ -338,18 +313,28 @@ export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms: Order
       tokenId: tokenId.toString(),
       status: "active",
       orders: known?.orders ?? {},
+      lastTermsHash: termsHash(terms),
       createdAt: known?.createdAt ?? Date.now(),
     };
+    await ctx.store.putTerms(terms);
     await ctx.store.put(record);
     return record;
   });
 }
 
-/** After createOrder: record the order's delegation and move it to `waiting`. */
-export function attachOrder(ctx: ExecutorContext, label: string, orderId: Hex, delegationHash: Hex, tHash?: Hex) {
+/**
+ * After createOrder: record the order's delegation and move it to `waiting`.
+ * The order's terms are the ones sent to /spawn with `tHash` (default: the
+ * executor's latest spawn); the watcher only fills orders whose terms it knows.
+ */
+export function attachOrder(ctx: ExecutorContext, label: string, orderId: Hex, delegationHash: Hex, termsHashIn?: Hex) {
   return serialized(async () => {
     const rec = ctx.store.executor(label);
     if (!rec) throw new Error(`Unknown executor ${label}`);
+    const tHash = termsHashIn ?? rec.lastTermsHash;
+    if (!tHash || !ctx.store.terms(tHash)) {
+      void ctx.log.warn(`Order ${orderId.slice(0, 10)}… on ${rec.name} has terms this agent never saw at /spawn; it won't be filled`, { orderId });
+    }
     const hash = await resolverWrite(ctx, rec.name, [
       [orderKey(orderId, "permission"), delegationHash],
       [orderKey(orderId, "status"), formatStatus("waiting")],

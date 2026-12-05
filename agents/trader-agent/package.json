@@ -2,7 +2,7 @@
   "name": "@jobhook/trader-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "JobHook seller trader agent: spawns per-buyer executors with ENSv2 subnames, writes their status, and signs activity logs",
+  "description": "JobHook's reference seller agent: a patient limit-order strategy on the @jobhook/seller-sdk/agent runtime",
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",
@@ -14,7 +14,6 @@
   },
   "dependencies": {
     "@jobhook/seller-sdk": "workspace:*",
-    "@metamask/smart-accounts-kit": "2.0.0",
     "viem": "2.58.10"
   },
   "devDependencies": {

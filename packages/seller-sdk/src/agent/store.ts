@@ -2,6 +2,7 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Address, Hex } from "viem";
 import type { ExecutorStatus } from "./log-protocol.ts";
+import { deserializeTerms, serializeTerms, termsHash, type OrderTerms, type SerializedTerms } from "./terms.ts";
 
 /** One order served by an executor. */
 export type OrderRecord = {
@@ -30,6 +31,8 @@ export type ExecutorRecord = {
   status: "active" | "revoked";
   /** Keyed by lowercase orderId. */
   orders: Record<string, OrderRecord>;
+  /** Terms of the latest /spawn, for an order attached without a termsHash. */
+  lastTermsHash?: Hex;
   createdAt: number;
 };
 
@@ -62,7 +65,12 @@ function upgrade(rec: ExecutorRecord | LegacyRecord): ExecutorRecord {
   };
 }
 
-type Data = { seq: number; executors: Record<string, ExecutorRecord> };
+type Data = {
+  seq: number;
+  executors: Record<string, ExecutorRecord>;
+  /** Terms sent to /spawn, by termsHash (lowercase). */
+  terms?: Record<string, SerializedTerms>;
+};
 
 /** Small JSON file store. Writes are atomic (temp file + rename) and serialized. */
 export class Store {
@@ -104,6 +112,16 @@ export class Store {
     return Object.values(this.data.executors).find(
       (e) => e.status === "active" && e.buyer.toLowerCase() === buyer.toLowerCase(),
     );
+  }
+
+  terms(hash: Hex): OrderTerms | undefined {
+    const t = this.data.terms?.[hash.toLowerCase()];
+    return t && deserializeTerms(t);
+  }
+
+  async putTerms(terms: OrderTerms) {
+    this.data.terms = { ...this.data.terms, [termsHash(terms).toLowerCase()]: serializeTerms(terms) };
+    await this.flush();
   }
 
   all() {

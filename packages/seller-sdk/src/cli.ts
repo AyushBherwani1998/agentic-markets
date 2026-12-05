@@ -5,7 +5,7 @@
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
 //   pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet   # MetaMask Agent Wallet
 //
-// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, TRADER_AGENT_PRIVATE_KEY,
+// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY,
 // and once deployed JOBHOOK_RECORDS_ADDRESS, JOB_MARKET_ADDRESS, DISPUTE_MODULE_ADDRESS.
 
 import { existsSync } from "node:fs";
@@ -41,7 +41,7 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --dry-run              print the plan and send nothing
   --address <0x…>        seller address for --dry-run without a key
   --agent-wallet         sign with the MetaMask Agent Wallet (mm CLI) instead of
-                         TRADER_AGENT_PRIVATE_KEY (env SELLER_SIGNER=agent-wallet)
+                         SELLER_PRIVATE_KEY (env SELLER_SIGNER=agent-wallet)
   --rpc <url>            Sepolia RPC (env SEPOLIA_RPC_URL)`;
 
 const ICON: Record<StepStatus, string> = {
@@ -109,7 +109,7 @@ async function main() {
   const signer =
     dryRun && a.address ? undefined : await signerFromEnv({ chain: sepolia, transport, agentWallet: a["agent-wallet"] });
   if (!signer && !(dryRun && a.address)) {
-    throw new Error("Set TRADER_AGENT_PRIVATE_KEY, or use --agent-wallet (or --dry-run --address 0x…).");
+    throw new Error("Set SELLER_PRIVATE_KEY, or use --agent-wallet (or --dry-run --address 0x…).");
   }
   const seller = signer?.address ?? getAddress(a.address!);
 

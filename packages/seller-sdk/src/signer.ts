@@ -191,7 +191,7 @@ export async function agentWalletSigner(opts: AgentWalletOptions): Promise<Selle
 /**
  * Picks the seller's signer from the environment:
  *   SELLER_SIGNER=agent-wallet  MetaMask Agent Wallet via `mm` (MM_BIN, MM_HOME, AGENT_WALLET_ADDRESS)
- *   otherwise                   TRADER_AGENT_PRIVATE_KEY
+ *   otherwise                   SELLER_PRIVATE_KEY (TRADER_AGENT_PRIVATE_KEY still works)
  */
 export async function signerFromEnv(opts: {
   chain: Chain;
@@ -211,7 +211,7 @@ export async function signerFromEnv(opts: {
       expectedAddress: expected ? getAddress(expected) : undefined,
     });
   }
-  const key = env.TRADER_AGENT_PRIVATE_KEY as Hex | undefined;
+  const key = (env.SELLER_PRIVATE_KEY || env.TRADER_AGENT_PRIVATE_KEY) as Hex | undefined;
   if (!key) return undefined;
   const { privateKeyToAccount } = await import("viem/accounts");
   const { createWalletClient } = await import("viem");

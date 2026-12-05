@@ -10,6 +10,8 @@
     "contracts:build": "pnpm --filter @jobhook/contracts build",
     "contracts:test": "pnpm --filter @jobhook/contracts test",
     "seller:onboard": "pnpm --filter @jobhook/seller-sdk onboard",
+    "seller:new": "pnpm --filter @jobhook/seller-sdk new",
+    "seller:check": "pnpm --filter @jobhook/seller-sdk check",
     "seller:test": "pnpm --filter @jobhook/seller-sdk test",
     "agent:trader": "pnpm --filter @jobhook/trader-agent start"
   },

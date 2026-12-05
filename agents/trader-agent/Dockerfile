@@ -21,5 +21,7 @@ ENV NODE_ENV=production \
     MM_HOME=/data/mm-home \
     PORT=8787
 WORKDIR /app/agents/trader-agent
+# start.sh waits for the Agent Wallet sign-in; login.sh signs it in (railway ssh, then sh login.sh).
+RUN cp /app/packages/seller-sdk/deploy/start.sh /app/packages/seller-sdk/deploy/login.sh ./
 EXPOSE 8787
 CMD ["sh", "start.sh"]

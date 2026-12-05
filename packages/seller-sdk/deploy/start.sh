@@ -1,5 +1,6 @@
 #!/bin/sh
-# Container entrypoint. With SELLER_SIGNER=agent-wallet the mm CLI needs a
+# Container entrypoint for a JobHook seller agent (copied into the agent's
+# folder by its Dockerfile). With SELLER_SIGNER=agent-wallet the mm CLI needs a
 # signed-in session. It lives in $MM_HOME on the /data volume, so the seller
 # signs in once, inside the container:
 #
@@ -30,4 +31,5 @@ if [ "${SELLER_SIGNER:-}" = "agent-wallet" ]; then
   fi
 fi
 
+# The seller's agent: the image's WORKDIR is its folder.
 exec node src/main.ts
