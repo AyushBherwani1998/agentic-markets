@@ -61,7 +61,7 @@ const error = (message: string, status: number, extra?: object) =>
 export async function POST(request: NextRequest) {
   const store = getAgentLogStore();
   if (!store) {
-    return error("Agent log storage is not configured (KV_REST_API_URL / KV_REST_API_TOKEN).", 503);
+    return error("Agent log storage is not configured (DATABASE_URL).", 503);
   }
 
   const length = Number(request.headers.get("content-length") ?? 0);
@@ -91,7 +91,13 @@ export async function POST(request: NextRequest) {
   if (!verified.ok) return error(verified.error, verified.status);
 
   const entry = toEntry(parsed.message, parsed.signature, verified.signer, Date.now());
-  const result = await store.append(entry);
+  let result;
+  try {
+    result = await store.append(entry);
+  } catch (e) {
+    console.error("agent-logs append failed", e);
+    return error("Agent log storage is unavailable. Try again.", 503);
+  }
   if (!result.ok) {
     return result.reason === "stale-seq"
       ? error("seq must be higher than the last accepted seq", 409, { lastSeq: result.lastSeq })
@@ -104,7 +110,7 @@ export async function GET(request: NextRequest) {
   await connection();
   const store = getAgentLogStore();
   if (!store) {
-    return error("Agent log storage is not configured (KV_REST_API_URL / KV_REST_API_TOKEN).", 503);
+    return error("Agent log storage is not configured (DATABASE_URL).", 503);
   }
 
   const params = request.nextUrl.searchParams;
@@ -112,10 +118,10 @@ export async function GET(request: NextRequest) {
   const seller = params.get("seller");
 
   let query: ListQuery;
-  let sellerFilter: string | undefined;
-  if (orderId && seller) {
+  let sellerName: string | undefined;
+  if (seller) {
     try {
-      sellerFilter = normalize(seller);
+      sellerName = normalize(seller);
     } catch {
       return error("seller is not a valid ENS name", 400);
     }
@@ -124,15 +130,9 @@ export async function GET(request: NextRequest) {
     if (!isHex(orderId, { strict: true }) || orderId.length !== 66) {
       return error("orderId must be a 32-byte hex string", 400);
     }
-    query = { kind: "order", orderId };
-  } else if (seller) {
-    let name: string;
-    try {
-      name = normalize(seller);
-    } catch {
-      return error("seller is not a valid ENS name", 400);
-    }
-    query = { kind: "seller", seller: name };
+    query = { kind: "order", orderId, seller: sellerName };
+  } else if (sellerName) {
+    query = { kind: "seller", seller: sellerName };
   } else {
     query = { kind: "feed" };
   }
@@ -144,10 +144,13 @@ export async function GET(request: NextRequest) {
     return error("after must be a receivedAt timestamp in ms", 400);
   }
 
-  const listed = await store.list(query, { limit, after });
-  const entries = sellerFilter
-    ? listed.filter((e) => e.seller === sellerFilter)
-    : listed;
+  let entries;
+  try {
+    entries = await store.list(query, { limit, after });
+  } catch (e) {
+    console.error("agent-logs list failed", e);
+    return error("Agent log storage is unavailable. Try again.", 503);
+  }
   return Response.json(
     {
       entries,

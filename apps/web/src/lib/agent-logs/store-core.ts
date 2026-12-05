@@ -1,18 +1,16 @@
-// Store contract, key layout and the in-memory store. Pure (no server-only,
-// no env) so node:test can import it; store.ts adds Redis and env selection.
+// Store contract and the in-memory store. Pure (no server-only, no env) so
+// node:test can import it; store.ts adds Postgres (Neon) and env selection.
 import type { Hex } from "viem";
 import type { AgentLogEntry } from "./protocol";
 
 const PREFIX = "agentlog:v1";
-/** Entries kept per list (per order, per seller, global feed). */
+/** Entries the in-memory store keeps per list (per order, per seller, global feed). */
 export const MAX_LIST_LENGTH = 1000;
 /** Accepted entries per seller per window. */
 export const RATE_LIMIT = 60;
 export const RATE_WINDOW_SECONDS = 60;
 
 export const keys = {
-  seq: (seller: string) => `${PREFIX}:seq:${seller}`,
-  rate: (seller: string) => `${PREFIX}:rate:${seller}`,
   order: (orderId: string) => `${PREFIX}:order:${orderId.toLowerCase()}`,
   seller: (seller: string) => `${PREFIX}:seller:${seller}`,
   feed: () => `${PREFIX}:feed`,
@@ -24,14 +22,17 @@ export type AppendResult =
   | { ok: false; reason: "rate-limited" };
 
 export type ListQuery =
-  | { kind: "order"; orderId: Hex }
+  | { kind: "order"; orderId: Hex; seller?: string }
   | { kind: "seller"; seller: string }
   | { kind: "feed" };
 
 export interface AgentLogStore {
-  readonly kind: "redis" | "memory";
+  readonly kind: "postgres" | "memory";
   append(entry: AgentLogEntry): Promise<AppendResult>;
-  /** Oldest first. `after` is a receivedAt (ms) cursor. */
+  /**
+   * Oldest first. Without `after`, the latest `limit` entries; with it (a
+   * receivedAt cursor in ms), the first `limit` entries after it.
+   */
   list(query: ListQuery, opts: { limit: number; after?: number }): Promise<AgentLogEntry[]>;
 }
 
@@ -41,8 +42,10 @@ export function listKey(query: ListQuery) {
   return keys.feed();
 }
 
-export function applyCursor(entries: AgentLogEntry[], after: number | undefined) {
-  return after === undefined ? entries : entries.filter((e) => e.receivedAt > after);
+export function page(entries: AgentLogEntry[], opts: { limit: number; after?: number }) {
+  const { limit, after } = opts;
+  if (after === undefined) return entries.slice(-limit);
+  return entries.filter((e) => e.receivedAt > after).slice(0, limit);
 }
 
 export class MemoryStore implements AgentLogStore {
@@ -76,7 +79,10 @@ export class MemoryStore implements AgentLogStore {
   }
 
   async list(query: ListQuery, opts: { limit: number; after?: number }) {
-    const list = this.lists.get(listKey(query)) ?? [];
-    return applyCursor(list.slice(-opts.limit), opts.after);
+    let list = this.lists.get(listKey(query)) ?? [];
+    if (query.kind === "order" && query.seller) {
+      list = list.filter((e) => e.seller === query.seller);
+    }
+    return page(list, opts);
   }
 }

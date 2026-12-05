@@ -31,6 +31,9 @@ describe("MemoryStore", () => {
     assert.equal((await store.list({ kind: "feed" }, { limit: 10 })).length, 2);
     const byOrder = await store.list({ kind: "order", orderId }, { limit: 10 });
     assert.deepEqual(byOrder.map((e) => e.seq), [1]);
+    await store.append(entry("b.eth", 1));
+    const byOrderAndSeller = await store.list({ kind: "order", orderId, seller: "b.eth" }, { limit: 10 });
+    assert.deepEqual(byOrderAndSeller.map((e) => e.seller), ["b.eth"]);
   });
 
   it("rejects a seq that is not higher than the last one, per seller", async () => {
@@ -50,7 +53,7 @@ describe("MemoryStore", () => {
     assert.deepEqual(await store.append(entry("b.eth", 1)), { ok: true });
   });
 
-  it("returns entries oldest first, honours limit and the after cursor", async () => {
+  it("returns the latest entries oldest first, and pages forward from a cursor", async () => {
     const store = new MemoryStore();
     const added = [];
     for (let i = 1; i <= 5; i++) {
@@ -62,6 +65,8 @@ describe("MemoryStore", () => {
     assert.deepEqual(last3.map((e) => e.seq), [3, 4, 5]);
     const after = await store.list({ kind: "feed" }, { limit: 10, after: added[3].receivedAt });
     assert.deepEqual(after.map((e) => e.seq), [5]);
+    const next2 = await store.list({ kind: "feed" }, { limit: 2, after: added[0].receivedAt });
+    assert.deepEqual(next2.map((e) => e.seq), [2, 3]);
   });
 
   it("caps each list at MAX_LIST_LENGTH", async () => {

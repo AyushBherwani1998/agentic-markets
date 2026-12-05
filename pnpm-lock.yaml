@@ -13,6 +13,9 @@ importers:
       '@metamask/smart-accounts-kit':
         specifier: 2.0.0
         version: 2.0.0(typescript@5.9.3)(viem@2.58.10(typescript@5.9.3)(zod@4.6.7))(zod@4.6.7)
+      '@neondatabase/serverless':
+        specifier: 1.2.2
+        version: 1.2.2
       '@privy-io/node':
         specifier: 0.43.0
         version: 0.43.0(@solana/kit@8.6.0(typescript@5.9.3))(@x402/core@2.33.0)(@x402/evm@2.33.0(typescript@5.9.3))(viem@2.58.10(typescript@5.9.3)(zod@4.6.7))
@@ -44,6 +47,9 @@ importers:
         specifier: 3.7.12
         version: 3.7.12(@safe-global/safe-apps-provider@0.18.6(typescript@5.9.3)(zod@4.6.7))(@safe-global/safe-apps-sdk@9.1.0(typescript@5.9.3)(zod@4.6.7))(@tanstack/query-core@5.108.4)(@tanstack/react-query@5.108.4(@types/react@19.3.3)(react@19.3.1))(@types/react@19.3.3)(@walletconnect/ethereum-provider@2.26.0(@types/react@19.3.3)(@x402/core@2.33.0)(@x402/evm@2.33.0(typescript@5.9.3))(react@19.3.1)(typescript@5.9.3)(use-sync-external-store@1.4.0(react@19.3.1))(zod@4.6.7))(react@19.3.1)(typescript@5.9.3)(viem@2.58.10(typescript@5.9.3)(zod@4.6.7))
     devDependencies:
+      '@electric-sql/pglite':
+        specifier: 0.6.1
+        version: 0.6.1
       '@tailwindcss/turbopack':
         specifier: 4.3.3
         version: 4.3.3
@@ -219,6 +225,9 @@ packages:
 
   '@coinbase/wallet-sdk@4.3.2':
     resolution: {integrity: sha512-hOLA2YONq8Z9n8f6oVP6N//FEEHOen7nq+adG/cReol6juFTHUelVN5GnA5zTIxiLFMDcrhDwwgCA6Tdb5jubw==}
+
+  '@electric-sql/pglite@0.6.1':
+    resolution: {integrity: sha512-vdKk6mgzw8uqouCyPa20eNhPafF1OI5LXTvdWBj2plJhDHT2j5ohDdVdZUClJrWwU5MZZB018z68qZec/JmjRw==}
 
   '@emnapi/runtime@1.11.3':
     resolution: {integrity: sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA==}
@@ -612,6 +621,10 @@ packages:
   '@msgpack/msgpack@3.1.3':
     resolution: {integrity: sha512-47XIizs9XZXvuJgoaJUIE2lFoID8ugvc0jzSHP+Ptfk8nTbnR8g788wv48N03Kx0UkAv559HWRQ3yzOgzlRNUA==}
     engines: {node: '>= 18'}
+
+  '@neondatabase/serverless@1.2.2':
+    resolution: {integrity: sha512-Zkq+/V9o34IKntqe8c0JMjxQ+MLF/t695x4IXHMKchHk/rn8rqpC1oZ3qouh1UFMDr/nRlrCtSlcsaxTmeclJg==}
+    engines: {node: '>=19.0.0'}
 
   '@next/env@16.5.0':
     resolution: {integrity: sha512-OjJ76ZNpTqioAHu8DI2MEx5J0hmHwaRHq/rN7KHb0HkjNiryFwvcQ+6hg3WrrFaIBrA7CyyeYm0Sbsy2FQw5uA==}
@@ -4219,6 +4232,8 @@ snapshots:
     transitivePeerDependencies:
       - preact-render-to-string
 
+  '@electric-sql/pglite@0.6.1': {}
+
   '@emnapi/runtime@1.11.3':
     dependencies:
       tslib: 2.9.1
@@ -4591,6 +4606,8 @@ snapshots:
       - supports-color
 
   '@msgpack/msgpack@3.1.3': {}
+
+  '@neondatabase/serverless@1.2.2': {}
 
   '@next/env@16.5.0': {}
 

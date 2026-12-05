@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@metamask/smart-accounts-kit": "2.0.0",
+    "@neondatabase/serverless": "1.2.2",
     "@privy-io/node": "0.43.0",
     "@privy-io/react-auth": "3.52.2",
     "@privy-io/wagmi": "4.0.20",
@@ -24,6 +25,7 @@
     "wagmi": "3.7.12"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.1",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
     "@types/react": "^19",
