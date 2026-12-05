@@ -13,18 +13,20 @@ The user only sees "Welcome, `<label>`.jobhook.eth". They never see a smart acco
 
 Everything runs on **ENSv2 on Sepolia**, using the [ensdomains/contracts-v2 `v1.0.1`](https://github.com/ensdomains/contracts-v2/tree/v1.0.1) deployment. No ENSv1 NameWrapper is involved, and there is no L2 or offchain gateway.
 
-## Deployed addresses (fill in after deploy)
+## Deployed addresses (Sepolia, 2026-12-05)
 
 Values come from `packages/contracts/deployments/sepolia/jobhook.eth.json`, written by the deploy scripts. Transaction hashes are in `packages/contracts/broadcast/*/11155111/run-latest.json`.
 
 | What | Value |
 |---|---|
 | Parent name | `jobhook.eth` |
-| Parent token in ENSv2 `ETHRegistry` | tokenId `<PARENT_TOKEN_ID>`, registration tx [`<REGISTER_TX>`](https://sepolia.etherscan.io/tx/<REGISTER_TX>) |
-| **Where all subnames are minted:** jobhook.eth `UserRegistry` | [`<USER_REGISTRY>`](https://sepolia.explorer.ens.domains/registry/<USER_REGISTRY>) ([Etherscan](https://sepolia.etherscan.io/address/<USER_REGISTRY>)) |
-| `ETHRegistry.setSubregistry(jobhook → UserRegistry)` | tx [`<SET_SUBREGISTRY_TX>`](https://sepolia.etherscan.io/tx/<SET_SUBREGISTRY_TX>) |
-| `JobHookSubnameRegistrar` | [`<SUBNAME_REGISTRAR>`](https://sepolia.etherscan.io/address/<SUBNAME_REGISTRAR>) |
-| `UserRegistry.grantRootRoles(ROLE_REGISTRAR, registrar)` | tx [`<GRANT_ROLE_TX>`](https://sepolia.etherscan.io/tx/<GRANT_ROLE_TX>) |
+| Parent token in ENSv2 `ETHRegistry` | tokenId `30588615432184983279339076034125776682866851127967652051712473646476350717952`, registration tx [`0x2c390c9abe9daa24bfa1e0375f018b2ba84eef13a90ef66b135e7c78737fea1e`](https://sepolia.etherscan.io/tx/0x2c390c9abe9daa24bfa1e0375f018b2ba84eef13a90ef66b135e7c78737fea1e) |
+| **Where all subnames are minted:** jobhook.eth `UserRegistry` | [`0x82B82f04deE491544bf2B833a2b39D572C988fBE`](https://sepolia.explorer.ens.domains/registry/0x82B82f04deE491544bf2B833a2b39D572C988fBE) ([Etherscan](https://sepolia.etherscan.io/address/0x82B82f04deE491544bf2B833a2b39D572C988fBE)) |
+| `ETHRegistry.setSubregistry(jobhook → UserRegistry)` | tx [`0x32ccd91af4edab682ba1383bc6a61c323de1d34cf414a3b7277d3ace2d0d2f85`](https://sepolia.etherscan.io/tx/0x32ccd91af4edab682ba1383bc6a61c323de1d34cf414a3b7277d3ace2d0d2f85) |
+| `JobHookSubnameRegistrar` | [`0x9fd40E89f4AA7D3384939355628B543a4f9407f1`](https://sepolia.etherscan.io/address/0x9fd40E89f4AA7D3384939355628B543a4f9407f1) |
+| Parent owner (deployer) | [`0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9`](https://sepolia.etherscan.io/address/0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9) · commit tx [`0xebc9…d0e5`](https://sepolia.etherscan.io/tx/0xebc9578a3aee27d293fa628520ad3e020777c97a764e791bdd84acfcf81bd0e5) |
+| `registrar.setReserved(...)` | tx [`0x5f28…40cb`](https://sepolia.etherscan.io/tx/0x5f283437778fee45a8942659fa5581dc0f5da834f0c6d7ad4b1466ecf35440cb) (sent before the role grant) |
+| `UserRegistry.grantRootRoles(ROLE_REGISTRAR, registrar)` | tx [`0x2dfea6bca0dd95d2ec29828bed09f7ec6bba22d7681af7ed30efd5a2d627fbdf`](https://sepolia.etherscan.io/tx/0x2dfea6bca0dd95d2ec29828bed09f7ec6bba22d7681af7ed30efd5a2d627fbdf) |
 | Example name | [`<label>.jobhook.eth`](https://sepolia.app.ens.domains/<label>.jobhook.eth), claim user op tx [`<CLAIM_TX>`](https://sepolia.etherscan.io/tx/<CLAIM_TX>) |
 | Live demo | `<VERCEL_URL>` |
 
@@ -34,7 +36,7 @@ Values come from `packages/contracts/deployments/sepolia/jobhook.eth.json`, writ
 RootRegistry 0xB458…C43f
 └── "eth"      → ETHRegistry 0xD4eB…8B4                  (ENSv2 .eth registry)
     └── "jobhook" → token owned by the JobHook deployer
-        ├── subregistry → jobhook.eth UserRegistry <USER_REGISTRY>   ← all JobHook usernames
+        ├── subregistry → jobhook.eth UserRegistry 0x82B82f04deE491544bf2B833a2b39D572C988fBE   ← all JobHook usernames
         │   ├── "alice" → ERC-1155 token owned by alice's smart account
         │   │            resolver → alice's PermissionedResolver (addr = account)
         │   └── "bob"   → …
@@ -150,7 +152,7 @@ cast call $UR "resolve(bytes,bytes)(bytes,address)" $DNS $(cast calldata "addr(b
 cast call $UR "reverse(bytes,uint256)(string,address,address)" <account address> 60 --rpc-url $RPC
 
 # Who owns the name token in the jobhook.eth UserRegistry
-USER_REGISTRY=<USER_REGISTRY>
+USER_REGISTRY=0x82B82f04deE491544bf2B833a2b39D572C988fBE
 cast call $USER_REGISTRY "getOwner(uint256)(address)" $(cast keccak <label>) --rpc-url $RPC
 cast call $USER_REGISTRY "getResolver(string)(address)" <label> --rpc-url $RPC
 
@@ -158,7 +160,7 @@ cast call $USER_REGISTRY "getResolver(string)(address)" <label> --rpc-url $RPC
 cast call 0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4 "getSubregistry(string)(address)" jobhook --rpc-url $RPC
 ```
 
-In a browser: [sepolia.app.ens.domains/`<label>`.jobhook.eth](https://sepolia.app.ens.domains/) and the registry page at [sepolia.explorer.ens.domains/registry/`<USER_REGISTRY>`](https://sepolia.explorer.ens.domains/).
+In a browser: [sepolia.app.ens.domains/`<label>`.jobhook.eth](https://sepolia.app.ens.domains/) and the registry page at [sepolia.explorer.ens.domains/registry/`0x82B82f04deE491544bf2B833a2b39D572C988fBE`](https://sepolia.explorer.ens.domains/registry/0x82B82f04deE491544bf2B833a2b39D572C988fBE).
 
 ## Proof: Sepolia fork tests
 
@@ -200,8 +202,8 @@ The parent is registered by the JobHook deployer with two scripts (commit, then 
 
 ```
 NEXT_PUBLIC_ENS_PARENT_NAME=jobhook.eth
-NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR=<SUBNAME_REGISTRAR>
-NEXT_PUBLIC_ENS_USER_REGISTRY=<USER_REGISTRY>
+NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR=0x9fd40E89f4AA7D3384939355628B543a4f9407f1
+NEXT_PUBLIC_ENS_USER_REGISTRY=0x82B82f04deE491544bf2B833a2b39D572C988fBE
 ```
 
 ## Switching the parent name

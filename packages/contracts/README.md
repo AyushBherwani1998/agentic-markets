@@ -56,15 +56,17 @@ cast call 0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3 "isAvailable(string)(bool)"
 
 ```bash
 cd packages/contracts
-forge script script/CommitParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast
+forge script script/CommitParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --skip-simulation --slow
 ```
+
+> **Why `--skip-simulation --slow`:** Forge 1.4.4's local EVM underestimates gas on current Sepolia (it simulated `commit` at ~45k gas while the node estimates ~128k), so transactions sent with Forge's own estimate run out of gas. These flags make Forge ask the node for each estimate and send transactions one at a time. A dry run without `--broadcast` is still a useful check of the script logic.
 
 **2. Wait at least 60 seconds** (`MIN_COMMITMENT_AGE`), and no more than 24 hours.
 
 **3. Register and set up.** This sends, in order: `MockUSDC.mint`, `approve`, `ETHRegistrar.register` (jobhook.eth to you), `VerifiableFactory.deployProxy` (UserRegistry), `ETHRegistry.setSubregistry`, `UserRegistry.setParent`, the `JobHookSubnameRegistrar` deployment, `registrar.setReserved(...)` and then `UserRegistry.grantRootRoles(ROLE_REGISTRAR, registrar)` (reserved names are set before the registrar can mint).
 
 ```bash
-forge script script/RegisterParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast
+forge script script/RegisterParent.s.sol --rpc-url $SEPOLIA_RPC_URL --broadcast --skip-simulation --slow
 ```
 
 It prints the `NEXT_PUBLIC_ENS_*` values and writes every address to `deployments/sepolia/jobhook.eth.json`. The script can be re-run: finished steps are skipped, so if a transaction fails midway, just run it again.

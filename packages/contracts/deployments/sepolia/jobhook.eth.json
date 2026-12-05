@@ -1,0 +1,21 @@
+{
+  "chainId": 11155111,
+  "commitment": "0x58ff1b98793d98b6575a6a9c4db391aab26ae8823d74ed588430ec9545e9d384",
+  "committedAt": 1796459628,
+  "duration": 31536000,
+  "ethRegistrar": "0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3",
+  "ethRegistry": "0xD4eBcbBdF463C9c45784603Db0dDD499BC44A8B4",
+  "owner": "0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9",
+  "parentExpiry": 1827995760,
+  "parentName": "jobhook.eth",
+  "parentTokenId": "30588615432184983279339076034125776682866851127967652051712473646476350717952",
+  "permissionedResolverImpl": "0x115eb53F0c60696633855F90b138178Fb40b2b2C",
+  "reverseRegistrar": "0xA0a1AbcDAe1a2a4A2EF8e9113Ff0e02DD81DC0C6",
+  "secret": "0x8af39865ed4f322be8b383ca1806143cbfbd74c9315516822f664972a3631887",
+  "subnameRegistrar": "0x9fd40E89f4AA7D3384939355628B543a4f9407f1",
+  "universalResolver": "0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe",
+  "userRegistry": "0x82B82f04deE491544bf2B833a2b39D572C988fBE",
+  "userRegistryImpl": "0x0822d199699f0a9D378617817a1439663234a126",
+  "userRegistryVersion": 0,
+  "verifiableFactory": "0xDa70306C98E97eCe36F997a21368e53298572991"
+}
