@@ -23,7 +23,7 @@ The agent holds out for a price better than the buyer's limit, so the buyer gets
 
 It refuses orders with less than two minutes left. Each change of decision goes to the signed activity log ("price meets the limit; holding out for 0.3% better"), so the buyer, and later a dispute, can see why the agent waited.
 
-**Not live yet:** the strategy needs a price feed (the JobHook pool's quoter, once job pools exist) and JobRouter to fill through. Until then the agent logs its decisions and fills nothing.
+**Price feed:** `jobPoolPriceFeed()` quotes each order from its Uniswap v4 job pool: it reads the pool's price, in-range liquidity and fee from StateView and applies v4's swap math (Uniswap's V4Quoter can't quote a job pool, because JobHook rejects swaps not sent by JobRouter). The quote matched a real JobRouter fill to the wei on a Sepolia fork. **Not live yet:** the fill sender, so the agent logs its decisions and fills nothing.
 
 Signer, deployment and Agent Wallet setup are the same for every seller: see [the seller-sdk README](../../packages/seller-sdk/README.md#running-a-seller-agent). `SELLER_ENS_NAME` defaults to `trader-agent` here, and the Railway volume keeps `AGENT_STATE_PATH=/data/trader-agent.json`.
 

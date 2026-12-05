@@ -7,7 +7,7 @@
 // agent only brings its strategy. Env: see .env.example.
 
 import { existsSync } from "node:fs";
-import { runSellerAgent } from "@jobhook/seller-sdk/agent";
+import { jobPoolPriceFeed, runSellerAgent } from "@jobhook/seller-sdk/agent";
 import { patientLimit } from "./strategy.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
@@ -18,5 +18,6 @@ await runSellerAgent({
     improveBps: BigInt(process.env.IMPROVE_BPS || 30),
     finalSeconds: BigInt(process.env.FINAL_SECONDS || 600),
   }),
-  // priceFeed: the JobHook pool's quoter, once the job pools are deployed.
+  // What the order's amountIn gets from its job pool right now (StateView + v4 swap math).
+  priceFeed: jobPoolPriceFeed(),
 });
