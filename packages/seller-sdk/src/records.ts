@@ -1,4 +1,12 @@
-import { encodeFunctionData, type Address, type Hex } from "viem";
+import {
+  decodeFunctionResult,
+  encodeFunctionData,
+  namehash,
+  parseAbi,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
 import { permissionedResolverAbi } from "./abis.ts";
 import type { SellerContracts } from "./addresses.ts";
 import { agentRegistrationKey, COIN_TYPE_ETH, dnsEncode } from "./ens.ts";
@@ -128,4 +136,21 @@ export function sellerRecordCalls(
       }),
     ),
   ];
+}
+
+const textAbi = parseAbi(["function text(bytes32 node, string key) view returns (string)"]);
+
+/**
+ * Reads a text record straight from an ENSv2 PermissionedResolver. They only
+ * answer through `resolve(dnsName, calldata)`, and this works even when the
+ * name no longer resolves through the registry (expired or revoked).
+ */
+export async function readResolverText(client: PublicClient, resolver: Address, name: string, key: string) {
+  const data = await client.readContract({
+    address: resolver,
+    abi: permissionedResolverAbi,
+    functionName: "resolve",
+    args: [dnsEncode(name), encodeFunctionData({ abi: textAbi, functionName: "text", args: [namehash(name), key] })],
+  });
+  return decodeFunctionResult({ abi: textAbi, functionName: "text", data });
 }

@@ -38,6 +38,11 @@ export const registryAbi = parseAbi([
   "function setSubregistry(uint256 anyId, address registry)",
   "function setParent(address parent, string label)",
   "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
+  "function register(string label, address owner, address registry, address resolver, uint256 roleBitmap, uint64 expiry) returns (uint256 tokenId)",
+  "function grantRoles(uint256 anyId, uint256 roleBitmap, address account) returns (bool)",
+  "function hasRoles(uint256 anyId, uint256 roleBitmap, address account) view returns (bool)",
+  "function getTokenId(uint256 anyId) view returns (uint256)",
+  "function latestOwnerOf(uint256 tokenId) view returns (address)",
 ]);
 
 const grantTuple = "(address account, uint256 roleBitmap)[]";
@@ -56,7 +61,9 @@ export const permissionedResolverAbi = parseAbi([
   `function initialize(${grantTuple} grants, bytes[] calls)`,
   "function setAddress(bytes name, uint256 coinType, bytes addressBytes)",
   "function setText(bytes name, string key, string value)",
-  "function text(bytes32 node, string key) view returns (string)",
+  "function multicall(bytes[] data) returns (bytes[] results)",
+  // ENSv2 resolvers have no plain getters: every read goes through resolve() (ENSIP-10).
+  "function resolve(bytes name, bytes data) view returns (bytes)",
   "function hasRootRoles(uint256 roleBitmap, address account) view returns (bool)",
 ]);
 

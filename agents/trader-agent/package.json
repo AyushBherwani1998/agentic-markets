@@ -1,0 +1,24 @@
+{
+  "name": "@jobhook/trader-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JobHook seller trader agent: spawns per-buyer executors with ENSv2 subnames, writes their status, and signs activity logs",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@jobhook/seller-sdk": "workspace:*",
+    "@metamask/smart-accounts-kit": "2.0.0",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "5.9.3"
+  }
+}

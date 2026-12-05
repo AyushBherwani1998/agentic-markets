@@ -441,6 +441,30 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
   };
 }
 
+/**
+ * The seller's three per-seller contracts (deployed or not): VerifiableFactory
+ * proxies at deterministic addresses from the seller address, name and version.
+ */
+export async function predictSellerContracts(
+  client: PublicClient,
+  { seller, name, version = 0n, verifiableFactory = sepoliaContracts.verifiableFactory }: {
+    seller: Address;
+    name: string;
+    version?: bigint;
+    verifiableFactory?: Address;
+  },
+) {
+  const salts = sellerSalts(name, version);
+  const predict = (salt: bigint) =>
+    client.readContract({ address: verifiableFactory, abi: verifiableFactoryAbi, functionName: "predictProxyAddress", args: [seller, salt] });
+  const [mainResolver, executorResolver, executorRegistry] = await Promise.all([
+    predict(salts.mainResolver),
+    predict(salts.executorResolver),
+    predict(salts.executorRegistry),
+  ]);
+  return { mainResolver, executorResolver, executorRegistry };
+}
+
 function deployProxyCall(c: SellerContracts, impl: Address, salt: bigint, init: Hex): Call {
   return call(
     c.verifiableFactory,
