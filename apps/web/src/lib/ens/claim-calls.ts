@@ -138,6 +138,24 @@ export const permissionedResolverAbi = [
     ],
     outputs: [],
   },
+  {
+    type: "function",
+    name: "multicall",
+    stateMutability: "nonpayable",
+    inputs: [{ name: "calls", type: "bytes[]" }],
+    outputs: [{ name: "results", type: "bytes[]" }],
+  },
+  {
+    type: "function",
+    name: "setText",
+    stateMutability: "nonpayable",
+    inputs: [
+      { name: "name", type: "bytes" },
+      { name: "key", type: "string" },
+      { name: "value", type: "string" },
+    ],
+    outputs: [],
+  },
 ] as const;
 
 export const reverseRegistrarAbi = [
@@ -200,6 +218,7 @@ export function buildClaimCalls({
   resolver,
   resolverDeployed,
   addresses,
+  avatar,
 }: {
   label: string;
   parentName: string;
@@ -208,6 +227,8 @@ export function buildClaimCalls({
   resolver: Address;
   resolverDeployed: boolean;
   addresses: ClaimAddresses;
+  /** Optional ENSIP-12 `avatar` text record (e.g. the generated picture as a data URL). */
+  avatar?: string;
 }): ClaimCall[] {
   const name = `${label}.${parentName}`;
   const setAddr = encodeFunctionData({
@@ -215,9 +236,26 @@ export function buildClaimCalls({
     functionName: "setAddress",
     args: [dnsEncode(name), COIN_TYPE_ETH, account],
   });
+  const recordCalls: Hex[] = [setAddr];
+  if (avatar) {
+    recordCalls.push(
+      encodeFunctionData({
+        abi: permissionedResolverAbi,
+        functionName: "setText",
+        args: [dnsEncode(name), "avatar", avatar],
+      }),
+    );
+  }
 
   const resolverCall: ClaimCall = resolverDeployed
-    ? { to: resolver, data: setAddr, value: 0n }
+    ? {
+        to: resolver,
+        value: 0n,
+        data:
+          recordCalls.length === 1
+            ? setAddr
+            : encodeFunctionData({ abi: permissionedResolverAbi, functionName: "multicall", args: [recordCalls] }),
+      }
     : {
         to: addresses.verifiableFactory,
         value: 0n,
@@ -230,7 +268,7 @@ export function buildClaimCalls({
             encodeFunctionData({
               abi: permissionedResolverAbi,
               functionName: "initialize",
-              args: [[{ account, roleBitmap: ALL_ROLES }], [setAddr]],
+              args: [[{ account, roleBitmap: ALL_ROLES }], recordCalls],
             }),
           ],
         }),

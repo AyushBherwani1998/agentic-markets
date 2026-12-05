@@ -39,7 +39,7 @@ export function AgentAvatar({ name, size = 48, dim = false }: { name: string; si
   return (
     <span
       aria-hidden
-      className={`grid shrink-0 place-items-center border-[3px] border-[#1d1d1d] ${dim ? "opacity-60 grayscale" : ""}`}
+      className={`grid shrink-0 place-items-center border-[3px] border-[#1d1d1d] text-white ${dim ? "opacity-60 grayscale" : ""}`}
       style={{ width: size, height: size, background: bg }}
     >
       <PixelIcon name="robot" size={Math.round(size * 0.62)} />

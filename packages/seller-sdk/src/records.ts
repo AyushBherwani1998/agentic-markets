@@ -9,6 +9,7 @@ import {
 } from "viem";
 import { permissionedResolverAbi } from "./abis.ts";
 import type { SellerContracts } from "./addresses.ts";
+import { sellerAvatarUri } from "./avatar.ts";
 import { agentRegistrationKey, COIN_TYPE_ETH, dnsEncode } from "./ens.ts";
 
 /** What a seller agent says about itself. */
@@ -23,6 +24,8 @@ export type SellerProfile = {
   logsEndpoint?: string;
   /** Image for the 8004 registration file (NFT tooling). */
   image?: string;
+  /** ENS `avatar` record (ENSIP-12). Defaults to the generated robot picture for `<label>.eth`. */
+  avatar?: string;
   /**
    * ENSIP-31 payment preference. Defaults to Circle USDC on Sepolia as a
    * CAIP-19 asset id. The exact ENSIP-31 value format is not verified yet.
@@ -102,6 +105,7 @@ export function sellerTextRecords(
   const records: [string, string][] = [
     [agentRegistrationKey(ctx.chainId, ctx.contracts.identityRegistry, ctx.agentId), "1"],
     ["agent-context", profile.description],
+    ["avatar", profile.avatar ?? sellerAvatarUri(`${profile.label}.eth`)],
     [
       "payment-preference",
       profile.paymentPreference ?? defaultPaymentPreference(ctx.chainId, ctx.contracts.usdc),

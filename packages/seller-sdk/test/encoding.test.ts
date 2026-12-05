@@ -94,11 +94,19 @@ test("seller records include ENSIP-25/26/31 and decode as resolver calls", () =>
   assert.deepEqual(keys, [
     agentRegistrationKey(11155111, sepoliaContracts.identityRegistry, 7n),
     "agent-context",
+    "avatar",
     "payment-preference",
     "agent-endpoint[mcp]",
     "agent-endpoint[logs]",
   ]);
   assert.ok(!keys.some((k) => k.startsWith("jobhook.score")));
+  // ENSIP-12 avatar: the generated robot picture, as an SVG data URL.
+  const avatar = texts.find(([k]) => k === "avatar")![1];
+  assert.match(avatar, /^data:image\/svg\+xml;base64,/);
+  assert.match(Buffer.from(avatar.split(",")[1], "base64").toString(), /^<svg /);
+  // An explicit profile.avatar wins.
+  const custom = sellerTextRecords({ ...profile, avatar: "https://x/robot.png" }, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  assert.equal(custom.find(([k]) => k === "avatar")![1], "https://x/robot.png");
   const calls = sellerRecordCalls("trader-agent.eth", SELLER, texts);
   assert.equal(calls.length, texts.length + 1);
   const first = decodeFunctionData({ abi: permissionedResolverAbi, data: calls[0] });

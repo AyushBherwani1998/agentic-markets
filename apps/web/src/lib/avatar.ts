@@ -31,6 +31,58 @@ export function avatarColors(name: string): AvatarColors {
   return AVATAR_PALETTE[hashName(name) % AVATAR_PALETTE.length];
 }
 
+// ---- SVG versions, stored on ENS as the `avatar` text record (ENSIP-12) ----
+// Must match what NoteAvatar / AgentAvatar draw in the app.
+
+const ROBOT_ROWS = [
+  "....kk....",
+  "....kk....",
+  ".kkkkkkkk.",
+  ".kffffffk.",
+  ".kfkffkfk.",
+  ".kffffffk.",
+  ".kfkkkkfk.",
+  ".kffffffk.",
+  ".kkkkkkkk.",
+  "..........",
+];
+
+/** Buyer picture: mirrored 5x5 pattern on the hashed palette colour (7x7 with margin). */
+export function buyerAvatarSvg(label: string): string {
+  const { bg, ink } = avatarColors(label);
+  const rects = avatarPattern(label)
+    .map((on, i) => (on ? `<rect x="${1 + (i % 5)}" y="${1 + Math.floor(i / 5)}" width="1" height="1" fill="${ink}"/>` : ""))
+    .join("");
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 7 7" shape-rendering="crispEdges"><rect width="7" height="7" fill="${bg}"/>${rects}</svg>`;
+}
+
+/** Seller picture: the robot (white face) on the hashed palette colour (12x12 with margin). */
+export function sellerAvatarSvg(name: string): string {
+  const { bg } = avatarColors(name);
+  let rects = "";
+  ROBOT_ROWS.forEach((row, y) =>
+    [...row].forEach((ch, x) => {
+      if (ch === "k") rects += `<rect x="${x + 1}" y="${y + 1}" width="1" height="1" fill="#1d1d1d"/>`;
+      if (ch === "f") rects += `<rect x="${x + 1}" y="${y + 1}" width="1" height="1" fill="#ffffff"/>`;
+    }),
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" shape-rendering="crispEdges"><rect width="12" height="12" fill="${bg}"/>${rects}</svg>`;
+}
+
+/** `data:` URL for an SVG, small enough to store on-chain as the ENS avatar. */
+export function svgDataUri(svg: string): string {
+  const b64 =
+    typeof btoa === "function"
+      ? btoa(svg)
+      : (globalThis as { Buffer?: { from(s: string): { toString(enc: string): string } } }).Buffer!.from(svg).toString(
+          "base64",
+        );
+  return `data:image/svg+xml;base64,${b64}`;
+}
+
+/** The ENS `avatar` value for a buyer screen name label (e.g. "ayush"). */
+export const buyerAvatarUri = (label: string) => svgDataUri(buyerAvatarSvg(label));
+
 /**
  * A 5x5 pattern mirrored left to right (like a classic identicon). Returns 25
  * booleans, row by row. Uses hash bits other than the colour's, and never
