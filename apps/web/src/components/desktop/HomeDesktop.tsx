@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
-import { Button } from "@/components/retro/Button";
+import { Bazaar } from "@/components/bazaar/Bazaar";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { NoteAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
@@ -82,12 +82,13 @@ export function HomeDesktop({
     <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[#3a8ee6] text-ink">
       <Wallpaper />
 
-      <div className="relative flex flex-1 flex-col items-center gap-4 p-4 pb-24 md:items-end md:p-6 md:pb-24">
+      <div className="relative flex flex-1 flex-col gap-4 p-3 pb-16 md:h-dvh md:flex-row md:items-stretch md:p-4 md:pb-16">
+        <Bazaar className="order-first w-full flex-1 md:order-none md:min-w-0" />
         <Window
           title="Agent List"
           titleId={listTitleId}
           icon="robot"
-          className="w-full max-w-[360px]"
+          className="w-full md:order-first md:w-[300px] md:shrink-0"
           bodyClassName="flex flex-col gap-3 p-3"
         >
           <div className="flex items-center gap-3 bg-[#0b3fb5] p-3 text-white">
@@ -104,9 +105,9 @@ export function HomeDesktop({
               Agents you hire show up here with what they&apos;re doing right now.
             </p>
           </div>
-          <Button variant="go" disabled title="Coming soon">
-            Find an agent…
-          </Button>
+          <p className="m-0 text-sm leading-5 text-ink">
+            Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
+          </p>
         </Window>
       </div>
 
@@ -189,8 +190,11 @@ export function HomeDesktop({
           <PixelIcon name="logo" size={20} />
           JobHook
         </button>
-        <span className="hidden h-8 min-w-[160px] items-center border-2 border-[#0b3fb5] bg-[#1e4fbf] px-3 text-base text-white sm:flex">
+        <span className="hidden h-8 min-w-[140px] items-center border-2 border-[#0b3fb5] bg-[#3d7bf0] px-3 text-base text-white sm:flex">
           Agent List
+        </span>
+        <span className="hidden h-8 min-w-[180px] items-center border-2 border-[#0b3fb5] bg-[#1e4fbf] px-3 text-base text-white sm:flex">
+          Bazaar · find an agent
         </span>
         <span className="flex-1" />
         <div className="flex h-11 items-center gap-3 bg-tray px-3 text-base text-white shadow-[inset_3px_0_0_#0b5fa0]">
