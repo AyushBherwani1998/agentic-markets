@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Bazaar } from "@/components/bazaar/Bazaar";
+import { HiredAgents } from "@/components/desktop/HiredAgents";
 import { useEnsAvatar, useSetEnsAvatar } from "@/hooks/useEnsAvatar";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { PixelIcon } from "@/components/retro/PixelIcon";
@@ -61,8 +62,8 @@ function Wallpaper() {
 }
 
 /**
- * Placeholder desktop after onboarding: wallpaper, an (empty) Agent List with
- * the user's name card, a welcome balloon and the taskbar. Agents come later.
+ * The desktop after onboarding: wallpaper, the Agent List (the user's name card and the
+ * agents they hired, read from JobMarket), the Bazaar, a welcome balloon and the taskbar.
  */
 export function HomeDesktop({
   name,
@@ -94,8 +95,8 @@ export function HomeDesktop({
           title="Agent List"
           titleId={listTitleId}
           icon="robot"
-          className="w-full md:order-first md:w-[300px] md:shrink-0"
-          bodyClassName="flex flex-col gap-3 p-3"
+          className="flex min-h-0 w-full flex-col md:order-first md:w-[300px] md:shrink-0"
+          bodyClassName="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
         >
           <div className="flex items-center gap-3 bg-[#0b3fb5] p-3 text-white">
             <NoteAvatar label={name.split(".")[0]} size={64} />
@@ -104,13 +105,7 @@ export function HomeDesktop({
               <span className="text-sm text-[#a8f0b0]">● Online</span>
             </div>
           </div>
-          <div className="rt-inset flex min-h-[220px] flex-col items-center justify-center gap-3 p-4 text-center">
-            <PixelIcon name="robot" size={48} className="text-[#a7a49a]" />
-            <p className="m-0 text-base leading-6 text-ink">No agents yet.</p>
-            <p className="m-0 text-sm leading-5 text-ink-soft">
-              Agents you hire show up here with what they&apos;re doing right now.
-            </p>
-          </div>
+          <HiredAgents buyer={smartAccount?.address} />
           <p className="m-0 text-sm leading-5 text-ink">
             Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
           </p>

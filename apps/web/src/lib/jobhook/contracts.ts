@@ -34,12 +34,16 @@ export const jobhookContracts = {
   jobHook: addressOr(process.env.NEXT_PUBLIC_JOB_HOOK, "0xc3206B03A047097db57cF72a756Dd5a4255c00C0"),
 } as const;
 
+/** Block JobMarket was deployed in: order history is read from here. */
+export const JOB_MARKET_DEPLOY_BLOCK = 12277638n;
+
 export const jobMarketAbi = parseAbi([
   "function createOrder((uint256 agentId, address executor, uint256 executorTokenId, address tokenIn, address tokenOut, uint128 amountIn, uint128 minAmountOut, uint64 deadline, bytes32 delegationHash, uint128 maxFee) p) returns (bytes32 orderId)",
   "event OrderCreated(bytes32 indexed orderId, uint256 indexed agentId, address indexed buyer, address executor, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash, uint128 fee)",
   "function sellerOf(address account) view returns (bool registered, uint256 agentId)",
   "function isSellerActive(uint256 agentId) view returns (bool)",
   "function quoteFee(uint256 agentId, uint128 amountIn) view returns (uint256)",
+  "function getSeller(uint256 agentId) view returns ((address account, uint16 feeBps, bool listed, bool delisted, uint64 exitAt, uint128 bond, uint32 settledJobs, uint32 disputesLost, uint32 activeOrders, address resolver, address executorRegistry, string label))",
   "function getOrder(bytes32 orderId) view returns ((address buyer, uint64 deadline, uint8 status, bool feeFunded, address executor, uint64 filledAt, address tokenIn, uint64 challengeEnds, address tokenOut, uint64 disputeEnds, uint128 amountIn, uint128 minAmountOut, uint128 fee, uint128 amountOut, uint128 disputeBond, uint256 agentId, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash))",
 ]);
 
