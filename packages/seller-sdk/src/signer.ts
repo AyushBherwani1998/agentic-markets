@@ -87,8 +87,12 @@ export type AgentWalletOptions = {
   chainId: number;
   /** Path to the mm binary. Default `mm` on PATH. */
   bin?: string;
-  /** Environment for the CLI. Point HOME at a persistent volume on a server: the session lives in ~/.metamask. */
-  env?: NodeJS.ProcessEnv;
+  /**
+   * Extra environment for the CLI, merged over process.env. Point HOME at a persistent volume on a
+   * server: the session lives in ~/.metamask. (A plain record, not NodeJS.ProcessEnv: apps such as
+   * Next.js make that type require NODE_ENV.)
+   */
+  env?: Record<string, string | undefined>;
   /** Seconds per wallet job, including any MFA wait (max 600). Default 120. */
   timeoutSeconds?: number;
   /** Refuse to start if the active wallet isn't this address. */

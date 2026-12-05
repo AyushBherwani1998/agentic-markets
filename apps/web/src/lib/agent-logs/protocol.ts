@@ -335,6 +335,8 @@ export const EXECUTOR_STATUSES = [
   "revoked",
   "expired",
   "settled",
+  // The buyer cancelled the order on JobMarket (appended; keep in step with the seller SDK).
+  "cancelled",
 ] as const;
 export type ExecutorStatus = (typeof EXECUTOR_STATUSES)[number];
 

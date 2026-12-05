@@ -8,6 +8,8 @@ const order = {
   buyer: "0x00000000000000000000000000000000000000b1",
   executor: "0x00000000000000000000000000000000000000e1",
   executorName: "ayush.__NAME__.eth",
+  label: "ayush",
+  executorSalt: "0x01",
   termsHash: `0x${"22".repeat(32)}`,
   attachedAt: 0,
   terms: {

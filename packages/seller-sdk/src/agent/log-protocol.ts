@@ -82,7 +82,7 @@ export const entryDigest = (message: AgentLogMessage): Hex =>
 // --- ENS status and log anchoring on executor subnames -----------------------
 
 export const JOBHOOK_STATUS_KEY = "jobhook.status";
-export const EXECUTOR_STATUSES = ["spawned", "waiting", "filled", "reverted", "revoked", "expired", "settled"] as const;
+export const EXECUTOR_STATUSES = ["spawned", "waiting", "filled", "reverted", "revoked", "expired", "settled", "cancelled"] as const;
 export type ExecutorStatus = (typeof EXECUTOR_STATUSES)[number];
 export const MAX_STATUS_DETAIL_LENGTH = 200;
 

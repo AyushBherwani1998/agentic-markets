@@ -212,7 +212,7 @@ function resolverWrite(ctx: ExecutorContext, name: string, records: [string, str
 
 // Writes run one at a time: the seller is a single wallet, so this keeps nonces in order.
 let lock: Promise<unknown> = Promise.resolve();
-function serialized<T>(fn: () => Promise<T>): Promise<T> {
+export function serialized<T>(fn: () => Promise<T>): Promise<T> {
   const run = lock.then(fn, fn);
   lock = run.catch(() => undefined);
   return run;

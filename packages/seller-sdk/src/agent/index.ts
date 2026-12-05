@@ -20,10 +20,12 @@ import { AgentLogger } from "./logs.ts";
 import { createAgentServer } from "./server.ts";
 import { Store } from "./store.ts";
 import type { Filler, PriceFeed, Strategy } from "./strategy.ts";
+import { jobRouterFiller } from "./filler.ts";
 import { Watcher } from "./watcher.ts";
 
 export * from "./delegation.ts";
 export * from "./executor.ts";
+export * from "./filler.ts";
 export * from "./log-protocol.ts";
 export * from "./pricefeed.ts";
 export { AgentLogger, type LogFields } from "./logs.ts";
@@ -73,6 +75,8 @@ function envAddress(env: NodeJS.ProcessEnv, name: string): Address | undefined {
  *   AGENT_API_KEY, CORS_ORIGIN, PORT, AGENT_STATE_PATH, SPAWNS_PER_HOUR,
  *   EXECUTOR_TTL_SECONDS, EXECUTOR_EXPIRY_GRACE_SECONDS, SELLER_CONTRACTS_VERSION,
  *   BUYER_REGISTRAR_ADDRESS, JOB_MARKET_ADDRESS, AGENT_LOGS_ENABLED=false
+ *   PIMLICO_API_KEY            turns on filling through JobRouter (bundler, and paymaster unless
+ *                              FILL_SPONSORED=false); PIMLICO_SPONSORSHIP_POLICY_ID, JOB_ROUTER_ADDRESS
  */
 export async function createSellerAgent(opts: SellerAgentOptions): Promise<SellerAgent> {
   if (!opts.env && existsSync(".env")) process.loadEnvFile(".env");
@@ -121,7 +125,18 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
     store,
     log,
   };
-  const watcher = new Watcher(ctx, { strategy: opts.strategy, priceFeed: opts.priceFeed, filler: opts.filler });
+  // With a Pimlico key the agent fills through JobRouter itself (user operations from each executor).
+  const filler =
+    opts.filler ??
+    (env.PIMLICO_API_KEY
+      ? jobRouterFiller(ctx, {
+          pimlicoApiKey: env.PIMLICO_API_KEY,
+          sponsorshipPolicyId: env.PIMLICO_SPONSORSHIP_POLICY_ID || undefined,
+          sponsored: env.FILL_SPONSORED !== "false",
+          router: envAddress(env, "JOB_ROUTER_ADDRESS") ?? sepoliaContracts.jobRouter,
+        })
+      : undefined);
+  const watcher = new Watcher(ctx, { strategy: opts.strategy, priceFeed: opts.priceFeed, filler });
 
   return {
     ctx,
@@ -143,7 +158,11 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
           console.log(`  listening on http://localhost:${port}`);
           console.log(`  executor registry ${executorRegistry}, resolver ${executorResolver}`);
           if (!appUrl) console.log("  JOBHOOK_APP_URL not set: logs stay local, no jobhook.log record");
-          if (!opts.filler) console.log("  no filler: fill decisions are logged only (the JobRouter filler isn't built yet)");
+          console.log(
+            filler
+              ? `  filling through JobRouter (${env.FILL_SPONSORED === "false" ? "executors pay gas" : "gas sponsored by Pimlico"})`
+              : "  no filler: set PIMLICO_API_KEY to fill through JobRouter; until then fill decisions are only logged",
+          );
           done({
             port,
             close: async () => {

@@ -28,6 +28,8 @@ export type SellerContracts = {
   jobMarket?: Address;
   /** The Uniswap v4 hook every job pool uses. */
   jobHook?: Address;
+  /** The executor's entry point for fills. */
+  jobRouter?: Address;
   disputeModule?: Address;
 };
 
@@ -46,6 +48,7 @@ export const sepoliaContracts: SellerContracts = {
   jobHookRecords: "0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0",
   jobMarket: "0xCeAc7edA33e14A9843522d375026AF7F3edA26d4",
   jobHook: "0xc3206B03A047097db57cF72a756Dd5a4255c00C0",
+  jobRouter: "0xa270abC65439e2fE646f0d7fca2811c716384a48",
 };
 
 /** Uniswap v4 on Sepolia (developers.uniswap.org/docs/protocols/v4/deployments). */
