@@ -9,6 +9,7 @@ import { formatAmount } from "@/lib/bazaar";
 import { ensAppName, etherscanTx } from "@/lib/chain";
 import { groupBySeller, type OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
+import { AgentActivityWindow } from "./AgentActivityWindow";
 import { OrderWindow } from "./OrderWindow";
 
 /** What each status means for the buyer, and its chip colour. */
@@ -39,6 +40,7 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
   const buyer = smartAccount?.address;
   const orders = useBuyerOrders(buyer);
   const [open, setOpen] = useState<OrderView | null>(null);
+  const [activity, setActivity] = useState<string | null>(null);
 
   if (!buyer || orders.isPending) {
     return (
@@ -70,6 +72,11 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
   const openOrder = open ? (orders.data.find((o) => o.orderId === open.orderId) ?? open) : null;
   return (
     <>
+    {activity ? (
+      <ErrorBoundary label="The activity log" onReset={() => setActivity(null)}>
+        <AgentActivityWindow seller={activity} onClose={() => setActivity(null)} />
+      </ErrorBoundary>
+    ) : null}
     {openOrder ? (
       <ErrorBoundary label="The order window" onReset={() => setOpen(null)}>
         <OrderWindow order={openOrder} buyerLabel={buyerLabel} smartAccount={smartAccount} onClose={() => setOpen(null)} />
@@ -88,6 +95,14 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
                 {list.length} order{list.length === 1 ? "" : "s"}
               </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setActivity(seller)}
+              className="rt-btn rt-press ml-auto min-h-8! px-2! text-xs!"
+              title={`Everything ${seller} has logged`}
+            >
+              Activity
+            </button>
           </div>
           <ol className="m-0 flex list-none flex-col gap-2 p-0">
             {list.map((o) => (

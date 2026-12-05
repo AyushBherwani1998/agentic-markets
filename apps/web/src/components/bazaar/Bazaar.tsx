@@ -6,6 +6,8 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
+import { AgentActivityWindow } from "@/components/desktop/AgentActivityWindow";
+import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { HireDialog } from "./HireDialog";
 import {
   EXAMPLES,
@@ -72,6 +74,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
   const [hiring, setHiring] = useState<string | null>(null);
+  const [activity, setActivity] = useState<string | null>(null);
   const statuses = useAgentStatuses();
   const titleId = useId();
   const inputId = useId();
@@ -214,6 +217,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                               : undefined
                       }
                       onHire={() => setHiring(agent.name)}
+                      onActivity={() => setActivity(agent.name)}
                     />
                   ))}
                 </ol>
@@ -232,6 +236,11 @@ export function Bazaar({ className = "" }: { className?: string }) {
         </span>
         <span>Ethereum Sepolia</span>
       </div>
+      {activity ? (
+        <ErrorBoundary label="The activity log" onReset={() => setActivity(null)}>
+          <AgentActivityWindow seller={activity} onClose={() => setActivity(null)} />
+        </ErrorBoundary>
+      ) : null}
       {hiring && intent?.draft ? (
         <HireDialog seller={hiring} draft={intent.draft} onClose={() => setHiring(null)} />
       ) : null}
@@ -282,11 +291,13 @@ function ResultCard({
   agent,
   hireBlocked,
   onHire,
+  onActivity,
 }: {
   agent: Ranked;
   /** Why Hire is disabled, if it is. */
   hireBlocked?: string;
   onHire: () => void;
+  onActivity: () => void;
 }) {
   const stats: [string, string, string?][] = [
     [`${agent.feeBps / 100}%`, "fee", "Listed on JobMarket, taken only when an order fills"],
@@ -341,6 +352,9 @@ function ResultCard({
         >
           Profile
         </a>
+        <Button onClick={onActivity} className="text-sm!" title={`Everything ${agent.name} has logged`}>
+          Activity
+        </Button>
       </div>
     </li>
   );
