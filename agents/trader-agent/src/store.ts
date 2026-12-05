@@ -3,23 +3,64 @@ import { dirname } from "node:path";
 import type { Address, Hex } from "viem";
 import type { ExecutorStatus } from "./log-protocol.ts";
 
-/** One per-buyer executor (design doc §5.6). Bigints are stored as decimal strings. */
+/** One order served by an executor. */
+export type OrderRecord = {
+  status: ExecutorStatus;
+  delegationHash?: Hex;
+  termsHash?: Hex;
+  logHash?: Hex;
+  attachedAt: number;
+};
+
+/**
+ * One executor per buyer (design doc section 5.6), reused for every order.
+ * A cache: spawn re-derives it from the chain. Bigints are decimal strings.
+ */
 export type ExecutorRecord = {
   label: string;
   name: string;
   buyer: Address;
   executor: Address;
   salt: Hex;
-  termsHash: Hex;
-  deadline: string;
+  /** 0 for the buyer's first executor; +1 after each revoke. */
+  generation: number;
   expiry: string;
   /** Pin this at JobMarket.createOrder: it changes on every role grant and re-registration. */
   tokenId: string;
-  status: ExecutorStatus;
-  orderId?: Hex;
-  delegationHash?: Hex;
+  status: "active" | "revoked";
+  /** Keyed by lowercase orderId. */
+  orders: Record<string, OrderRecord>;
   createdAt: number;
 };
+
+/** Records from before executors were per buyer had one order each, inline. */
+type LegacyRecord = Partial<ExecutorRecord> & {
+  status?: string;
+  orderId?: Hex;
+  delegationHash?: Hex;
+  termsHash?: Hex;
+};
+
+function upgrade(rec: ExecutorRecord | LegacyRecord): ExecutorRecord {
+  if ("orders" in rec && rec.orders && rec.generation !== undefined) return rec as ExecutorRecord;
+  const legacy = rec as LegacyRecord;
+  const orders: Record<string, OrderRecord> = {};
+  if (legacy.orderId) {
+    orders[legacy.orderId.toLowerCase()] = {
+      status: (legacy.status as ExecutorStatus) ?? "waiting",
+      delegationHash: legacy.delegationHash,
+      termsHash: legacy.termsHash,
+      attachedAt: legacy.createdAt ?? 0,
+    };
+  }
+  const { orderId: _o, delegationHash: _d, termsHash: _t, deadline: _dl, ...rest } = legacy as LegacyRecord & { deadline?: string };
+  return {
+    ...(rest as ExecutorRecord),
+    generation: legacy.generation ?? 0,
+    status: legacy.status === "revoked" ? "revoked" : "active",
+    orders,
+  };
+}
 
 type Data = { seq: number; executors: Record<string, ExecutorRecord> };
 
@@ -39,6 +80,7 @@ export class Store {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     }
+    for (const [label, rec] of Object.entries(this.data.executors)) this.data.executors[label] = upgrade(rec);
     return this;
   }
 
@@ -57,8 +99,11 @@ export class Store {
     return this.data.executors[label];
   }
 
-  bySalt(salt: Hex): ExecutorRecord | undefined {
-    return Object.values(this.data.executors).find((e) => e.salt === salt);
+  /** The buyer's active executor, if this agent has one on file. */
+  forBuyer(buyer: Address): ExecutorRecord | undefined {
+    return Object.values(this.data.executors).find(
+      (e) => e.status === "active" && e.buyer.toLowerCase() === buyer.toLowerCase(),
+    );
   }
 
   all() {

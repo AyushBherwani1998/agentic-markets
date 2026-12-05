@@ -1,4 +1,4 @@
-// JobHook trader agent (seller side, design doc §5.6–5.7).
+// JobHook trader agent (seller side, design doc sections 5.6 and 5.7).
 //
 //   pnpm --filter @jobhook/trader-agent start
 //
@@ -8,8 +8,8 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { predictSellerContracts } from "@jobhook/seller-sdk";
-import { createPublicClient, createWalletClient, getAddress, http, isAddress, type Address, type Hex } from "viem";
-import { privateKeyToAccount } from "viem/accounts";
+import { signerFromEnv } from "@jobhook/seller-sdk/node";
+import { createPublicClient, getAddress, http, isAddress, type Address } from "viem";
 import { sepolia } from "viem/chains";
 import type { ExecutorContext } from "./executor.ts";
 import { AgentLogger } from "./logs.ts";
@@ -28,17 +28,15 @@ function optionalAddress(name: string): Address | undefined {
 
 async function main() {
   if (existsSync(".env")) process.loadEnvFile(".env");
-  const key = process.env.TRADER_AGENT_PRIVATE_KEY as Hex | undefined;
-  if (!key) throw new Error("TRADER_AGENT_PRIVATE_KEY is not set");
   const label = (process.env.SELLER_ENS_NAME || "trader-agent").replace(/\.eth$/, "");
   const sellerName = `${label}.eth`;
-  const account = privateKeyToAccount(key);
   const transport = http(process.env.SEPOLIA_RPC_URL);
   const publicClient = createPublicClient({ chain: sepolia, transport });
-  const walletClient = createWalletClient({ account, chain: sepolia, transport });
+  const signer = await signerFromEnv({ chain: sepolia, transport });
+  if (!signer) throw new Error("Set TRADER_AGENT_PRIVATE_KEY, or SELLER_SIGNER=agent-wallet for the MetaMask Agent Wallet");
 
   const { executorRegistry, executorResolver } = await predictSellerContracts(publicClient, {
-    seller: account.address,
+    seller: signer.address,
     name: sellerName,
     version: BigInt(process.env.SELLER_CONTRACTS_VERSION || 0),
   });
@@ -51,14 +49,14 @@ async function main() {
   const appUrl = process.env.JOBHOOK_APP_URL || undefined;
   const log = new AgentLogger({
     seller: sellerName,
-    account,
+    signTypedData: signer.signTypedData,
     store,
     apiUrl: process.env.AGENT_LOGS_ENABLED === "false" ? undefined : appUrl,
   });
 
   const ctx: ExecutorContext = {
     publicClient,
-    walletClient,
+    signer,
     sellerName,
     executorRegistry,
     executorResolver,
@@ -66,13 +64,14 @@ async function main() {
     jobMarket: optionalAddress("JOB_MARKET_ADDRESS"),
     appUrl,
     expiryGraceSeconds: BigInt(process.env.EXECUTOR_EXPIRY_GRACE_SECONDS || 2 * 24 * 60 * 60),
+    executorTtlSeconds: BigInt(process.env.EXECUTOR_TTL_SECONDS || 365 * 24 * 60 * 60),
     store,
     log,
   };
 
   const port = Number(process.env.PORT || 8787);
   createAgentServer(ctx, { apiKey: process.env.AGENT_API_KEY || undefined, corsOrigin: process.env.CORS_ORIGIN || undefined }).listen(port, () => {
-    void log.info(`${sellerName} trader agent online (${account.address}), ${store.all().length} executor(s) on file`);
+    void log.info(`${sellerName} trader agent online (${signer.address}, ${signer.kind}), ${store.all().length} executor(s) on file`);
     console.log(`  listening on http://localhost:${port}`);
     console.log(`  executor registry ${executorRegistry}, resolver ${executorResolver}`);
     if (!appUrl) console.log("  JOBHOOK_APP_URL not set: logs stay local, no jobhook.log record");

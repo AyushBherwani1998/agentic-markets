@@ -1,9 +1,9 @@
-// Agent activity log protocol, agent side (design doc §5.7).
+// Agent activity log protocol, agent side (design doc section 5.7).
 //
 // MIRROR of apps/web/src/lib/agent-logs/protocol.ts from PR #3 (the
 // /api/agent-logs route), which isn't merged yet. Only the parts the agent
 // needs: the EIP-712 domain and types, the request body, and the
-// `jobhook.status` / `jobhook.logHash` helpers. Once that module moves to a
+// `jobhook.status` / log-hash helpers. Once that module moves to a
 // shared workspace package, import it from there and delete this file.
 // test/log-protocol.test.ts pins the digest so a drift shows up.
 
@@ -82,7 +82,6 @@ export const entryDigest = (message: AgentLogMessage): Hex =>
 // --- ENS status and log anchoring on executor subnames -----------------------
 
 export const JOBHOOK_STATUS_KEY = "jobhook.status";
-export const JOBHOOK_LOG_HASH_KEY = "jobhook.logHash";
 export const EXECUTOR_STATUSES = ["spawned", "waiting", "filled", "reverted", "revoked", "expired", "settled"] as const;
 export type ExecutorStatus = (typeof EXECUTOR_STATUSES)[number];
 export const MAX_STATUS_DETAIL_LENGTH = 200;
@@ -92,7 +91,7 @@ export function formatStatus(status: ExecutorStatus, detail?: string): string {
   return d ? `${status} ${d.slice(0, MAX_STATUS_DETAIL_LENGTH)}` : status;
 }
 
-/** `jobhook.logHash`: keccak256 of the order's entry digests, ascending seq. */
+/** `jobhook.order.<id>.logHash`: keccak256 of the order's entry digests, ascending seq. */
 export function computeLogHash(messages: readonly AgentLogMessage[], { seller, orderId }: { seller: string; orderId: Hex }) {
   const id = orderId.toLowerCase();
   const own = messages

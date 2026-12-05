@@ -4,11 +4,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { labelId } from "@jobhook/seller-sdk";
-import type { Address, Hex } from "viem";
-import { chooseLabel, executorSalt, termsHash, type ExecutorContext } from "../src/executor.ts";
+import {
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeFunctionResult,
+  keccak256,
+  namehash,
+  parseAbi,
+  zeroAddress,
+  type Address,
+  type Hex,
+} from "viem";
+import { toAccount } from "viem/accounts";
+import { sepolia } from "viem/chains";
+import {
+  executorAccount,
+  executorSalt,
+  findExecutorSlot,
+  labelCandidates,
+  orderKey,
+  type ExecutorContext,
+} from "../src/executor.ts";
 import { buildAgentLog, computeLogHash, entryDigest, formatStatus } from "../src/log-protocol.ts";
 import { parseTerms } from "../src/server.ts";
-import { Store } from "../src/store.ts";
+import { Store, type ExecutorRecord } from "../src/store.ts";
 
 const BUYER: Address = "0x00000000000000000000000000000000000000b1";
 const OTHER: Address = "0x00000000000000000000000000000000000000c2";
@@ -49,11 +68,12 @@ test("status format", () => {
   assert.equal(formatStatus("filled", "  3,412  vs limit 3,400 "), "filled 3,412 vs limit 3,400");
 });
 
-test("salt is per buyer and per order", () => {
-  const t = termsHash(terms);
-  assert.notEqual(executorSalt(BUYER, t), executorSalt(OTHER, t));
-  assert.notEqual(executorSalt(BUYER, t), executorSalt(BUYER, termsHash({ ...terms, amountIn: 6_000_000n })));
-  assert.equal(executorSalt(BUYER, t), executorSalt(BUYER, termsHash({ ...terms })));
+test("salt is per buyer, the same for every order, and new per generation", () => {
+  assert.equal(executorSalt(BUYER), keccak256(encodeAbiParameters([{ type: "address" }], [BUYER])));
+  assert.notEqual(executorSalt(BUYER), executorSalt(OTHER));
+  assert.notEqual(executorSalt(BUYER, 0), executorSalt(BUYER, 1));
+  assert.notEqual(executorSalt(BUYER, 1), executorSalt(BUYER, 2));
+  assert.equal(orderKey(`0x${"AB".repeat(32)}`, "status"), `jobhook.order.0x${"ab".repeat(32)}.status`);
 });
 
 test("parseTerms validates and bounds the deadline", () => {
@@ -66,29 +86,97 @@ test("parseTerms validates and bounds the deadline", () => {
   assert.throws(() => parseTerms({ ...body, amountIn: "0" }, now), /> 0/);
 });
 
-/** Fake client: `taken` maps label -> owner (unexpired); everything else is free. */
-function fakeCtx(username: string, taken: Record<string, Address>): ExecutorContext {
-  const byId = new Map(Object.entries(taken).map(([l, o]) => [labelId(l), o]));
+type FakeName = { expiry: bigint; owner: Address; buyer?: Address; addr?: Address };
+const SELLER: Address = "0x00000000000000000000000000000000000000a1";
+const NOW = 5_000n;
+
+/** Fake chain: `names` maps label -> registry entry and resolver records. */
+function fakeCtx(username: string, names: Record<string, FakeName>): ExecutorContext {
+  const byId = new Map(Object.entries(names).map(([l, n]) => [labelId(l), n]));
+  const byNode = new Map(Object.entries(names).map(([l, n]) => [namehash(`${l}.trader-agent.eth`), n]));
   const publicClient = {
-    readContract: async ({ functionName, args }: { functionName: string; args: [bigint] }) => {
+    chain: sepolia,
+    request: async () => {
+      throw new Error("no rpc in tests");
+    },
+    readContract: async ({ functionName, args }: { functionName: string; args: [bigint, Hex] }) => {
       if (functionName === "nameOf") return username ? `${username}.jobhook.eth` : "";
-      if (functionName === "getExpiry") return byId.has(args[0]) ? 10_000n : 0n;
+      if (functionName === "getExpiry") return byId.get(args[0])?.expiry ?? 0n;
       if (functionName === "getTokenId") return args[0];
-      if (functionName === "latestOwnerOf") return byId.get(args[0]);
+      if (functionName === "latestOwnerOf") return byId.get(args[0])?.owner ?? zeroAddress;
+      if (functionName === "resolve") {
+        const call = decodeFunctionData({ abi: resolverReads, data: args[1] });
+        const n = byNode.get(call.args[0] as Hex);
+        if (call.functionName === "addr") return encodeFunctionResult({ abi: resolverReads, functionName: "addr", result: n?.addr ?? zeroAddress });
+        return encodeFunctionResult({ abi: resolverReads, functionName: "text", result: call.args[1] === "jobhook.buyer" ? (n?.buyer ?? "") : "" });
+      }
       throw new Error(functionName);
     },
   };
-  return { publicClient, buyerRegistrar: OTHER } as unknown as ExecutorContext;
+  const account = toAccount({ address: SELLER, signMessage: async () => "0x", signTypedData: async () => "0x", signTransaction: async () => "0x" });
+  return {
+    publicClient,
+    buyerRegistrar: OTHER,
+    sellerName: "trader-agent.eth",
+    executorResolver: OTHER,
+    executorRegistry: OTHER,
+    signer: { address: SELLER, account },
+  } as unknown as ExecutorContext;
 }
 
-test("executor label: username, then username-hash, else short hash", async () => {
-  const salt = executorSalt(BUYER, termsHash(terms));
-  const exec: Address = "0x00000000000000000000000000000000000000e1";
-  const short = salt.slice(2, 8);
-  assert.equal(await chooseLabel(fakeCtx("ayush", {}), BUYER, salt, exec, 1n), "ayush");
-  assert.equal(await chooseLabel(fakeCtx("ayush", { ayush: OTHER }), BUYER, salt, exec, 1n), `ayush-${short}`);
-  assert.equal(await chooseLabel(fakeCtx("ayush", { ayush: exec }), BUYER, salt, exec, 1n), "ayush"); // re-spawn
-  assert.equal(await chooseLabel(fakeCtx("", {}), BUYER, salt, exec, 1n), short);
+const resolverReads = parseAbi([
+  "function addr(bytes32 node) view returns (address)",
+  "function text(bytes32 node, string key) view returns (string)",
+]);
+
+async function executorFor(buyer: Address, generation: number) {
+  return (await executorAccount(fakeCtx("", {}), executorSalt(buyer, generation))).address;
+}
+
+test("executor slot: a new buyer gets their username", async () => {
+  const slot = await findExecutorSlot(fakeCtx("ayush", {}), BUYER, NOW);
+  assert.equal(slot.label, "ayush");
+  assert.equal(slot.generation, 0);
+  assert.equal(slot.state.kind, "free");
+  assert.equal(slot.executor, await executorFor(BUYER, 0));
+});
+
+test("executor slot: a live executor is reused for the next order", async () => {
+  const exec = await executorFor(BUYER, 0);
+  const slot = await findExecutorSlot(fakeCtx("ayush", { ayush: { expiry: 9_000n, owner: exec } }), BUYER, NOW);
+  assert.deepEqual([slot.label, slot.generation, slot.state.kind], ["ayush", 0, "live"]);
+});
+
+test("executor slot: a naturally expired executor is registered again under the same name", async () => {
+  const exec = await executorFor(BUYER, 0);
+  const slot = await findExecutorSlot(fakeCtx("ayush", { ayush: { expiry: 1_000n, owner: exec } }), BUYER, NOW);
+  assert.deepEqual([slot.label, slot.generation, slot.state.kind], ["ayush", 0, "expired"]);
+});
+
+test("executor slot: after the buyer revokes, the next spawn is ayush-2 with a new account", async () => {
+  const exec0 = await executorFor(BUYER, 0);
+  const ctx = fakeCtx("ayush", { ayush: { expiry: 1_000n, owner: zeroAddress, buyer: BUYER, addr: exec0 } });
+  const slot = await findExecutorSlot(ctx, BUYER, NOW);
+  assert.deepEqual([slot.label, slot.generation], ["ayush-2", 1]);
+  assert.equal(slot.executor, await executorFor(BUYER, 1));
+  assert.notEqual(slot.executor, exec0);
+  assert.deepEqual(slot.revoked, [{ label: "ayush", executor: exec0 }]);
+});
+
+test("executor slot: a label held or left by someone else falls back to a hashed label", async () => {
+  const salt = executorSalt(BUYER);
+  const held = await findExecutorSlot(fakeCtx("ayush", { ayush: { expiry: 9_000n, owner: OTHER } }), BUYER, NOW);
+  assert.equal(held.label, `ayush-${salt.slice(2, 8)}`);
+  const leftover = { ayush: { expiry: 1_000n, owner: zeroAddress, buyer: OTHER, addr: OTHER } };
+  const left = await findExecutorSlot(fakeCtx("ayush", leftover), BUYER, NOW);
+  assert.equal(left.label, `ayush-${salt.slice(2, 8)}`);
+  assert.deepEqual(left.revoked, []);
+});
+
+test("executor slot: no username means a short hash of the buyer", async () => {
+  const slot = await findExecutorSlot(fakeCtx("", {}), BUYER, NOW);
+  assert.equal(slot.label, executorSalt(BUYER).slice(2, 8));
+  assert.deepEqual(labelCandidates("ayush", 2, executorSalt(BUYER, 2)), ["ayush-3", `ayush-3-${executorSalt(BUYER, 2).slice(2, 8)}`]);
 });
 
 test("store persists seq and executors across restarts", async () => {
@@ -96,10 +184,36 @@ test("store persists seq and executors across restarts", async () => {
   const s = await new Store(path).load();
   assert.equal(await s.nextSeq(), 1);
   assert.equal(await s.nextSeq(41), 42); // resync after a 409
-  const rec = { label: "ayush", name: "ayush.trader-agent.eth", buyer: BUYER, executor: OTHER, salt: "0x01", termsHash: "0x02", deadline: "1", expiry: "2", tokenId: "3", status: "spawned", createdAt: 0 } as const;
+  const rec: ExecutorRecord = {
+    label: "ayush",
+    name: "ayush.trader-agent.eth",
+    buyer: BUYER,
+    executor: OTHER,
+    salt: "0x01",
+    generation: 0,
+    expiry: "2",
+    tokenId: "3",
+    status: "active",
+    orders: { "0xaa": { status: "waiting", delegationHash: "0x04", attachedAt: 1 } },
+    createdAt: 0,
+  };
   await s.put(rec);
   const again = await new Store(path).load();
   assert.equal(again.seq, 42);
   assert.deepEqual(again.executor("ayush"), rec);
-  assert.deepEqual(again.bySalt("0x01"), rec);
+  assert.deepEqual(again.forBuyer(BUYER), rec);
+  await again.put({ ...rec, status: "revoked" });
+  assert.equal(again.forBuyer(BUYER), undefined);
+});
+
+test("store upgrades records written before executors were per buyer", async () => {
+  const path = join(await mkdtemp(join(tmpdir(), "agent-")), "state.json");
+  const { writeFile } = await import("node:fs/promises");
+  const legacy = { label: "316af6", name: "316af6.trader-agent.eth", buyer: BUYER, executor: OTHER, salt: "0x01", termsHash: "0x02", deadline: "1", expiry: "2", tokenId: "3", status: "waiting", orderId: "0xAA", delegationHash: "0x04", createdAt: 5 };
+  await writeFile(path, JSON.stringify({ seq: 3, executors: { "316af6": legacy } }));
+  const rec = (await new Store(path).load()).executor("316af6")!;
+  assert.equal(rec.generation, 0);
+  assert.equal(rec.status, "active");
+  assert.deepEqual(rec.orders, { "0xaa": { status: "waiting", delegationHash: "0x04", termsHash: "0x02", attachedAt: 5 } });
+  assert.equal("orderId" in rec, false);
 });
