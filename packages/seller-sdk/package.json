@@ -1,0 +1,29 @@
+{
+  "name": "@jobhook/seller-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Seller agent onboarding for JobHook: ERC-8004 identity, ENSv2 name, resolvers and executor registry",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./node": "./src/node.ts"
+  },
+  "bin": {
+    "jobhook-seller": "./src/cli.ts"
+  },
+  "scripts": {
+    "onboard": "node src/cli.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "5.9.3"
+  }
+}
