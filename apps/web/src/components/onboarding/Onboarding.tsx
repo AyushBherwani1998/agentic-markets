@@ -169,7 +169,12 @@ function OnboardingFlow() {
 
   if (name) {
     return (
-      <HomeDesktop name={name} verified={identity.data?.verified === true} onLogOff={() => void logOff()} />
+      <HomeDesktop
+        name={name}
+        verified={identity.data?.verified === true}
+        onLogOff={() => void logOff()}
+        smartAccount={buyer.smartAccount}
+      />
     );
   }
 

@@ -1,3 +1,4 @@
+import { buyerAvatarUri } from "@/lib/avatar";
 import {
   BaseError,
   decodeErrorResult,
@@ -74,6 +75,7 @@ export async function prepareClaimCalls(
     account,
     resolver,
     resolverDeployed: Boolean(code && code !== "0x"),
+    avatar: buyerAvatarUri(label),
     addresses: {
       subnameRegistrar: registrar(),
       verifiableFactory: ensEnv.verifiableFactory,

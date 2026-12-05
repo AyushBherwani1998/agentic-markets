@@ -2,6 +2,8 @@
 
 import { useEffect, useId, useState } from "react";
 import { Bazaar } from "@/components/bazaar/Bazaar";
+import { useEnsAvatar, useSetEnsAvatar } from "@/hooks/useEnsAvatar";
+import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { NoteAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
@@ -66,11 +68,15 @@ export function HomeDesktop({
   name,
   verified,
   onLogOff,
+  smartAccount,
 }: {
   name: string;
   verified: boolean;
   onLogOff: () => void;
+  smartAccount?: BuyerSmartAccount;
 }) {
+  const ensAvatar = useEnsAvatar(name);
+  const setAvatar = useSetEnsAvatar(smartAccount, name);
   const clock = useClock();
   const { muted, toggleMuted } = useClickSounds();
   const [startOpen, setStartOpen] = useState(false);
@@ -154,6 +160,28 @@ export function HomeDesktop({
             <strong className="text-base break-all">{name}</strong>
           </div>
           <div className="flex flex-col p-1">
+            {ensAvatar.isSuccess && !ensAvatar.upToDate ? (
+              <button
+                type="button"
+                onClick={() => setAvatar.mutate()}
+                disabled={setAvatar.isPending || !smartAccount}
+                className="flex min-h-11 items-center gap-3 px-3 text-left text-base text-ink hover:bg-[#dbe6fb] disabled:opacity-60"
+              >
+                <NoteAvatar label={name.split(".")[0]} size={22} />
+                {setAvatar.isPending ? "Saving your ENS picture…" : "Set as my ENS picture"}
+              </button>
+            ) : null}
+            {ensAvatar.upToDate ? (
+              <span className="flex min-h-11 items-center gap-3 px-3 text-base text-ok-ink">
+                <PixelIcon name="check" size={18} />
+                ENS picture is set
+              </span>
+            ) : null}
+            {setAvatar.isError ? (
+              <span role="alert" className="px-3 pb-2 text-sm leading-5 text-bad-ink">
+                Couldn&apos;t save it: {setAvatar.error.message}
+              </span>
+            ) : null}
             <button
               type="button"
               onClick={toggleMuted}
