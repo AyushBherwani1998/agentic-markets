@@ -104,6 +104,14 @@ The seller key, from the local file (never printed):
 cut -d= -f2- packages/seller-sdk/.env | railway variable set SELLER_PRIVATE_KEY --stdin --service jobhook-trader --skip-deploys
 ```
 
+The Pimlico key, so the agent can fill (user operations from each buyer's executor, gas sponsored). Without it the agent decides but only logs "would fill now". From the web app's env file, never printed:
+
+```bash
+grep '^PIMLICO_API_KEY=' apps/web/.env.local | cut -d= -f2- | tr -d '"\r\n' | railway variable set PIMLICO_API_KEY --stdin --service jobhook-trader --skip-deploys
+```
+
+Optional: `PIMLICO_SPONSORSHIP_POLICY_ID` (allow JobRouter `0xa270…4a48` in it), or `FILL_SPONSORED=false` to have executors pay their own gas.
+
 Public domain. **Railway injects `PORT=8080`** (overriding the image's 8787), so route the domain to 8080, and rename it to match the seller:
 
 ```bash
@@ -118,6 +126,7 @@ From the repo root (the Dockerfile builds the workspace; `.railwayignore` keeps 
 ```bash
 railway up --service jobhook-trader --ci
 railway logs --service jobhook-trader           # expect: "fairfill.eth online (0xaDe0…, key), strategy patient-limit"
+                                                # and "filling through JobRouter (gas sponsored by Pimlico)"
 ```
 
 Redeploy the same way after code changes.
