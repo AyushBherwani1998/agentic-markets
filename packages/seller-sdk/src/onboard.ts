@@ -2,7 +2,6 @@ import { parseEventLogs, toHex, type Hex, type PublicClient } from "viem";
 import { identityRegistryAbi } from "./abis.ts";
 import type { SellerSigner } from "./signer.ts";
 import {
-  NameUnavailableError,
   planOnboarding,
   type OnboardingPlan,
   type OnboardingState,
@@ -50,7 +49,7 @@ export async function onboardSeller(opts: OnboardOptions): Promise<OnboardingPla
   for (;;) {
     const plan = await planWithRetry(() =>
       planOnboarding({ ...opts, client: publicClient, seller, state }),
-      sent.has("ens.register"),
+      sent.size > 0,
     );
     await emit({ type: "plan", plan });
     if (dryRun) return plan;
@@ -94,17 +93,18 @@ export async function onboardSeller(opts: OnboardOptions): Promise<OnboardingPla
 }
 
 /**
- * Load-balanced RPCs can answer from a node that hasn't seen the register tx
- * we just confirmed, so the name reads as unowned and unavailable. Only right
- * after our own ens.register: give the node a few seconds to catch up.
+ * Load-balanced RPCs can answer from a node that hasn't seen the transaction
+ * we just confirmed (a new agentId reads as missing, a just-registered name as
+ * unavailable, or the node errors on the new block). Once this run has sent a
+ * transaction, give the node a few seconds to catch up before failing.
  */
-async function planWithRetry(plan: () => Promise<OnboardingPlan>, justRegistered: boolean) {
+async function planWithRetry(plan: () => Promise<OnboardingPlan>, afterOwnTx: boolean) {
   for (let attempt = 0; ; attempt++) {
     try {
       return await plan();
     } catch (e) {
-      if (!justRegistered || !(e instanceof NameUnavailableError) || attempt >= 5) throw e;
-      await new Promise((r) => setTimeout(r, 3_000));
+      if (!afterOwnTx || attempt >= 5) throw e;
+      await new Promise((r) => setTimeout(r, 3_000 * (attempt + 1)));
     }
   }
 }

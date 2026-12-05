@@ -118,7 +118,7 @@ describe("parseDeadline", () => {
 
 describe("agents", () => {
   it("lists only real sellers that take limit orders", () => {
-    assert.deepEqual(LISTINGS.map((l) => l.name), ["trader-agent.eth"]);
+    assert.deepEqual(LISTINGS.map((l) => l.name), ["fairfill.eth"]);
     assert.ok(LISTINGS.every((l) => l.services.every(isSupported)));
   });
 
