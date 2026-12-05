@@ -1,0 +1,81 @@
+import { connection, type NextRequest } from "next/server";
+import { createPublicClient, getAddress, http, isAddress, type PublicClient } from "viem";
+import { sepolia } from "viem/chains";
+import { LISTINGS, parseAgentKeys, parseAgentUrls } from "@/lib/bazaar";
+import { readSellerQuote } from "@/lib/jobhook/contracts";
+import { requirePrivyUser } from "@/lib/privy-server";
+import { getServerEnv } from "@/lib/server-env";
+
+// POST /api/hire/spawn  {seller, buyer, terms: {tokenIn, tokenOut, amountIn, minAmountOut, deadline}}
+//
+// Step 1 of hiring: asks the seller's agent for the buyer's executor (its
+// ENSv2 subname, created or reused). The agent's API key stays here. Also
+// returns the seller's agentId and fee for `createOrder`, read on chain.
+// Integers travel as decimal strings.
+
+let client: PublicClient | undefined;
+const getClient = () =>
+  (client ??= createPublicClient({ chain: sepolia, transport: http(getServerEnv().sepoliaRpcUrl) }) as PublicClient);
+
+const bad = (error: string, status = 400) => Response.json({ error }, { status });
+const uint = (v: unknown) => (typeof v === "string" && /^\d{1,78}$/.test(v) ? BigInt(v) : null);
+
+export async function POST(request: NextRequest) {
+  await connection();
+  const denied = await requirePrivyUser(request);
+  if (denied) return denied;
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return bad("Body must be JSON");
+  }
+  const seller = typeof body.seller === "string" ? body.seller.toLowerCase() : "";
+  if (!LISTINGS.some((l) => l.name === seller)) return bad("Unknown seller");
+  if (typeof body.buyer !== "string" || !isAddress(body.buyer)) return bad("buyer must be an address");
+  const t = (body.terms ?? {}) as Record<string, unknown>;
+  const amountIn = uint(t.amountIn);
+  if (
+    typeof t.tokenIn !== "string" || !isAddress(t.tokenIn) || typeof t.tokenOut !== "string" || !isAddress(t.tokenOut)
+    || !amountIn || !uint(t.minAmountOut) || !uint(t.deadline)
+  ) return bad("terms are incomplete");
+
+  const env = getServerEnv();
+  const url = parseAgentUrls(env.sellerAgentUrls)[seller];
+  const key = parseAgentKeys(env.sellerAgentKeys)[seller];
+  if (!url || !key) return bad(`${seller}'s agent isn't configured on this server (SELLER_AGENT_URLS / SELLER_AGENT_KEYS)`, 503);
+
+  let quote;
+  try {
+    quote = await readSellerQuote(getClient(), seller, amountIn);
+  } catch (e) {
+    return bad(e instanceof Error ? e.message : "Couldn't read the seller on chain", 502);
+  }
+  if (!quote.active) return bad(`${seller} isn't taking orders right now`, 409);
+
+  const res = await fetch(new URL("/spawn", url), {
+    method: "POST",
+    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      buyer: getAddress(body.buyer),
+      terms: { tokenIn: t.tokenIn, tokenOut: t.tokenOut, amountIn: t.amountIn, minAmountOut: t.minAmountOut, deadline: t.deadline },
+    }),
+    signal: AbortSignal.timeout(120_000), // registering a name can take a few blocks
+    cache: "no-store",
+  }).catch((e: unknown) => e as Error);
+  if (res instanceof Error) return bad(`${seller}'s agent didn't answer: ${res.message}`, 502);
+  const agent = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) return bad(String(agent.error ?? `${seller}'s agent answered ${res.status}`), res.status === 429 ? 429 : 502);
+
+  return Response.json({
+    seller,
+    agentId: quote.agentId.toString(),
+    fee: quote.fee.toString(),
+    executor: agent.executor,
+    name: agent.name,
+    label: agent.label,
+    tokenId: agent.tokenId,
+    termsHash: agent.termsHash,
+  });
+}

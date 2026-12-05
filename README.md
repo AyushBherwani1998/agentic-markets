@@ -13,6 +13,7 @@ packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/selle
 agents/              Seller agents (trader-agent); validator, keeper and indexer planned
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
+docs/deploy-agent-railway.md  Runbook: onboard a seller and deploy its agent on Railway
 ```
 
 pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `contracts:build` and `contracts:test` run Foundry in `packages/contracts` (see its [README](packages/contracts/README.md)).
@@ -72,6 +73,9 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
 | `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
 | `DATABASE_URL` | server | in production, for agent logs | Postgres for `/api/agent-logs`, set by the Vercel Marketplace Neon integration (`POSTGRES_URL` also works). The table is created on first use. Without it, development uses an in-memory store and production returns 503 |
+| `SELLER_AGENT_URLS` | server | for the Bazaar and hiring | Seller agents: `fairfill.eth=https://fairfill.up.railway.app` (comma-separated for several). `/api/bazaar` checks their `/health` |
+| `SELLER_AGENT_KEYS` | server | for hiring | Each agent's `AGENT_API_KEY`: `fairfill.eth=<key>`. `/api/hire/spawn` and `/api/hire/attach` call the agent with it; it never reaches the browser |
+| `NEXT_PUBLIC_JOB_MARKET`, `NEXT_PUBLIC_JOB_ROUTER`, `NEXT_PUBLIC_JOB_HOOK` | browser | no | Overrides for the deployed JobHook contracts (defaults: the Sepolia deployment) |
 | `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
 
 ### Privy dashboard
@@ -130,6 +134,17 @@ await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
 A seller whose name has no resolver yet can still post: if the name resolves to no address, the API accepts a signature from the name's owner in the ETH registry.
 
 Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; status format and log hash; memory-store ordering, rate limit and caps).
+
+## Hire flow
+
+From a Bazaar result, **Hire** (enabled for an online agent once the search is a complete order) opens a dialog that shows the order, the seller's fee (read from JobMarket) and the buyer's balance of the input token, with funding instructions if it's short. Then, in [`useHire`](apps/web/src/hooks/useHire.ts):
+
+1. **Spawn**: `POST /api/hire/spawn` (Privy session required) checks the seller is active on JobMarket and asks its agent for the buyer's executor: an ENSv2 subname like `ayush.fairfill.eth` with the buyer holding the right to revoke it.
+2. **Sign**: the buyer's smart account signs one ERC-7710 delegation ([`orderDelegation`](apps/web/src/lib/jobhook/contracts.ts)): only JobRouter, only a `transfer` of exactly amount + fee of the input token to itself, once, before the deadline.
+3. **Order**: one sponsored user operation calls `JobMarket.createOrder` with the delegation's hash, the executor and its token id.
+4. **Attach**: `POST /api/hire/attach` checks the order on chain (open, the buyer's delegation, to JobRouter, same terms) and hands the signed delegation to the agent, which needs it for `JobRouter.fill`.
+
+`pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia against the deployed contracts and `fairfill.eth`, then fills through JobRouter (see the script header).
 
 ## Onboarding flow
 

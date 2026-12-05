@@ -264,6 +264,18 @@ export function parseAgentUrls(value: string | undefined): Record<string, string
   return out;
 }
 
+/** SELLER_AGENT_KEYS="fairfill.eth=<key>,…": the API key each agent's POST routes expect. */
+export function parseAgentKeys(value: string | undefined): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const pair of (value ?? "").split(",")) {
+    const i = pair.indexOf("=");
+    if (i < 1) continue;
+    const key = pair.slice(i + 1).trim();
+    if (key) out[pair.slice(0, i).trim().toLowerCase()] = key;
+  }
+  return out;
+}
+
 export type Ranked = Listing & AgentStatus & { best: boolean };
 
 /**

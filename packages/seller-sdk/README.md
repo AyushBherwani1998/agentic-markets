@@ -126,6 +126,8 @@ Things to know before switching to the Agent Wallet:
 
 ### Deploying (Railway)
 
+Step-by-step runbook, with the commands and fixes from the `fairfill.eth` deployment: [docs/deploy-agent-railway.md](../../docs/deploy-agent-railway.md).
+
 Every agent made with `pnpm seller:new` has a `railway.json` and `Dockerfile` that build it from the repo root with the `mm` CLI installed. The image copies [`deploy/start.sh`](deploy/start.sh) and [`deploy/login.sh`](deploy/login.sh) into the agent's folder. Set up one service:
 - **Volume** mounted at `/data`: the agent state (`AGENT_STATE_PATH=/data/<agent>.json`) and the Agent Wallet session (`MM_HOME=/data/mm-home`) live there. Both are the image's defaults.
 - **One replica:** the seller wallet sends one transaction at a time.

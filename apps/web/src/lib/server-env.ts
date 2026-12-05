@@ -13,6 +13,8 @@ export function getServerEnv() {
       process.env.SEPOLIA_RPC_URL?.trim() || publicEnv.sepoliaRpcUrl,
     // Seller agents the Bazaar checks: "name.eth=https://agent-url,…".
     sellerAgentUrls: process.env.SELLER_AGENT_URLS?.trim() || undefined,
+    // API keys for the agents' POST routes: "name.eth=<key>,…" (server only).
+    sellerAgentKeys: process.env.SELLER_AGENT_KEYS?.trim() || undefined,
     // Postgres for agent logs. The Vercel Marketplace Neon integration sets
     // DATABASE_URL (and POSTGRES_URL).
     databaseUrl:

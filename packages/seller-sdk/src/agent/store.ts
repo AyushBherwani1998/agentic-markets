@@ -1,6 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Address, Hex } from "viem";
+import type { StoredDelegation } from "./delegation.ts";
 import type { ExecutorStatus } from "./log-protocol.ts";
 import { deserializeTerms, serializeTerms, termsHash, type OrderTerms, type SerializedTerms } from "./terms.ts";
 
@@ -8,6 +9,8 @@ import { deserializeTerms, serializeTerms, termsHash, type OrderTerms, type Seri
 export type OrderRecord = {
   status: ExecutorStatus;
   delegationHash?: Hex;
+  /** The buyer's signed delegation, for JobRouter.fill (sent by the web app at attach). */
+  delegation?: StoredDelegation;
   termsHash?: Hex;
   logHash?: Hex;
   attachedAt: number;

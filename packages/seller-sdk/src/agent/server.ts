@@ -1,5 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { isHex, type Address, type Hex } from "viem";
+import { delegationHash, parseDelegation } from "./delegation.ts";
 import { attachOrder, spawnExecutor, type ExecutorContext } from "./executor.ts";
 import type { ExecutorRecord } from "./store.ts";
 import type { Strategy } from "./strategy.ts";
@@ -8,7 +9,7 @@ import { HttpError, parseAddress as address, parseTerms, termsHash } from "./ter
 /** Bumped when the HTTP API or the records it writes change incompatibly. */
 export const SELLER_PROTOCOL_VERSION = "1";
 
-const MAX_BODY = 8 * 1024;
+const MAX_BODY = 16 * 1024;
 const SPAWNS_PER_BUYER = 5;
 const SPAWN_WINDOW_MS = 10 * 60_000;
 
@@ -57,7 +58,7 @@ export type AgentServerOptions = {
 /**
  * The seller agent's HTTP API (design doc section 5.6, docs/seller-protocol.md):
  *   POST /spawn                          {buyer, terms} → the buyer's executor (created or reused) + termsHash
- *   POST /executors/:label/order         {orderId, delegationHash, termsHash?} after JobMarket.createOrder
+ *   POST /executors/:label/order         {orderId, delegationHash, termsHash?, delegation?} after JobMarket.createOrder
  *   GET  /executors/:label | /executors  | /health
  * With `apiKey` set, POSTs need `Authorization: Bearer <apiKey>` (the web app's server calls this).
  */
@@ -119,7 +120,13 @@ export function createAgentServer(ctx: ExecutorContext, opts: AgentServerOptions
       const label = decodeURIComponent(order[1]);
       if (!ctx.store.executor(label)) throw new HttpError(404, "Unknown executor");
       const tHash = body.termsHash === undefined ? undefined : bytes32(body.termsHash, "termsHash");
-      const rec = await attachOrder(ctx, label, bytes32(body.orderId, "orderId"), bytes32(body.delegationHash, "delegationHash"), tHash);
+      const dHash = bytes32(body.delegationHash, "delegationHash");
+      // The signed delegation is what JobRouter.fill redeems; it must be the one the order recorded.
+      const delegation = body.delegation === undefined ? undefined : parseDelegation(body.delegation);
+      if (delegation && delegationHash(delegation).toLowerCase() !== dHash.toLowerCase()) {
+        throw new HttpError(400, "delegation doesn't match delegationHash");
+      }
+      const rec = await attachOrder(ctx, label, bytes32(body.orderId, "orderId"), dHash, tHash, delegation);
       return { status: 200, body: view(rec) };
     }
     throw new HttpError(404, "Not found");
