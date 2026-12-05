@@ -3,6 +3,7 @@
 import { useEffect, useId, useState } from "react";
 import { Bazaar } from "@/components/bazaar/Bazaar";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
+import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { useEnsAvatar, useSetEnsAvatar } from "@/hooks/useEnsAvatar";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { PixelIcon } from "@/components/retro/PixelIcon";
@@ -105,7 +106,9 @@ export function HomeDesktop({
               <span className="text-sm text-[#a8f0b0]">● Online</span>
             </div>
           </div>
-          <HiredAgents smartAccount={smartAccount} buyerLabel={name.split(".")[0]} />
+          <ErrorBoundary label="Your agents">
+            <HiredAgents smartAccount={smartAccount} buyerLabel={name.split(".")[0]} />
+          </ErrorBoundary>
           <p className="m-0 text-sm leading-5 text-ink">
             Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
           </p>

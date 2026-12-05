@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { useBuyerOrders, useOrderActivity } from "@/hooks/useBuyerOrders";
@@ -70,7 +71,9 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
   return (
     <>
     {openOrder ? (
-      <OrderWindow order={openOrder} buyerLabel={buyerLabel} smartAccount={smartAccount} onClose={() => setOpen(null)} />
+      <ErrorBoundary label="The order window" onReset={() => setOpen(null)}>
+        <OrderWindow order={openOrder} buyerLabel={buyerLabel} smartAccount={smartAccount} onClose={() => setOpen(null)} />
+      </ErrorBoundary>
     ) : null}
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {groupBySeller(orders.data).map(({ seller, orders: list }) => (
