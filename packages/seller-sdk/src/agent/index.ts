@@ -22,6 +22,7 @@ import { Store } from "./store.ts";
 import type { Filler, PriceFeed, Strategy } from "./strategy.ts";
 import { Watcher } from "./watcher.ts";
 
+export * from "./delegation.ts";
 export * from "./executor.ts";
 export * from "./log-protocol.ts";
 export { AgentLogger, type LogFields } from "./logs.ts";

@@ -201,3 +201,40 @@ test("seller:new scaffolds an agent with its name and folder filled in", async (
   await assert.rejects(scaffold("Bad_Name", join(root, "agents", "x"), root), /valid name/);
   assert.equal((await readdir(join(root, "agents"))).length, 1);
 });
+
+test("server: attach stores the signed delegation only if it matches delegationHash", async () => {
+  const { ctx, store } = await fakeRuntime();
+  const { delegationHash } = await import("../src/agent/delegation.ts");
+  type StoredDelegation = import("../src/agent/delegation.ts").StoredDelegation;
+  const server = createAgentServer(ctx, { strategy: { name: "s", shouldFill: () => false } });
+  await new Promise<void>((r) => server.listen(0, r));
+  const { port } = server.address() as { port: number };
+  const delegation = {
+    delegate: "0xa270abC65439e2fE646f0d7fca2811c716384a48" as Address,
+    delegator: BUYER,
+    authority: `0x${"ff".repeat(32)}` as Hex,
+    caveats: [{ enforcer: "0x04658B29F6b82ed55274221a06Fc97D318E25416" as Address, terms: `0x${"00".repeat(31)}01` as Hex, args: "0x" as Hex }],
+    salt: "0x07" as Hex,
+    signature: `0x${"11".repeat(65)}`,
+  } satisfies StoredDelegation;
+  const hash = delegationHash(delegation);
+  const post = (body: unknown) =>
+    fetch(`http://localhost:${port}/executors/ayush/order`, { method: "POST", body: JSON.stringify(body) });
+  try {
+    const bad = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: `0x${"01".repeat(32)}`, delegation });
+    assert.equal(bad.status, 400);
+    assert.match(((await bad.json()) as { error: string }).error, /doesn't match/);
+
+    const unsigned = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: hash, delegation: { ...delegation, signature: "0x" } });
+    assert.equal(unsigned.status, 400);
+
+    const ok = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: hash, delegation });
+    assert.equal(ok.status, 200);
+    const stored = store.executor("ayush")!.orders[`0x${"bb".repeat(32)}`];
+    assert.equal(stored.delegationHash, hash);
+    assert.equal(stored.delegation?.salt, "0x07");
+    assert.equal(stored.delegation?.delegator.toLowerCase(), BUYER.toLowerCase());
+  } finally {
+    server.close();
+  }
+});

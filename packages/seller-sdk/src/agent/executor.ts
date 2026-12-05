@@ -18,6 +18,7 @@ import {
   type PublicClient,
 } from "viem";
 import { formatStatus, JOBHOOK_STATUS_KEY, type ExecutorStatus } from "./log-protocol.ts";
+import type { StoredDelegation } from "./delegation.ts";
 import type { AgentLogger } from "./logs.ts";
 import type { ExecutorRecord, OrderRecord, Store } from "./store.ts";
 import { termsHash, type OrderTerms } from "./terms.ts";
@@ -327,7 +328,14 @@ export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms: Order
  * The order's terms are the ones sent to /spawn with `tHash` (default: the
  * executor's latest spawn); the watcher only fills orders whose terms it knows.
  */
-export function attachOrder(ctx: ExecutorContext, label: string, orderId: Hex, delegationHash: Hex, termsHashIn?: Hex) {
+export function attachOrder(
+  ctx: ExecutorContext,
+  label: string,
+  orderId: Hex,
+  delegationHash: Hex,
+  termsHashIn?: Hex,
+  delegation?: StoredDelegation,
+) {
   return serialized(async () => {
     const rec = ctx.store.executor(label);
     if (!rec) throw new Error(`Unknown executor ${label}`);
@@ -341,7 +349,7 @@ export function attachOrder(ctx: ExecutorContext, label: string, orderId: Hex, d
       [JOBHOOK_STATUS_KEY, formatStatus("waiting")],
     ]);
     void ctx.log.action(`Order attached to ${rec.name}; watching the pool`, { orderId, txHash: hash });
-    const order: OrderRecord = { delegationHash, termsHash: tHash, status: "waiting", attachedAt: Date.now() };
+    const order: OrderRecord = { delegationHash, delegation, termsHash: tHash, status: "waiting", attachedAt: Date.now() };
     const next: ExecutorRecord = { ...rec, orders: { ...rec.orders, [orderId.toLowerCase()]: order } };
     await ctx.store.put(next);
     return next;

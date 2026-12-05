@@ -6,6 +6,7 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
+import { HireDialog } from "./HireDialog";
 import {
   EXAMPLES,
   formatAmount,
@@ -70,6 +71,7 @@ function useAgentStatuses() {
 export function Bazaar({ className = "" }: { className?: string }) {
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState<string | null>(null);
+  const [hiring, setHiring] = useState<string | null>(null);
   const statuses = useAgentStatuses();
   const titleId = useId();
   const inputId = useId();
@@ -194,12 +196,23 @@ export function Bazaar({ className = "" }: { className?: string }) {
                 <p id={resultsId} aria-live="polite" className="m-0 text-sm text-ink-soft">
                   {statuses.isPending
                     ? "Checking which agents are online…"
-                    : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} limit orders. Online agents come first, then by buyers served. Fees, bonds, settled jobs and disputes count once JobMarket is live.`}
+                    : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} limit orders. Online agents come first, then by buyers served. Settled jobs and disputes join the ranking once they're indexed.`}
                   {statuses.isError ? " (Couldn't reach the status service, so every agent shows as offline.)" : ""}
                 </p>
                 <ol aria-describedby={resultsId} className="m-0 flex list-none flex-col gap-3 p-0">
                   {results.map((agent) => (
-                    <ResultCard key={agent.name} agent={agent} />
+                    <ResultCard
+                      key={agent.name}
+                      agent={agent}
+                      hireBlocked={
+                        !agent.online
+                          ? "This agent is offline"
+                          : !intent.draft
+                            ? "Describe a complete order first: an amount and a price, like the examples"
+                            : undefined
+                      }
+                      onHire={() => setHiring(agent.name)}
+                    />
                   ))}
                 </ol>
               </>
@@ -217,6 +230,9 @@ export function Bazaar({ className = "" }: { className?: string }) {
         </span>
         <span>Ethereum Sepolia</span>
       </div>
+      {hiring && intent?.draft ? (
+        <HireDialog seller={hiring} draft={intent.draft} onClose={() => setHiring(null)} />
+      ) : null}
     </Window>
   );
 }
@@ -260,12 +276,21 @@ function Term({ label, value }: { label: string; value: string }) {
   );
 }
 
-function ResultCard({ agent }: { agent: Ranked }) {
+function ResultCard({
+  agent,
+  hireBlocked,
+  onHire,
+}: {
+  agent: Ranked;
+  /** Why Hire is disabled, if it is. */
+  hireBlocked?: string;
+  onHire: () => void;
+}) {
   const stats: [string, string, string?][] = [
     [agent.strategy ?? "—", "strategy"],
     [agent.buyers === undefined ? "—" : String(agent.buyers), "buyers served"],
-    ["Not set", "fee", "Set when the seller lists on JobMarket"],
-    ["Not posted", "bond", "Posted when the seller registers on JobMarket"],
+    ["On hire", "fee", "Read from JobMarket when you hire"],
+    ["Locked", "bond", "The seller's JobMarket bond backs every order"],
   ];
   return (
     <li
@@ -300,7 +325,7 @@ function ResultCard({ agent }: { agent: Ranked }) {
         ))}
       </dl>
       <div className="flex shrink-0 gap-2 sm:flex-col">
-        <Button variant={agent.best ? "go" : "default"} disabled title="Hiring opens once JobMarket is deployed">
+        <Button variant={agent.best ? "go" : "default"} disabled={Boolean(hireBlocked)} title={hireBlocked} onClick={onHire}>
           Hire
         </Button>
         <a
