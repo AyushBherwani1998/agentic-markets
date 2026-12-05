@@ -6,10 +6,11 @@ import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { useBuyerOrders, useOrderActivity } from "@/hooks/useBuyerOrders";
 import { formatAmount } from "@/lib/bazaar";
-import { ensAppName, etherscanTx } from "@/lib/chain";
+import { etherscanTx } from "@/lib/chain";
 import { groupBySeller, type OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { AgentActivityWindow } from "./AgentActivityWindow";
+import { AgentProfileWindow } from "./AgentProfileWindow";
 import { OrderWindow } from "./OrderWindow";
 
 /** What each status means for the buyer, and its chip colour. */
@@ -41,6 +42,7 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
   const orders = useBuyerOrders(buyer);
   const [open, setOpen] = useState<OrderView | null>(null);
   const [activity, setActivity] = useState<string | null>(null);
+  const [profile, setProfile] = useState<{ name: string; agentId: bigint } | null>(null);
 
   if (!buyer || orders.isPending) {
     return (
@@ -72,6 +74,19 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
   const openOrder = open ? (orders.data.find((o) => o.orderId === open.orderId) ?? open) : null;
   return (
     <>
+    {profile ? (
+      <ErrorBoundary label="The agent profile" onReset={() => setProfile(null)}>
+        <AgentProfileWindow
+          name={profile.name}
+          agentId={profile.agentId}
+          onClose={() => setProfile(null)}
+          onActivity={() => {
+            setActivity(profile.name);
+            setProfile(null);
+          }}
+        />
+      </ErrorBoundary>
+    ) : null}
     {activity ? (
       <ErrorBoundary label="The activity log" onReset={() => setActivity(null)}>
         <AgentActivityWindow seller={activity} onClose={() => setActivity(null)} />
@@ -88,9 +103,14 @@ export function HiredAgents({ smartAccount, buyerLabel }: { smartAccount?: Buyer
           <div className="flex items-center gap-2">
             <AgentAvatar name={seller} size={36} />
             <div className="flex min-w-0 flex-col">
-              <a href={ensAppName(seller)} target="_blank" rel="noopener noreferrer" className="truncate font-bold text-ink underline">
+              <button
+                type="button"
+                onClick={() => setProfile({ name: seller, agentId: list[0].agentId })}
+                className="cursor-pointer truncate text-left font-bold text-ink underline"
+                title={`${seller}'s profile`}
+              >
                 {seller}
-              </a>
+              </button>
               <span className="text-xs text-ink-soft">
                 {list.length} order{list.length === 1 ? "" : "s"}
               </span>
