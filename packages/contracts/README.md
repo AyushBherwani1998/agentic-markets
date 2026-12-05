@@ -4,12 +4,12 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 
 | Contract | Status | Role |
 |---|---|---|
-| [`JobHookSubnameRegistrar`](src/JobHookSubnameRegistrar.sol) | ready | ENSv2 usernames: free, one per account, `<label>.jobhook.eth` minted to the caller in the parent's `UserRegistry`. See [docs/ens.md](../../docs/ens.md) |
-| [`JobHook`](src/JobHook.sol) | ready | Uniswap v4 hook. `beforeSwap`: router-only, order open and unexpired, pool and exact-input amount match the order, seller active and still owning its ENSv2 name with the registered resolver and executor registry, executor subname token still the pinned one (the buyer's kill switch). `afterSwap`: full fill and limit price from the real swap delta, then `onFill` and `HookSwap` / `HookFee` / `JobFill` events. Reads orders through [`IJobMarket`](src/interfaces/IJobMarket.sol) |
-| [`JobMarket`](src/JobMarket.sol) | ready | Sellers (bond, listing, exit), orders, fee escrow, challenge window scaled by settled jobs, permissionless `settle`, bonded disputes with a resolver role and a buyer-favouring timeout, pull-payment `claim`, `jobhook.*` score records. Owner can pause new risk, tune bounded config and delist; it can't move escrow or bonds |
-| [`JobRouter`](src/JobRouter.sol) | ready | The executor's entry point and JobHook's only swapper: checks the executor, the pool's hook and the buyer's recorded delegation, redeems it through MetaMask's DelegationManager for exactly `amountIn + fee`, escrows the fee, swaps, sends the output to the buyer. Keeps no balance |
-| [`SellerVerifier`](src/SellerVerifier.sol) | ready | Stateless registration checks (ERC-8004 owner, ENSv2 name, resolver role split, ENSIP-25 link, executor registry); `check()` returns a per-item checklist for the UI |
-| [`JobHookRecords`](src/JobHookRecords.sol) | ready | Stable writer of `jobhook.*` text records on seller resolvers; only the current JobMarket can write, only `jobhook.` keys |
+| [`JobHookSubnameRegistrar`](src/JobHookSubnameRegistrar.sol) | deployed | ENSv2 usernames: free, one per account, `<label>.jobhook.eth` minted to the caller in the parent's `UserRegistry`. See [docs/ens.md](../../docs/ens.md) |
+| [`JobHook`](src/JobHook.sol) | deployed | Uniswap v4 hook. `beforeSwap`: router-only, order open and unexpired, pool and exact-input amount match the order, seller active and still owning its ENSv2 name with the registered resolver and executor registry, executor subname token still the pinned one (the buyer's kill switch). `afterSwap`: full fill and limit price from the real swap delta, then `onFill` and `HookSwap` / `HookFee` / `JobFill` events. Reads orders through [`IJobMarket`](src/interfaces/IJobMarket.sol) |
+| [`JobMarket`](src/JobMarket.sol) | deployed | Sellers (bond, listing, exit), orders, fee escrow, challenge window scaled by settled jobs, permissionless `settle`, bonded disputes with a resolver role and a buyer-favouring timeout, pull-payment `claim`, `jobhook.*` score records. Owner can pause new risk, tune bounded config and delist; it can't move escrow or bonds |
+| [`JobRouter`](src/JobRouter.sol) | deployed | The executor's entry point and JobHook's only swapper: checks the executor, the pool's hook and the buyer's recorded delegation, redeems it through MetaMask's DelegationManager for exactly `amountIn + fee`, escrows the fee, swaps, sends the output to the buyer. Keeps no balance |
+| [`SellerVerifier`](src/SellerVerifier.sol) | deployed | Stateless registration checks (ERC-8004 owner, ENSv2 name, resolver role split, ENSIP-25 link, executor registry); `check()` returns a per-item checklist for the UI |
+| [`JobHookRecords`](src/JobHookRecords.sol) | deployed | Stable writer of `jobhook.*` text records on seller resolvers; only the current JobMarket can write, only `jobhook.` keys |
 | `DisputeModule` | planned | Bonded disputes and layer 1 on-chain re-checks. Until it exists, JobMarket's `disputeResolver` is a trusted account |
 | `UmaDisputeAdapter` / `JobHookEscalationManager` | planned | Layer 2 disputes on UMA Optimistic Oracle V3 |
 | `Receipts` | planned | Soulbound ERC-721 + ERC-5192 receipts |
@@ -88,6 +88,26 @@ forge verify-contract <SUBNAME_REGISTRAR> src/JobHookSubnameRegistrar.sol:JobHoo
 **6. Fill in [docs/ens.md](../../docs/ens.md).** Copy the addresses from `deployments/sepolia/jobhook.eth.json` and the tx hashes from `broadcast/RegisterParent.s.sol/11155111/run-latest.json`. Commit both files: they're the public record of the deployment.
 
 To use a different parent later, or to redeploy after a Sepolia reset, see [docs/ens.md#switching-the-parent-name](../../docs/ens.md#switching-the-parent-name).
+
+## Deployed on Sepolia (2026-12-06)
+
+Deployed by `0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9` (also owner and dispute resolver) from commit `c5d1db2`. Records: [`deployments/sepolia/jobhook-contracts.json`](deployments/sepolia/jobhook-contracts.json), [`deployments/sepolia/jobhook-pool.json`](deployments/sepolia/jobhook-pool.json) and `broadcast/{DeployJobHook,CreateJobPool}.s.sol/11155111/run-latest.json`.
+
+| Contract | Address | Deploy |
+|---|---|---|
+| JobMarket | [`0xCeAc7edA33e14A9843522d375026AF7F3edA26d4`](https://sepolia.etherscan.io/address/0xCeAc7edA33e14A9843522d375026AF7F3edA26d4) | [tx](https://sepolia.etherscan.io/tx/0x58a30e9a737bd280b99079c7702947c83e683c6d36c008bb9a6a8472574e1d51) |
+| JobRouter | [`0xa270abC65439e2fE646f0d7fca2811c716384a48`](https://sepolia.etherscan.io/address/0xa270abC65439e2fE646f0d7fca2811c716384a48) | [tx](https://sepolia.etherscan.io/tx/0xbe4242fb4ade3d1cea77fb1036c852101ada5db047ef23cd6340a55aa084db77) |
+| JobHook (CREATE2 salt `0x5830`, flags `0x00c0`) | [`0xc3206B03A047097db57cF72a756Dd5a4255c00C0`](https://sepolia.etherscan.io/address/0xc3206B03A047097db57cF72a756Dd5a4255c00C0) | [tx](https://sepolia.etherscan.io/tx/0x1a9ff1be4e80359cb3fb9dd0433d0ed21b20410ce1a49b23777080b2974306d3) |
+| SellerVerifier | [`0xF22267B376D5876ef45230ED2607f42BFCaedf1E`](https://sepolia.etherscan.io/address/0xF22267B376D5876ef45230ED2607f42BFCaedf1E) | [tx](https://sepolia.etherscan.io/tx/0xdb0afb884757659246b338613c765495a4bcb5ebf817c8c471459e10a0ba8504) |
+| JobHookRecords | [`0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0`](https://sepolia.etherscan.io/address/0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0) | [tx](https://sepolia.etherscan.io/tx/0xe05ea2985ccaea795eb4a4f12919fbf4899d17f25ec244e87aca1c2044b4d275) |
+
+Wiring: `JobMarket.setHook` [tx](https://sepolia.etherscan.io/tx/0x74e0bbaee11e3e9a07419ef8351ecd8dcb27da4d1a578c8d4ae3ccc75f7bbd02), `JobMarket.setRouter` [tx](https://sepolia.etherscan.io/tx/0xd55dd6ab238cd17ff2d0fa8bb811ede6d185688106104f514e033113e6258a7c), `JobHookRecords.setMarket` [tx](https://sepolia.etherscan.io/tx/0xb8cc9c191a8f16af7e0159263c29186e347ceba1a76d4a45cbe4c355aceaff1c). Checked on-chain: every cross-reference matches, the hook's low address bits are exactly beforeSwap | afterSwap, the bond token is Circle USDC.
+
+Market config: bond 10 USDC, dispute bond 5 USDC, max fee 5%, challenge window 1 day (1 hour after 10 settled jobs), dispute timeout 2 days, exit delay 2 days.
+
+**Job pool** (USDC/WETH, 0.3%, tick spacing 60, JobHook): pool id `0x0ddc43169833dd34518520a92154dd854f91465888e2f35dc21babd0b8577826`, initialized at 1,329 USDC/ETH (Chainlink ETH/USD at the time) [tx](https://sepolia.etherscan.io/tx/0x309c370da552b29e497baa79dc2a28d58731b1b91cd02b74da49d349b60023f7), seeded with 230 USDC and about 0.175 WETH in a ±6000-tick band [tx](https://sepolia.etherscan.io/tx/0xa6dfa6453e0ba9a526e08de91039341789a584a26100815cb948f499efff14a0) through PoolModifyLiquidityTest [`0xCE8B3185f276F3810cd2E0A674818d06b2808b33`](https://sepolia.etherscan.io/address/0xCE8B3185f276F3810cd2E0A674818d06b2808b33). Fine for demo orders of a few USDC; add liquidity before larger ones (`SEED_USDC=… forge script script/CreateJobPool.s.sol …` skips initialization and only adds).
+
+**Quoting:** JobHook rejects every swap not sent by JobRouter, so Uniswap's V4Quoter (which simulates a swap) can't quote this pool. Read the price from StateView `getSlot0(poolId)` / `getLiquidity(poolId)` instead.
 
 ## Deploying the JobHook contracts (Sepolia)
 

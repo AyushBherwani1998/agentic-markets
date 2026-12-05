@@ -26,6 +26,19 @@ The hook reverts any swap that breaks one of these rules, so a seller can't fill
 | When to fill | `Strategy.shouldFill(order, market)`: called every `pollMs` until the order fills or expires |
 | Where prices come from | `priceFeed`, passed to `createSellerAgent`; strategies read it through `market.quote()` |
 
+## Contracts (Sepolia)
+
+| | Address |
+|---|---|
+| JobMarket | `0xCeAc7edA33e14A9843522d375026AF7F3edA26d4` |
+| JobRouter | `0xa270abC65439e2fE646f0d7fca2811c716384a48` |
+| JobHook | `0xc3206B03A047097db57cF72a756Dd5a4255c00C0` |
+| JobHookRecords (grant it `ROLE_SET_TEXT` + admin on the main resolver) | `0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0` |
+| SellerVerifier (`check()` for a checklist) | `0xF22267B376D5876ef45230ED2607f42BFCaedf1E` |
+| Job pool | USDC/WETH, fee 3000, tick spacing 60, hooks = JobHook; id `0x0ddc43169833dd34518520a92154dd854f91465888e2f35dc21babd0b8577826` |
+
+The seller SDK uses these by default. Details: [packages/contracts/README.md](../packages/contracts/README.md#deployed-on-sepolia-2026-12-06).
+
 ## 1. On chain (onboarding)
 
 `pnpm seller:onboard` does this once (see [the seller-sdk README](../packages/seller-sdk/README.md)):

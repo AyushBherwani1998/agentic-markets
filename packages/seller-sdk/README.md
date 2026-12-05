@@ -44,12 +44,9 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 
 ### JobHook contracts
 
-The contracts are in `packages/contracts` (`JobMarket`, `JobRouter`, `JobHookRecords`, `SellerVerifier`); `jobMarketAbi` in `src/abis.ts` is checked against the compiled contract by `test/abi.test.ts`. Until they are deployed (`script/DeployJobHook.s.sol`), set their addresses yourself:
+JobMarket and JobHookRecords are deployed on Sepolia and are the defaults in `src/addresses.ts` (override with `JOB_MARKET_ADDRESS` / `JOBHOOK_RECORDS_ADDRESS`), so steps 3 and 13–14 run without extra setup. `jobMarketAbi` in `src/abis.ts` is checked against the compiled contract by `test/abi.test.ts`.
 
-| Missing | Effect | Workaround |
-|---|---|---|
-| `JOBHOOK_RECORDS_ADDRESS` | Step 3 is blocked: the score writer's address is fixed into the resolver's roles at deployment | `--dev` gives the seller every role so the rest can be tested. `registerSeller` (SellerVerifier) rejects that resolver; once JobHookRecords exists, run with `--version 1` to deploy a correct one and re-point the name |
-| `JOB_MARKET_ADDRESS` | Steps 13–14 are blocked | Everything else works |
+A seller onboarded earlier with `--dev` (seller holds every resolver role) is rejected by `registerSeller`: re-run with `--version 1` to deploy a resolver that grants JobHookRecords the text role, and re-point the name.
 
 ### Not verified yet
 

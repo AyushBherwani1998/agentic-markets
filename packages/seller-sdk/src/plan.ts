@@ -125,7 +125,9 @@ const same = (a: Address, b: Address) => isAddressEqual(a, b);
 export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan> {
   const { client, seller, profile, state = {} } = opts;
   assertSellerLabel(profile.label);
-  const c: SellerContracts = { ...sepoliaContracts, ...opts.contracts };
+  // Unset overrides (e.g. an empty env var) keep the default instead of erasing it.
+  const overrides = Object.fromEntries(Object.entries(opts.contracts ?? {}).filter(([, v]) => v !== undefined));
+  const c: SellerContracts = { ...sepoliaContracts, ...overrides };
   const chainId = opts.chainId ?? SEPOLIA_CHAIN_ID;
   const version = opts.version ?? 0n;
   const duration = opts.durationSeconds ?? 365n * 24n * 60n * 60n;

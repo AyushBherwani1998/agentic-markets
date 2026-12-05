@@ -12,6 +12,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createPublicClient, getAddress, http, isAddress, type Address, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
+import { sepoliaContracts } from "../addresses.ts";
 import { predictSellerContracts } from "../plan.ts";
 import { signerFromEnv, type SellerSigner } from "../signer.ts";
 import type { ExecutorContext } from "./executor.ts";
@@ -111,7 +112,7 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
     executorRegistry,
     executorResolver,
     buyerRegistrar: envAddress(env, "BUYER_REGISTRAR_ADDRESS") ?? SEPOLIA_BUYER_REGISTRAR,
-    jobMarket: envAddress(env, "JOB_MARKET_ADDRESS"),
+    jobMarket: envAddress(env, "JOB_MARKET_ADDRESS") ?? sepoliaContracts.jobMarket,
     appUrl,
     expiryGraceSeconds: BigInt(env.EXECUTOR_EXPIRY_GRACE_SECONDS || 2 * 24 * 60 * 60),
     executorTtlSeconds: BigInt(env.EXECUTOR_TTL_SECONDS || 365 * 24 * 60 * 60),
