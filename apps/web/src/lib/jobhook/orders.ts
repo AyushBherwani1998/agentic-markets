@@ -22,6 +22,8 @@ export type OrderView = {
   deadline: number;
   challengeEnds: number;
   executor: Address;
+  /** The executor's ENS subname token pinned at createOrder (the kill switch checks it). */
+  executorTokenId: bigint;
   transactionHash: Hex;
   blockNumber: bigint;
 };
@@ -83,6 +85,7 @@ export async function readBuyerOrders(client: PublicClient, buyer: Address): Pro
         deadline: Number(o.deadline),
         challengeEnds: Number(o.challengeEnds),
         executor: o.executor,
+        executorTokenId: o.executorTokenId,
         transactionHash: log.transactionHash,
         blockNumber: log.blockNumber,
       };

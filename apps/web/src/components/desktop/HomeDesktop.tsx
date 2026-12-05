@@ -105,7 +105,7 @@ export function HomeDesktop({
               <span className="text-sm text-[#a8f0b0]">● Online</span>
             </div>
           </div>
-          <HiredAgents buyer={smartAccount?.address} />
+          <HiredAgents smartAccount={smartAccount} buyerLabel={name.split(".")[0]} />
           <p className="m-0 text-sm leading-5 text-ink">
             Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
           </p>
