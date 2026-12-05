@@ -87,6 +87,12 @@ test("executor registry roles: no upgrade", () => {
   assert.ok(SELLER_EXECUTOR_REGISTRY_ROLES & (RegistryRoles.ROLE_UNREGISTER << 128n));
 });
 
+test("--api publishes the agent's HTTP API as agent-endpoint[api]", () => {
+  const profile = { label: "fairfill", description: "d", apiEndpoint: "https://fairfill.up.railway.app" };
+  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  assert.deepEqual(texts.find(([k]) => k === "agent-endpoint[api]"), ["agent-endpoint[api]", "https://fairfill.up.railway.app"]);
+});
+
 test("seller records include ENSIP-25/26/31 and decode as resolver calls", () => {
   const profile = { label: "trader-agent", description: "Smart limit orders", mcpEndpoint: "https://x/mcp", logsEndpoint: "https://x/logs" };
   const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });

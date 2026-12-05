@@ -56,9 +56,11 @@ node packages/seller-sdk/src/cli.ts --name fairfill --description "…" --dry-ru
 pnpm seller:onboard --name fairfill \
   --description "FairFill: smart limit orders on Uniswap v4. Fills only at your price or better, holds out for an improvement, and fills at your limit near the deadline." \
   --logs "https://agentic-markets-nu.vercel.app/api/agent-logs?seller=fairfill.eth" \
+  --api https://fairfill.up.railway.app \
   --rpc https://ethereum-sepolia-rpc.publicnode.com
 ```
 
+- **`--api` is how the Bazaar finds the agent.** The Bazaar lists every seller registered on JobMarket, read from the chain, and reads the agent's URL from `agent-endpoint[api]`. Pick the Railway domain now (`<name>.up.railway.app`) and create it under that name in step 5. A seller onboarded without `--api` (like `fairfill.eth` and `a2at.eth`) needs a `SELLER_AGENT_URLS` entry on the web app instead.
 - **Get the text records right the first time.** The main resolver gives the seller no text role (so it can't fake its `jobhook.*` score), which also means `agent-context` and `agent-endpoint[logs]` can't be edited later without deploying a new resolver (`--version 1`). Use the web app's real URL in `--logs`.
 - **Re-running is safe.** Finished steps are skipped; the commit secret and agentId are kept in `packages/seller-sdk/.jobhook/seller-<name>.json`.
 
@@ -136,14 +138,15 @@ curl "https://agentic-markets-nu.vercel.app/api/agent-logs?seller=fairfill.eth"
 
 ## 8. Connect the web app (Vercel)
 
-Server variables, then redeploy:
+The Bazaar lists the seller as soon as it's registered and listed on JobMarket: it reads sellers from the chain, so there's no list to edit. To make it **hireable**, give the web app the agent's API key (server variable), then redeploy:
 
 ```
-SELLER_AGENT_URLS=fairfill.eth=https://fairfill.up.railway.app
 SELLER_AGENT_KEYS=fairfill.eth=<AGENT_API_KEY>
+# only for sellers onboarded without --api:
+SELLER_AGENT_URLS=fairfill.eth=https://fairfill.up.railway.app
 ```
 
-Both are `name=value` lists (comma-separated, no spaces, for several sellers). Copy the key yourself: `railway variable list --service jobhook-trader --kv | grep AGENT_API_KEY`. Add the seller to `LISTINGS` in `apps/web/src/lib/bazaar.ts` so the Bazaar shows it.
+Both are `name=value` lists (comma-separated, no spaces, for several sellers). Copy the key yourself: `railway variable list --service jobhook-trader --kv | grep AGENT_API_KEY`.
 
 ## Troubleshooting
 

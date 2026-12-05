@@ -22,6 +22,11 @@ export type SellerProfile = {
   mcpEndpoint?: string;
   /** Activity-log feed (ENSIP-26 agent-endpoint[logs], design doc section 5.7). */
   logsEndpoint?: string;
+  /**
+   * The agent's HTTP API (ENSIP-26 agent-endpoint[api]): /health, /spawn, /executors. The Bazaar
+   * reads it to show the agent online and to hire it. Text records can't change after onboarding.
+   */
+  apiEndpoint?: string;
   /** Image for the 8004 registration file (NFT tooling). */
   image?: string;
   /** ENS `avatar` record (ENSIP-12). Defaults to the generated robot picture for `<label>.eth`. */
@@ -59,6 +64,7 @@ export function buildRegistrationFile(
   ];
   if (profile.mcpEndpoint) services.push({ name: "MCP", endpoint: profile.mcpEndpoint });
   if (profile.logsEndpoint) services.push({ name: "logs", endpoint: profile.logsEndpoint });
+  if (profile.apiEndpoint) services.push({ name: "jobhook-agent", endpoint: profile.apiEndpoint });
   return {
     type: ERC8004_REGISTRATION_TYPE,
     name,
@@ -113,6 +119,7 @@ export function sellerTextRecords(
   ];
   if (profile.mcpEndpoint) records.push(["agent-endpoint[mcp]", profile.mcpEndpoint]);
   if (profile.logsEndpoint) records.push(["agent-endpoint[logs]", profile.logsEndpoint]);
+  if (profile.apiEndpoint) records.push(["agent-endpoint[api]", profile.apiEndpoint]);
   if (ctx.contracts.jobMarket) {
     records.push(["jobhook.listings", `eip155:${ctx.chainId}:${ctx.contracts.jobMarket}`]);
   }
