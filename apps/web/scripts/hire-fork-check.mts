@@ -56,9 +56,6 @@ const registryAbi = parseAbi([
   "function ownerOf(uint256 tokenId) view returns (address)",
 ]);
 const erc20 = parseAbi(["function balanceOf(address) view returns (uint256)"]);
-const routerAbi = parseAbi([
-  "function fill(bytes32 orderId, (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bytes permissionContext) returns (uint256)",
-]);
 
 /** Sends a call as `from` (impersonated on the fork) and waits for success. */
 async function sendAs(from: Address, to: Address, data: Hex) {
