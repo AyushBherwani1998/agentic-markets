@@ -208,10 +208,11 @@ export type Listing = {
  */
 export const LISTINGS: Listing[] = [
   {
-    name: "trader-agent.eth",
+    // agents/trader-agent on Railway (https://fairfill.up.railway.app), agentId 11844.
+    name: "fairfill.eth",
     services: ["limit-order"],
     description:
-      "Patient limit orders: holds out for a better price than your limit, and fills at the limit close to the deadline.",
+      "Smart limit orders on Uniswap v4: fills only at your price or better, holds out for an improvement, and fills at your limit near the deadline.",
   },
 ];
 

@@ -46,7 +46,7 @@ export function openOrders(ctx: ExecutorContext): { label: string; order: Order 
  *   - past its deadline: status `expired` (written once);
  *   - otherwise asks `strategy.shouldFill`; a changed `note` goes to the signed log;
  *   - on a fill decision: `filler.fill`, then status `filled` (or `reverted`, retried next tick).
- * Without a filler (JobRouter isn't deployed yet) it logs the decision once per order and keeps watching.
+ * Without a filler (the JobRouter filler isn't built yet) it logs the decision once per order and keeps watching.
  */
 export class Watcher {
   private readonly ctx: ExecutorContext;
@@ -124,7 +124,7 @@ export class Watcher {
     if (!filler) {
       if (!this.announced.has(key)) {
         this.announced.add(key);
-        void ctx.log.warn(`${strategy.name} would fill ${order.executorName} now; no filler configured (JobRouter isn't deployed yet)`, { orderId: order.orderId });
+        void ctx.log.warn(`${strategy.name} would fill ${order.executorName} now; no filler configured yet`, { orderId: order.orderId });
       }
       return;
     }

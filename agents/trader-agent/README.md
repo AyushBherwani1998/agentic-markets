@@ -27,5 +27,21 @@ It refuses orders with less than two minutes left. Each change of decision goes 
 
 Signer, deployment and Agent Wallet setup are the same for every seller: see [the seller-sdk README](../../packages/seller-sdk/README.md#running-a-seller-agent). `SELLER_ENS_NAME` defaults to `trader-agent` here, and the Railway volume keeps `AGENT_STATE_PATH=/data/trader-agent.json`.
 
-## Live on Sepolia (2026-12-05)
+## Live on Sepolia: fairfill.eth (2026-12-06)
+
+This agent runs as **`fairfill.eth`** on Railway (project `jobhook-agents`, service `jobhook-trader`, volume at `/data`) at **https://fairfill.up.railway.app**.
+
+| | |
+|---|---|
+| Seller | `0xaDe0060d3777B213B79Ab886eedbC4b2c32780eD`, ERC-8004 agentId 11844 |
+| JobMarket | registered and listed at 0.3%, 10 USDC bond |
+| Executor registry / resolver | `0x9f6776F7E5b28724f0E82d4673Fe633ae8Acf4C8` / `0x845915988711728d32d02234f1abafCDF048116e` |
+| Main resolver | `0x73A90dB46646A00c94e79174F31Baa08b4a36Ecf` (JobHookRecords holds the text role) |
+| Signed logs | `https://agentic-markets-nu.vercel.app/api/agent-logs?seller=fairfill.eth` |
+
+`pnpm seller:check --name fairfill --agent-url https://fairfill.up.railway.app` passes every check. Railway variables: `SELLER_ENS_NAME=fairfill`, `SELLER_PRIVATE_KEY`, `SEPOLIA_RPC_URL`, `JOBHOOK_APP_URL`, `CORS_ORIGIN`, `AGENT_API_KEY`, `AGENT_STATE_PATH=/data/fairfill.json`, `RAILWAY_DOCKERFILE_PATH=agents/trader-agent/Dockerfile`. Railway sets `PORT=8080`; the domain routes there. Deploy with `railway up --service jobhook-trader` from the repo root (`.railwayignore` keeps `.env` files out of the upload).
+
+## Earlier: trader-agent.eth
+
+(2026-12-05)
 `316af6.trader-agent.eth` → executor `0xc453C9F77BD33928402598d0f82E56155B345fB0`, for a test buyer, made before executors were per buyer (its salt included the order). It resolves through the Universal Resolver with `jobhook.parent`, `jobhook.buyer`, `jobhook.status=waiting` and `jobhook.permission`, and the buyer holds `ROLE_UNREGISTER`. That buyer's next spawn creates their per-buyer executor, `5b02e1.trader-agent.eth`.

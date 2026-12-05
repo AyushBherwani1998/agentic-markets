@@ -141,7 +141,7 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
           console.log(`  listening on http://localhost:${port}`);
           console.log(`  executor registry ${executorRegistry}, resolver ${executorResolver}`);
           if (!appUrl) console.log("  JOBHOOK_APP_URL not set: logs stay local, no jobhook.log record");
-          if (!opts.filler) console.log("  no filler: fill decisions are logged only (JobRouter isn't deployed yet)");
+          if (!opts.filler) console.log("  no filler: fill decisions are logged only (the JobRouter filler isn't built yet)");
           done({
             port,
             close: async () => {
