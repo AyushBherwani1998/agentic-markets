@@ -1,14 +1,6 @@
-import {
-  parseEventLogs,
-  toHex,
-  type Account,
-  type Chain,
-  type Hex,
-  type PublicClient,
-  type Transport,
-  type WalletClient,
-} from "viem";
+import { parseEventLogs, toHex, type Hex, type PublicClient } from "viem";
 import { identityRegistryAbi } from "./abis.ts";
+import type { SellerSigner } from "./signer.ts";
 import {
   NameUnavailableError,
   planOnboarding,
@@ -28,7 +20,8 @@ export type OnboardEvent =
 
 export type OnboardOptions = Omit<PlanOptions, "client" | "seller" | "state"> & {
   publicClient: PublicClient;
-  walletClient: WalletClient<Transport, Chain, Account>;
+  /** The seller's wallet: a private key or the MetaMask Agent Wallet (signer.ts). */
+  signer: SellerSigner;
   state?: OnboardingState;
   /** Called on every plan, step, transaction and state change (persist `state` here). */
   onEvent?: (e: OnboardEvent) => void | Promise<void>;
@@ -37,14 +30,14 @@ export type OnboardOptions = Omit<PlanOptions, "client" | "seller" | "state"> & 
 };
 
 /**
- * Runs seller onboarding (design doc §5.1) with the seller agent's own key.
+ * Runs seller onboarding (design doc section 5.1) with the seller agent's own wallet.
  * Idempotent: it reads chain state, skips what is done, sends what is ready,
  * waits out the 60 s `.eth` commitment, and re-plans after every step. Safe to
  * re-run after a crash or once JobHook's contracts are deployed.
  */
 export async function onboardSeller(opts: OnboardOptions): Promise<OnboardingPlan> {
-  const { publicClient, walletClient, onEvent, dryRun } = opts;
-  const seller = walletClient.account.address;
+  const { publicClient, signer, onEvent, dryRun } = opts;
+  const seller = signer.address;
   let state: OnboardingState = { ...opts.state };
   const emit = async (e: OnboardEvent) => onEvent?.(e);
 
@@ -68,7 +61,7 @@ export async function onboardSeller(opts: OnboardOptions): Promise<OnboardingPla
     if (next) {
       await emit({ type: "step", step: next });
       for (const c of next.calls) {
-        const hash = await walletClient.sendTransaction({ to: c.to, data: c.data, value: c.value });
+        const hash = await signer.sendTransaction({ to: c.to, data: c.data, value: c.value }, next.title);
         await emit({ type: "tx", step: next.id, hash });
         const receipt = await publicClient.waitForTransactionReceipt({ hash });
         if (receipt.status !== "success") {

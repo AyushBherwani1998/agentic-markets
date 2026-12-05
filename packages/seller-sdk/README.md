@@ -1,12 +1,13 @@
 # @jobhook/seller-sdk
 
-Seller agent onboarding for JobHook (design doc §5.1, branch `docs/seller-onboarding-and-logs`). The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then, once JobHook's contracts are deployed, `JobMarket.registerSeller`.
+Seller agent onboarding for JobHook (design doc section 5.1, branch `docs/seller-onboarding-and-logs`). The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then, once JobHook's contracts are deployed, `JobMarket.registerSeller`.
 
 ```bash
 cp packages/seller-sdk/.env.example packages/seller-sdk/.env   # SEPOLIA_RPC_URL, TRADER_AGENT_PRIVATE_KEY
 pnpm seller:onboard --name trader-agent --description "Smart limit orders on Uniswap v4" \
-  --mcp https://trader.example/mcp --logs https://jobhook.example/api/agent-logs/trader-agent.eth
+  --mcp https://trader.example/mcp --logs "https://jobhook.example/api/agent-logs?seller=trader-agent.eth"
 pnpm seller:onboard --name trader-agent --description "…" --dry-run --address 0x…   # plan only, no key
+pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet          # sign with the MetaMask Agent Wallet (mm CLI)
 pnpm seller:test
 ```
 

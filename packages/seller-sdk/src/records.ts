@@ -19,7 +19,7 @@ export type SellerProfile = {
   description: string;
   /** MCP endpoint buyers and the app talk to (ENSIP-26 agent-endpoint[mcp]). */
   mcpEndpoint?: string;
-  /** Activity-log feed (ENSIP-26 agent-endpoint[logs], design doc §5.7). */
+  /** Activity-log feed (ENSIP-26 agent-endpoint[logs], design doc section 5.7). */
   logsEndpoint?: string;
   /** Image for the 8004 registration file (NFT tooling). */
   image?: string;
@@ -92,7 +92,7 @@ export function agentURIFor(
 
 /**
  * Text records on the seller name, written during the main resolver's
- * `initialize` (design doc §5.1). `jobhook.score|fills|disputes` are left to
+ * `initialize` (design doc section 5.1). `jobhook.score|fills|disputes` are left to
  * JobHookRecords; registerSeller resets them anyway.
  */
 export function sellerTextRecords(
