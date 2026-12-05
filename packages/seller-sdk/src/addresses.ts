@@ -23,7 +23,7 @@ export type SellerContracts = {
   ensPaymentToken: Address;
   /** Circle test USDC: the seller bond and the payout asset. */
   usdc: Address;
-  // JobHook (Ayush's contracts, TBD)
+  // JobHook (packages/contracts, deployed 2026-12-06)
   jobHookRecords?: Address;
   jobMarket?: Address;
   disputeModule?: Address;
@@ -40,4 +40,7 @@ export const sepoliaContracts: SellerContracts = {
   reverseRegistrar: "0xA0a1AbcDAe1a2a4A2EF8e9113Ff0e02DD81DC0C6",
   ensPaymentToken: "0x240b0316Df57887DBBE58b586508b19e633a14aa",
   usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+  // packages/contracts/deployments/sepolia/jobhook-contracts.json
+  jobHookRecords: "0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0",
+  jobMarket: "0xCeAc7edA33e14A9843522d375026AF7F3edA26d4",
 };

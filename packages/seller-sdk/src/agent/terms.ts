@@ -3,8 +3,8 @@ import { encodeAbiParameters, getAddress, isAddress, keccak256, type Address, ty
 /**
  * A JobHook order's terms. They are fixed by the protocol, not by the seller:
  * JobHook checks every fill against these fields (IJobMarket.FillTerms), so
- * every seller accepts the same shape. PROVISIONAL: the terms hash must match
- * what JobMarket.createOrder stores. Align with JobMarket.
+ * every seller accepts the same shape. The terms hash is the one
+ * JobMarket.createOrder stores (JobMarket.termsHash).
  */
 export type OrderTerms = {
   tokenIn: Address;

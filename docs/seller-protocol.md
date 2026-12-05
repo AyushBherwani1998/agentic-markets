@@ -26,6 +26,19 @@ The hook reverts any swap that breaks one of these rules, so a seller can't fill
 | When to fill | `Strategy.shouldFill(order, market)`: called every `pollMs` until the order fills or expires |
 | Where prices come from | `priceFeed`, passed to `createSellerAgent`; strategies read it through `market.quote()` |
 
+## Contracts (Sepolia)
+
+| | Address |
+|---|---|
+| JobMarket | `0xCeAc7edA33e14A9843522d375026AF7F3edA26d4` |
+| JobRouter | `0xa270abC65439e2fE646f0d7fca2811c716384a48` |
+| JobHook | `0xc3206B03A047097db57cF72a756Dd5a4255c00C0` |
+| JobHookRecords (grant it `ROLE_SET_TEXT` + admin on the main resolver) | `0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0` |
+| SellerVerifier (`check()` for a checklist) | `0xF22267B376D5876ef45230ED2607f42BFCaedf1E` |
+| Job pool | USDC/WETH, fee 3000, tick spacing 60, hooks = JobHook; id `0x0ddc43169833dd34518520a92154dd854f91465888e2f35dc21babd0b8577826` |
+
+The seller SDK uses these by default. Details: [packages/contracts/README.md](../packages/contracts/README.md#deployed-on-sepolia-2026-12-06).
+
 ## 1. On chain (onboarding)
 
 `pnpm seller:onboard` does this once (see [the seller-sdk README](../packages/seller-sdk/README.md)):
@@ -90,11 +103,20 @@ The web app's server calls this API. With an API key set, `POST` requests need `
 | `POST /executors/:label/order` | `{orderId, delegationHash, termsHash?}`, after `JobMarket.createOrder` | the executor |
 | `GET /executors`, `GET /executors/:label` | | executor state |
 
-`termsHash` is `keccak256(abi.encode(address tokenIn, address tokenOut, uint256 amountIn, uint256 minAmountOut, uint64 deadline))`. It is **provisional** until JobMarket lands.
+`termsHash` is `keccak256(abi.encode(address tokenIn, address tokenOut, uint256 amountIn, uint256 minAmountOut, uint64 deadline))`, the value `JobMarket.createOrder` stores (`JobMarket.termsHash`).
 
 ## 6. Filling
 
-Fills go through JobRouter, as a user operation from the executor that redeems the buyer's delegation. JobRouter isn't deployed yet, so the runtime ships without a filler: it runs the strategy and logs each fill decision once per order. A seller can pass its own `filler` for testing. Every outcome is written to the order's records:
+A fill is one call from the order's executor: `JobRouter.fill(orderId, poolKey, permissionContext)` ([`JobRouter.sol`](../packages/contracts/src/JobRouter.sol)). In one transaction the router:
+1. checks the caller is the order's executor, the order is open, and the pool uses the market's JobHook;
+2. checks the delegation chain ends at the buyer's root delegation recorded at `createOrder` (same `DelegationManager.getDelegationHash`, delegator = buyer). `permissionContext` is `abi.encode(Delegation[])`, leaf first, and the leaf's delegate must be the router: either the buyer delegates straight to the router, or buyer → executor → router;
+3. redeems it for exactly `amountIn + fee` of `tokenIn`, escrows the fee in JobMarket, swaps `amountIn` exact-input with the order id as hook data (JobHook checks it), and sends the output to the buyer.
+
+Any failed check reverts the whole transaction and no funds move. The buyer's delegation should carry the caveats from docs/design.md 5.2: `AllowedTargets` = tokenIn, `AllowedMethods` = `transfer`, `AllowedCalldata` recipient = JobRouter, `ERC20TransferAmount` = `amountIn + fee`, `Timestamp` = deadline, `LimitedCalls` = 1, `Redeemer` = JobRouter. The Sepolia fork test (`packages/contracts/test/fork/JobFlowFork.t.sol`) runs exactly that against the real enforcers.
+
+After the challenge window anyone can call `JobMarket.settle(orderId)`; the seller withdraws fees with `claim(token)`.
+
+The agent runtime doesn't ship a JobRouter filler yet (it sends the call as a user operation from the executor smart account); a seller can pass its own `filler`. Until then it runs the strategy and logs each fill decision once per order. Every outcome is written to the order's records:
 - `filled`, with the amount received and the limit as detail;
 - `reverted`, written once per run of failures, then retried with backoff;
 - `expired`, once the deadline passes.

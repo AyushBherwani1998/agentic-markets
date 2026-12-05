@@ -37,6 +37,7 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
   --state <path>         state file (default .jobhook/seller-<label>.json)
   --version <n>          salt version for fresh resolvers/registry (default 0)
+  --fee-bps <n>          limit-order fee for JobMarket.listService (default 30 = 0.3%)
   --dev                  without JobHookRecords: give the seller all resolver roles
   --dry-run              print the plan and send nothing
   --address <0x…>        seller address for --dry-run without a key
@@ -85,6 +86,7 @@ async function main() {
       "agent-id": { type: "string" },
       state: { type: "string" },
       version: { type: "string" },
+      "fee-bps": { type: "string" },
       dev: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       address: { type: "string" },
@@ -135,6 +137,7 @@ async function main() {
     profile,
     contracts,
     version: a.version ? BigInt(a.version) : undefined,
+    feeBps: a["fee-bps"] ? Number(a["fee-bps"]) : undefined,
     devMode: a.dev,
   };
 

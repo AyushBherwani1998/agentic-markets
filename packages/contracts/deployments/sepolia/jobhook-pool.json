@@ -1,0 +1,8 @@
+{
+  "currency0": "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+  "currency1": "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
+  "fee": 3000,
+  "hooks": "0xc3206B03A047097db57cF72a756Dd5a4255c00C0",
+  "poolId": "0x0ddc43169833dd34518520a92154dd854f91465888e2f35dc21babd0b8577826",
+  "tickSpacing": 60
+}

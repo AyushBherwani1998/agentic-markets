@@ -98,6 +98,8 @@ test("seller records include ENSIP-25/26/31 and decode as resolver calls", () =>
     "payment-preference",
     "agent-endpoint[mcp]",
     "agent-endpoint[logs]",
+    // JobMarket is deployed, so the listing pointer is written too.
+    "jobhook.listings",
   ]);
   assert.ok(!keys.some((k) => k.startsWith("jobhook.score")));
   // ENSIP-12 avatar: the generated robot picture, as an SVG data URL.
@@ -112,7 +114,7 @@ test("seller records include ENSIP-25/26/31 and decode as resolver calls", () =>
   const first = decodeFunctionData({ abi: permissionedResolverAbi, data: calls[0] });
   assert.equal(first.functionName, "setAddress");
   const last = decodeFunctionData({ abi: permissionedResolverAbi, data: calls.at(-1)! });
-  assert.deepEqual(last.args, [dnsEncode("trader-agent.eth"), "agent-endpoint[logs]", "https://x/logs"]);
+  assert.deepEqual(last.args, [dnsEncode("trader-agent.eth"), "jobhook.listings", `eip155:11155111:${sepoliaContracts.jobMarket}`]);
 });
 
 test("registration file links back to the agentId once known", () => {

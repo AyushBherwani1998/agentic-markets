@@ -8,13 +8,27 @@ This branch contains buyer onboarding: Privy login, then a username step where o
 
 ```
 apps/web/            Next.js app (App Router, TypeScript, Tailwind)
-packages/contracts/  Foundry contracts: ENSv2 subname registrar + deploy scripts (others planned)
-agents/              Trader, validator, keeper and indexer services (placeholder)
+packages/contracts/  Foundry contracts: JobHook, JobMarket, JobRouter, SellerVerifier, JobHookRecords, ENSv2 subname registrar
+packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/seller-sdk/agent), seller:new / seller:check
+agents/              Seller agents (trader-agent); validator, keeper and indexer planned
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
 ```
 
 pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `contracts:build` and `contracts:test` run Foundry in `packages/contracts` (see its [README](packages/contracts/README.md)).
+
+## Contracts on Sepolia
+
+| Contract | Address |
+|---|---|
+| JobMarket | [`0xCeAc7edA33e14A9843522d375026AF7F3edA26d4`](https://sepolia.etherscan.io/address/0xCeAc7edA33e14A9843522d375026AF7F3edA26d4) |
+| JobRouter | [`0xa270abC65439e2fE646f0d7fca2811c716384a48`](https://sepolia.etherscan.io/address/0xa270abC65439e2fE646f0d7fca2811c716384a48) |
+| JobHook (Uniswap v4 hook) | [`0xc3206B03A047097db57cF72a756Dd5a4255c00C0`](https://sepolia.etherscan.io/address/0xc3206B03A047097db57cF72a756Dd5a4255c00C0) |
+| SellerVerifier | [`0xF22267B376D5876ef45230ED2607f42BFCaedf1E`](https://sepolia.etherscan.io/address/0xF22267B376D5876ef45230ED2607f42BFCaedf1E) |
+| JobHookRecords | [`0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0`](https://sepolia.etherscan.io/address/0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0) |
+| JobHookSubnameRegistrar (buyer usernames) | [`0x9fd40E89f4AA7D3384939355628B543a4f9407f1`](https://sepolia.etherscan.io/address/0x9fd40E89f4AA7D3384939355628B543a4f9407f1) |
+
+Job pool: USDC/WETH 0.3% with JobHook, pool id `0x0ddc4316…77826`. Transactions, config and the trust model: [packages/contracts/README.md](packages/contracts/README.md#deployed-on-sepolia-2026-12-06).
 
 ## Stack
 
@@ -144,5 +158,5 @@ Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects th
 |---|---|---|---|
 | ENS | Best Integration of AI Agents with ENSv2 | (Buyer side, this branch; seller agents bring their own ENSv2 names) Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
 | MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer accounts; ERC-7710 delegations for hiring (planned) | `apps/web/src/lib/smart-account.ts` |
-| Uniswap | _TBD_ | v4 hook settlement (planned) | `packages/contracts` |
+| Uniswap | _TBD_ | v4 hook settlement: every job fill is a swap in a JobHook pool, sent only by JobRouter, checked in `beforeSwap`/`afterSwap` (limit price, exact amount, deadline, seller and executor ENS names) and reported with `HookSwap`/`HookFee`/`JobFill` | [`JobHook`](packages/contracts/src/JobHook.sol), [`JobRouter`](packages/contracts/src/JobRouter.sol), [deployment](packages/contracts/README.md#deployed-on-sepolia-2026-12-06) |
 | _…_ | | | |
