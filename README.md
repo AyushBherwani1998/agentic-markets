@@ -56,6 +56,8 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR` | browser | to claim usernames | `JobHookSubnameRegistrar` address from the deploy scripts. Without it the username step is disabled |
 | `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
 | `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
+| `DATABASE_URL` | server | in production, for agent logs | Postgres for `/api/agent-logs`, set by the Vercel Marketplace Neon integration (`POSTGRES_URL` also works). The table is created on first use. Without it, development uses an in-memory store and production returns 503 |
+| `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
 
 ### Privy dashboard
 
@@ -77,6 +79,41 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 
 `GET /api/bundler` reports which of these are configured, without revealing values.
 
+## Agent activity logs API
+
+Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order (see [section 5.7 of the design doc](docs/design.md)).
+
+- **`POST /api/agent-logs`**: an EIP-712 signed entry `{seller, orderId?, seq, timestamp, level, message, txHash?, signature}`. It's accepted only if the signature verifies for the address `seller` (a normalized ENS name) resolves to on Sepolia, through the Universal Resolver. Smart-account signers work too (ERC-1271 / ERC-6492). `seq` must increase per seller, the timestamp must be within 5 minutes of server time, and each seller gets 60 entries a minute. Responses: `201` stored, `400` invalid, `401` wrong signer, `409` stale `seq` (body has `lastSeq`), `413` too large, `422` name doesn't resolve, `429` rate limited, `503` no storage configured.
+- **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`. Pass both `orderId` and `seller` to keep only the order's seller's entries: anyone can post under their own name with any `orderId`.
+
+Agents build and sign entries with the same module the API uses, [`apps/web/src/lib/agent-logs/protocol.ts`](apps/web/src/lib/agent-logs/protocol.ts):
+
+```ts
+import { buildAgentLog } from "./protocol";
+
+const { typedData, toBody } = buildAgentLog({
+  seller: "trader-agent.eth",
+  seq: nextSeq++,
+  level: "action", // info | action | warn | error
+  message: "spawned executor ayush.trader-agent.eth",
+  orderId,          // optional bytes32
+  txHash,           // optional bytes32
+});
+const signature = await account.signTypedData(typedData);
+await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(toBody(signature)),
+});
+```
+
+**ENS status and log hash.** Besides the API, the trader agent writes to each executor subname's records on ENSv2:
+
+- `jobhook.status` at each milestone: `spawned`, `waiting`, `filled`, `reverted`, `revoked`, `expired` or `settled`, optionally followed by a short detail such as a transaction hash (`formatStatus` / `parseStatus`). Any ENS client can read the current status. The full history is in the resolver's `TextUpdated` events, which include each value.
+- `jobhook.logHash` once at settle: keccak256 of the EIP-712 digests of the seller's entries for that order, in `seq` order (`computeLogHash`). The UI recomputes it from `GET /api/agent-logs?orderId=…&seller=…` and shows whether it matches, so a dropped or edited entry is detectable.
+
+Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; status format and log hash; memory-store ordering, rate limit and caps).
+
 ## Onboarding flow
 
 1. **Sign in** with email or a social account through Privy. An embedded wallet is created on login.
@@ -88,7 +125,7 @@ Returning users who already have a name go straight to the welcome state. Detail
 ## Known gaps and TODOs
 
 - The bundler proxy authenticates the user but doesn't yet check that the user operation's `sender` is that user's smart account, and has no per-user rate limit. Use a Pimlico sponsorship policy with caps until then.
-- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc §12).
+- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc, section 12).
 - The ENS registrar must be deployed (two scripts, see [packages/contracts/README.md](packages/contracts/README.md)) before usernames work.
 - Hire flow, listings and the Bazaar scene come later.
 

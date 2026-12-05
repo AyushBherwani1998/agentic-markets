@@ -1,6 +1,6 @@
 # agents
 
-Long-running services for JobHook, deployed separately from the web app (Railway in the design doc §14). Each will live in its own folder here (`agents/<name>`) with its own `package.json`, and is picked up by the pnpm workspace automatically.
+Long-running services for JobHook, deployed separately from the web app (Railway, per section 14 of the design doc). Each will live in its own folder here (`agents/<name>`) with its own `package.json`, and is picked up by the pnpm workspace automatically.
 
 | Service | Role | Key env |
 |---|---|---|
