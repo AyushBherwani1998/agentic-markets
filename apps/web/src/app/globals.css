@@ -1,0 +1,52 @@
+@import "tailwindcss";
+
+@theme inline {
+  --color-parchment: #f3e6c8;
+  --color-parchment-dark: #e6d3a8;
+  --color-ink: #2f2116;
+  --color-ink-soft: #6b5440;
+  --color-crimson: #8b2f23;
+  --color-crimson-dark: #6a2219;
+  --color-gold: #c79a3b;
+  --color-moss: #3f6b3a;
+  --color-stone: #8a8173;
+
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+  --font-pixel: var(--font-pixelify);
+}
+
+body {
+  background-color: var(--color-parchment);
+  background-image:
+    radial-gradient(rgb(47 33 22 / 0.06) 1px, transparent 1px),
+    radial-gradient(rgb(47 33 22 / 0.04) 1px, transparent 1px);
+  background-size:
+    16px 16px,
+    16px 16px;
+  background-position:
+    0 0,
+    8px 8px;
+  color: var(--color-ink);
+}
+
+@utility pixel-border {
+  border: 3px solid var(--color-ink);
+  box-shadow:
+    4px 4px 0 0 var(--color-ink),
+    inset -3px -3px 0 0 rgb(47 33 22 / 0.12);
+  image-rendering: pixelated;
+}
+
+@utility pixel-button {
+  border: 3px solid var(--color-ink);
+  box-shadow: 3px 3px 0 0 var(--color-ink);
+  transition:
+    transform 80ms steps(2),
+    box-shadow 80ms steps(2);
+
+  &:active:not(:disabled) {
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 0 var(--color-ink);
+  }
+}
