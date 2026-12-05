@@ -1,8 +1,9 @@
 "use client";
 
-import { usePrivy } from "@privy-io/react-auth";
-import { useEffect, useState } from "react";
+import { useCreateWallet, usePrivy, useWallets } from "@privy-io/react-auth";
+import { useEffect, useRef, useState } from "react";
 import { HomeDesktop } from "@/components/desktop/HomeDesktop";
+import { Button } from "@/components/retro/Button";
 import { LogOnBrand, LogOnShell } from "@/components/retro/LogOnShell";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
 import { useClaimedName, useClaimUsername, useEnsIdentity } from "@/hooks/useUsername";
@@ -59,6 +60,7 @@ function OnboardingFlow() {
   const { ready, authenticated, user, logout } = usePrivy();
   const buyer = useBuyerSmartAccount();
   const account = buyer.smartAccount?.address;
+  const wallet = useEnsureEmbeddedWallet(ready && authenticated);
   const claimed = useClaimedName(authenticated ? account : undefined);
   const claim = useClaimUsername(buyer.smartAccount);
   const { lastUser, setLastUser } = useLastUser();
@@ -146,7 +148,19 @@ function OnboardingFlow() {
   const accountLoading = !buyer.smartAccount && !buyer.account.isError;
   const nameLoading = claimed.isPending && claimed.fetchStatus !== "idle";
   if (accountLoading || nameLoading) {
-    return <StatusScreen message="Loading your personal settings…" />;
+    const problem = wallet.error
+      ? `Couldn't create your wallet: ${wallet.error}`
+      : wallet.slow
+        ? "Your wallet is taking longer than usual. Check that embedded wallets are enabled in the Privy dashboard, then try again."
+        : null;
+    return (
+      <StatusScreen
+        message="Loading your personal settings…"
+        problem={problem}
+        onRetry={wallet.retry}
+        onLogOff={() => void logOff()}
+      />
+    );
   }
 
   if (resumeActive) {
@@ -174,8 +188,68 @@ function OnboardingFlow() {
   );
 }
 
+const WALLET_SLOW_MS = 15_000;
+
+/**
+ * The smart account needs the user's Privy embedded wallet as its signer.
+ * `createOnLogin` normally makes one, but if it doesn't appear (dashboard
+ * setting, iframe hiccup) we create it ourselves and surface errors instead of
+ * waiting forever on "Loading your personal settings".
+ */
+function useEnsureEmbeddedWallet(signedIn: boolean) {
+  const { wallets, ready } = useWallets();
+  const { createWallet } = useCreateWallet();
+  const hasEmbedded = wallets.some((w) => w.walletClientType === "privy");
+  const creating = useRef(false);
+  const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    if (!signedIn || !ready || hasEmbedded || creating.current) return;
+    creating.current = true;
+    createWallet()
+      .catch((e: unknown) => {
+        const msg = e instanceof Error ? e.message : String(e);
+        // Privy throws this if one was created meanwhile; that's fine.
+        if (!/already has an embedded wallet/i.test(msg)) setError(msg);
+      })
+      .finally(() => {
+        creating.current = false;
+      });
+  }, [signedIn, ready, hasEmbedded, createWallet, attempt]);
+
+  useEffect(() => {
+    if (!signedIn || hasEmbedded) return;
+    const timer = setTimeout(() => setSlow(true), WALLET_SLOW_MS);
+    return () => clearTimeout(timer);
+  }, [signedIn, hasEmbedded, attempt]);
+
+  return {
+    error: hasEmbedded ? null : error,
+    slow: hasEmbedded ? false : slow,
+    retry: () => {
+      setError(null);
+      setSlow(false);
+      setAttempt((a) => a + 1);
+    },
+  };
+}
+
 /** Log-on backdrop with a single status line, like "loading your personal settings". */
-function StatusScreen({ message, slowHint = false }: { message: string; slowHint?: boolean }) {
+function StatusScreen({
+  message,
+  slowHint = false,
+  problem = null,
+  onRetry,
+  onLogOff,
+}: {
+  message: string;
+  slowHint?: boolean;
+  problem?: string | null;
+  onRetry?: () => void;
+  onLogOff?: () => void;
+}) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (!slowHint) return;
@@ -197,6 +271,19 @@ function StatusScreen({ message, slowHint = false }: { message: string; slowHint
               Privy hasn&apos;t loaded yet. Check that <code className="font-mono text-lg">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
               is valid and that this address is in Privy&apos;s allowed domains. The browser console has details.
             </p>
+          ) : null}
+          {problem ? (
+            <div role="alert" className="flex max-w-md flex-col gap-3 border-2 border-bar bg-white px-3 py-2 text-base leading-6 text-ink">
+              <p className="m-0">{problem}</p>
+              <div className="flex gap-2">
+                {onRetry ? (
+                  <Button variant="go" onClick={onRetry}>
+                    Try again
+                  </Button>
+                ) : null}
+                {onLogOff ? <Button onClick={onLogOff}>Log off</Button> : null}
+              </div>
+            </div>
           ) : null}
         </div>
       }
