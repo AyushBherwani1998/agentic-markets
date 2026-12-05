@@ -53,7 +53,9 @@ contract RegisterParent is Script, JobHookEnsSetup {
         IUserRegistry registry = _deployUserRegistry(cfg, deployer);
         _wireUserRegistry(cfg, registry);
         JobHookSubnameRegistrar registrar = _reusableRegistrar(savedRegistrar, registry);
-        if (address(registrar) == address(0)) registrar = _deployRegistrar(cfg, registry, deployer);
+        if (address(registrar) == address(0)) {
+            registrar = _deployRegistrar(cfg, registry, deployer);
+        }
         vm.stopBroadcast();
 
         _serializeParent(cfg, deployer, c);
@@ -133,7 +135,9 @@ contract RegisterParent is Script, JobHookEnsSetup {
         view
         returns (JobHookSubnameRegistrar)
     {
-        if (saved == address(0) || saved.code.length == 0) return JobHookSubnameRegistrar(address(0));
+        if (saved == address(0) || saved.code.length == 0) {
+            return JobHookSubnameRegistrar(address(0));
+        }
         JobHookSubnameRegistrar r = JobHookSubnameRegistrar(saved);
         if (
             address(r.REGISTRY()) != address(registry)

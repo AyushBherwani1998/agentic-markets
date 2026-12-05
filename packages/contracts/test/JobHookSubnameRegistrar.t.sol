@@ -73,10 +73,10 @@ contract ReentrantClaimer {
 contract JobHookSubnameRegistrarTest is Test {
     MockRegistry internal registry;
     JobHookSubnameRegistrar internal registrar;
-    address internal admin = makeAddr("admin");
-    address internal alice = makeAddr("alice");
-    address internal bob = makeAddr("bob");
-    address internal resolver = makeAddr("resolver");
+    address internal admin = makeAddr("jobhook-unit-admin");
+    address internal alice = makeAddr("jobhook-unit-alice");
+    address internal bob = makeAddr("jobhook-unit-bob");
+    address internal resolver = makeAddr("jobhook-unit-resolver");
 
     function setUp() public {
         registry = new MockRegistry();
@@ -167,11 +167,15 @@ contract JobHookSubnameRegistrarTest is Test {
         string[] memory labels = new string[](1);
         labels[0] = "x";
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(JobHookSubnameRegistrar.Unauthorized.selector, alice));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobHookSubnameRegistrar.Unauthorized.selector, alice)
+        );
         registrar.setReserved(labels, true);
 
         vm.prank(alice);
-        vm.expectRevert(abi.encodeWithSelector(JobHookSubnameRegistrar.Unauthorized.selector, alice));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobHookSubnameRegistrar.Unauthorized.selector, alice)
+        );
         registrar.transferOwnership(alice);
 
         vm.prank(admin);
@@ -230,7 +234,9 @@ contract JobHookSubnameRegistrarTest is Test {
         vm.expectRevert(JobHookSubnameRegistrar.ZeroAddress.selector);
         new JobHookSubnameRegistrar(IPermissionedRegistry(address(0)), "jobhook.eth", admin);
         vm.expectRevert(JobHookSubnameRegistrar.ZeroAddress.selector);
-        new JobHookSubnameRegistrar(IPermissionedRegistry(address(registry)), "jobhook.eth", address(0));
+        new JobHookSubnameRegistrar(
+            IPermissionedRegistry(address(registry)), "jobhook.eth", address(0)
+        );
     }
 }
 
@@ -248,7 +254,9 @@ contract EnsNameLibTest is Test {
     }
 
     function test_dnsEncode() public pure {
-        assertEq(EnsNameLib.dnsEncode("alice.jobhook.eth"), hex"05616c696365076a6f62686f6f6b0365746800");
+        assertEq(
+            EnsNameLib.dnsEncode("alice.jobhook.eth"), hex"05616c696365076a6f62686f6f6b0365746800"
+        );
         assertEq(EnsNameLib.dnsEncode("eth"), hex"0365746800");
         assertEq(EnsNameLib.dnsEncode(""), hex"00");
     }

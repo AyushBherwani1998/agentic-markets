@@ -16,7 +16,8 @@ library EnsSepolia {
     /// @dev Current UserRegistry implementation (deployed 2026-11-11, `sepolia-adhoc`). The older
     ///      0x9bd8a88719068d09ecee662f36c0e3856708366a is rejected by the ENS explorer.
     address internal constant USER_REGISTRY_IMPL = 0x0822d199699f0a9D378617817a1439663234a126;
-    address internal constant PERMISSIONED_RESOLVER_IMPL = 0x115eb53F0c60696633855F90b138178Fb40b2b2C;
+    address internal constant PERMISSIONED_RESOLVER_IMPL =
+        0x115eb53F0c60696633855F90b138178Fb40b2b2C;
     /// @dev v1 ReverseRegistrar (owns addr.reverse). `default.reverse` is unowned on Sepolia.
     address internal constant REVERSE_REGISTRAR = 0xA0a1AbcDAe1a2a4A2EF8e9113Ff0e02DD81DC0C6;
 

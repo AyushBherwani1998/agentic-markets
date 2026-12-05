@@ -34,7 +34,11 @@ contract JobHookSubnameRegistrar {
     mapping(address account => string) internal _labelOf;
 
     event NameClaimed(
-        address indexed account, uint256 indexed tokenId, string label, string name, address resolver
+        address indexed account,
+        uint256 indexed tokenId,
+        string label,
+        string name,
+        address resolver
     );
     event ReservedSet(bytes32 indexed labelhash, string label, bool reserved);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);

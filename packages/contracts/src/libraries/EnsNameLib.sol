@@ -47,7 +47,11 @@ library EnsNameLib {
         node = keccak256(abi.encodePacked(node, _hashSlice(b, 0, end)));
     }
 
-    function _hashSlice(bytes memory b, uint256 start, uint256 end) private pure returns (bytes32 h) {
+    function _hashSlice(bytes memory b, uint256 start, uint256 end)
+        private
+        pure
+        returns (bytes32 h)
+    {
         if (end <= start) revert EmptyLabel(string(b));
         assembly ("memory-safe") {
             h := keccak256(add(add(b, 0x20), start), sub(end, start))

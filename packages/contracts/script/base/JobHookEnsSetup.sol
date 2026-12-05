@@ -59,9 +59,16 @@ abstract contract JobHookEnsSetup is CommonBase {
         pure
         returns (bytes32)
     {
-        return cfg.ethRegistrar.makeCommitment(
-            cfg.parentLabel, owner, secret, IRegistry(address(0)), address(0), cfg.duration, bytes32(0)
-        );
+        return cfg.ethRegistrar
+            .makeCommitment(
+                cfg.parentLabel,
+                owner,
+                secret,
+                IRegistry(address(0)),
+                address(0),
+                cfg.duration,
+                bytes32(0)
+            );
     }
 
     /// @dev Same salt scheme as contracts-v2 `computeUserRegistrySalt` (script/setup.ts).
@@ -94,8 +101,8 @@ abstract contract JobHookEnsSetup is CommonBase {
         internal
         returns (uint256 tokenId)
     {
-        (uint256 base, uint256 premium) =
-            cfg.ethRegistrar.getRegisterPrice(cfg.parentLabel, cfg.duration, address(cfg.paymentToken));
+        (uint256 base, uint256 premium) = cfg.ethRegistrar
+            .getRegisterPrice(cfg.parentLabel, cfg.duration, address(cfg.paymentToken));
         uint256 price = base + premium;
         if (cfg.paymentToken.balanceOf(owner) < price) {
             cfg.paymentToken.mint(owner, price);
@@ -103,16 +110,17 @@ abstract contract JobHookEnsSetup is CommonBase {
         if (cfg.paymentToken.allowance(owner, address(cfg.ethRegistrar)) < price) {
             cfg.paymentToken.approve(address(cfg.ethRegistrar), price);
         }
-        tokenId = cfg.ethRegistrar.register(
-            cfg.parentLabel,
-            owner,
-            secret,
-            IRegistry(address(0)),
-            address(0),
-            cfg.duration,
-            address(cfg.paymentToken),
-            bytes32(0)
-        );
+        tokenId = cfg.ethRegistrar
+            .register(
+                cfg.parentLabel,
+                owner,
+                secret,
+                IRegistry(address(0)),
+                address(0),
+                cfg.duration,
+                address(cfg.paymentToken),
+                bytes32(0)
+            );
     }
 
     /// @notice Deploy the parent's UserRegistry proxy through VerifiableFactory (idempotent).
@@ -125,11 +133,12 @@ abstract contract JobHookEnsSetup is CommonBase {
         Grant[] memory grants = new Grant[](1);
         grants[0] = Grant({account: admin, roleBitmap: REGISTRY_ADMIN_ROLES});
         registry = IUserRegistry(
-            cfg.verifiableFactory.deployProxy(
-                cfg.userRegistryImpl,
-                _userRegistrySalt(cfg),
-                abi.encodeCall(IUserRegistry.initialize, (grants))
-            )
+            cfg.verifiableFactory
+                .deployProxy(
+                    cfg.userRegistryImpl,
+                    _userRegistrySalt(cfg),
+                    abi.encodeCall(IUserRegistry.initialize, (grants))
+                )
         );
         require(address(registry) == predicted, "UserRegistry address mismatch");
     }
@@ -137,9 +146,10 @@ abstract contract JobHookEnsSetup is CommonBase {
     /// @notice Point `<parent>.eth` at the UserRegistry and set the registry's canonical parent.
     function _wireUserRegistry(EnsConfig memory cfg, IUserRegistry registry) internal {
         if (address(cfg.ethRegistry.getSubregistry(cfg.parentLabel)) != address(registry)) {
-            cfg.ethRegistry.setSubregistry(
-                uint256(EnsNameLib.labelhash(cfg.parentLabel)), IRegistry(address(registry))
-            );
+            cfg.ethRegistry
+                .setSubregistry(
+                    uint256(EnsNameLib.labelhash(cfg.parentLabel)), IRegistry(address(registry))
+                );
         }
         (IRegistry parent, string memory label) = registry.getParent();
         if (
