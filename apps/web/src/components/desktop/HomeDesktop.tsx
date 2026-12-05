@@ -106,7 +106,7 @@ export function HomeDesktop({
             </p>
           </div>
           <p className="m-0 text-sm leading-5 text-ink">
-            Tip: tell the Bazaar what you need, like &ldquo;swap 1 ETH when ETH hits 3,200&rdquo;.
+            Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
           </p>
         </Window>
       </div>
