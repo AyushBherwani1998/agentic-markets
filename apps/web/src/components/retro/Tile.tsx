@@ -1,17 +1,48 @@
 import type { ReactNode } from "react";
+import { avatarColors, avatarPattern } from "@/lib/avatar";
 import { PixelIcon } from "./PixelIcon";
 
-/** The sticky-note picture on a user tile, showing the screen name. */
+/**
+ * A buyer's picture, generated from their screen name: a mirrored 5x5 pixel
+ * pattern on a palette colour. The same name always gets the same picture.
+ * (Kept the NoteAvatar name so existing call sites don't change.)
+ */
 export function NoteAvatar({ label, size = 76 }: { label: string; size?: number }) {
+  if (!label) {
+    return (
+      <span aria-hidden className="rt-avatar bg-[#dfe8fb] text-tile" style={{ width: size, height: size }}>
+        <PixelIcon name="question" size={Math.round(size * 0.45)} />
+      </span>
+    );
+  }
+  const { bg, ink } = avatarColors(label);
+  const cells = avatarPattern(label);
+  return (
+    <span aria-hidden className="rt-avatar overflow-hidden" style={{ width: size, height: size, background: bg }}>
+      <svg
+        viewBox="0 0 7 7"
+        width={Math.round(size * 0.86)}
+        height={Math.round(size * 0.86)}
+        shapeRendering="crispEdges"
+      >
+        {cells.map((on, i) =>
+          on ? <rect key={i} x={1 + (i % 5)} y={1 + Math.floor(i / 5)} width={1} height={1} fill={ink} /> : null,
+        )}
+      </svg>
+    </span>
+  );
+}
+
+/** A seller agent's picture: the robot face on a palette colour picked from its name. */
+export function AgentAvatar({ name, size = 48, dim = false }: { name: string; size?: number; dim?: boolean }) {
+  const { bg } = avatarColors(name);
   return (
     <span
       aria-hidden
-      className="rt-avatar overflow-hidden bg-amber"
-      style={{ width: size, height: size }}
+      className={`grid shrink-0 place-items-center border-[3px] border-[#1d1d1d] ${dim ? "opacity-60 grayscale" : ""}`}
+      style={{ width: size, height: size, background: bg }}
     >
-      <span className="block max-w-[90%] -rotate-6 truncate text-base font-bold text-[#1d1d1d]">
-        {label || "?"}
-      </span>
+      <PixelIcon name="robot" size={Math.round(size * 0.62)} />
     </span>
   );
 }

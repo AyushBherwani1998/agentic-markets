@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
+import { AgentAvatar } from "@/components/retro/Tile";
 import { Window } from "@/components/retro/Window";
 import {
   EXAMPLES,
@@ -273,14 +274,7 @@ function ResultCard({ agent }: { agent: Ranked }) {
       }`}
     >
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:max-w-[340px]">
-        <span
-          aria-hidden
-          className={`grid h-12 w-12 shrink-0 place-items-center border-[3px] border-[#1d1d1d] ${
-            agent.online ? "bg-[#5bb867]" : "bg-[#bdbdbd]"
-          }`}
-        >
-          <PixelIcon name="robot" size={30} />
-        </span>
+        <AgentAvatar name={agent.name} dim={!agent.online} />
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
             <strong className="text-lg break-all">{agent.name}</strong>
