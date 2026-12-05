@@ -4,7 +4,20 @@ test = "test"
 script = "script"
 out = "out"
 libs = ["lib"]
-solc_version = "0.8.30"
+remappings = [
+  "forge-std/=lib/forge-std/src/",
+  "v4-core/=lib/v4-core/src/",
+  "solmate/=lib/v4-core/lib/solmate/",
+  "@openzeppelin/=lib/v4-core/lib/openzeppelin-contracts/",
+]
+# Our code is pinned to 0.8.30. Uniswap's PoolManager pins 0.8.26 exactly; it is only compiled
+# for tests (test/utils/V4PoolManager.sol) and deployed there with deployCode.
+auto_detect_solc = true
+compilation_restrictions = [
+  { paths = "src/**", version = "0.8.30" },
+  { paths = "script/**", version = "0.8.30" },
+  { paths = "lib/v4-core/src/PoolManager.sol", version = "0.8.26" },
+]
 evm_version = "cancun"
 optimizer = true
 optimizer_runs = 200
@@ -14,6 +27,8 @@ ffi = true
 fs_permissions = [
   { access = "read-write", path = "./deployments" },
   { access = "read", path = "./test/fork/ffi" },
+  # Tests deploy the 0.8.26 PoolManager from its artifact (see test/utils/V4PoolManager.sol).
+  { access = "read", path = "./out/PoolManager.sol" },
 ]
 
 [fmt]

@@ -5,12 +5,14 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 | Contract | Status | Role |
 |---|---|---|
 | [`JobHookSubnameRegistrar`](src/JobHookSubnameRegistrar.sol) | ready | ENSv2 usernames: free, one per account, `<label>.jobhook.eth` minted to the caller in the parent's `UserRegistry`. See [docs/ens.md](../../docs/ens.md) |
-| `JobHook` | planned | Uniswap v4 hook: `beforeSwap` gating, `afterSwap` guarantee checks and fill snapshot |
+| [`JobHook`](src/JobHook.sol) | ready (not deployed) | Uniswap v4 hook. `beforeSwap`: router-only, order open and unexpired, pool and exact-input amount match the order, seller active and still owning its ENSv2 name with the registered resolver and executor registry, executor subname token still the pinned one (the buyer's kill switch). `afterSwap`: full fill and limit price from the real swap delta, then `onFill` and `HookSwap` / `HookFee` / `JobFill` events. Reads orders through [`IJobMarket`](src/interfaces/IJobMarket.sol) |
 | `JobRouter` | planned | Executor entry point; redeems ERC-7710 delegations and swaps through the PoolManager |
 | `JobMarket` | planned | Listings, seller bonds, fee escrow, settlement, ERC-8004 feedback writer |
 | `DisputeModule` | planned | Bonded disputes and layer 1 on-chain re-checks |
 | `UmaDisputeAdapter` / `JobHookEscalationManager` | planned | Layer 2 disputes on UMA Optimistic Oracle V3 |
 | `Receipts` | planned | Soulbound ERC-721 + ERC-5192 receipts |
+
+Uniswap v4-core is a submodule pinned to `v4.0.0` (`lib/v4-core`). Our code compiles with solc 0.8.30; v4-core's `PoolManager` pins 0.8.26, so it is only compiled for tests and deployed there from its artifact (see `compilation_restrictions` in `foundry.toml`).
 
 ENSv2 contracts aren't vendored. The registrar talks to the deployed Sepolia contracts through minimal interfaces copied from ensdomains/contracts-v2 `v1.0.1` ([`src/interfaces/ens/IENSv2.sol`](src/interfaces/ens/IENSv2.sol)). Default addresses are in [`script/base/EnsSepolia.sol`](script/base/EnsSepolia.sol).
 
@@ -89,6 +91,8 @@ To use a different parent later, or to redeploy after a Sepolia reset, see [docs
 
 ```
 src/JobHookSubnameRegistrar.sol     registrar
+src/JobHook.sol                     Uniswap v4 hook (beforeSwap / afterSwap checks)
+src/interfaces/IJobMarket.sol       what JobHook and JobRouter need from JobMarket
 src/interfaces/ens/IENSv2.sol       ENSv2 interfaces (contracts-v2 v1.0.1 subset)
 src/libraries/EnsNameLib.sol        dnsEncode / namehash / labelhash
 script/base/EnsSepolia.sol          ENSv2 Sepolia addresses
@@ -96,6 +100,9 @@ script/base/JobHookEnsSetup.sol     parent setup steps shared by scripts and for
 script/CommitParent.s.sol           step 1: commit
 script/RegisterParent.s.sol         step 2: register + registry + registrar
 test/JobHookSubnameRegistrar.t.sol  unit tests (mock registry)
+test/JobHook.t.sol                  hook against a real v4 PoolManager, JobMarket and ENS mocked
+test/mocks/JobHookMocks.sol         mock JobMarket, ENS registries and a test router
+test/utils/V4PoolManager.sol        compiles the 0.8.26 PoolManager for tests
 test/fork/JobHookEnsFork.t.sol      Sepolia fork, end to end with a real Hybrid DeleGator
 test/fork/ffi/claim-userop.mts      runs the Smart Accounts Kit + web claim builder for the fork test
 deployments/sepolia/                deployment records written by the scripts
