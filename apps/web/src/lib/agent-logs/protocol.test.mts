@@ -113,3 +113,58 @@ describe("verifySubmission", () => {
     assert.equal(result.ok, false);
   });
 });
+
+describe("ENS status and log hash", async () => {
+  const { computeLogHash, entryDigest, formatStatus, parseStatus, MAX_STATUS_DETAIL_LENGTH } =
+    await import("./protocol.ts");
+  const { hashTypedData, keccak256, concat } = await import("viem");
+  const orderId = `0x${"ab".repeat(32)}` as const;
+
+  it("formats and parses jobhook.status values", () => {
+    assert.equal(formatStatus("waiting"), "waiting");
+    const v = formatStatus("filled", "  0xabc   at 3,401.2 ");
+    assert.equal(v, "filled 0xabc at 3,401.2");
+    assert.deepEqual(parseStatus(v), { status: "filled", detail: "0xabc at 3,401.2" });
+    assert.deepEqual(parseStatus("settled"), { status: "settled", detail: null });
+    assert.equal(parseStatus("hacked everything"), null);
+    assert.equal(formatStatus("waiting", "x".repeat(500)).length, "waiting ".length + MAX_STATUS_DETAIL_LENGTH);
+  });
+
+  async function entries() {
+    const out = [];
+    for (const seq of [3, 1, 2]) {
+      const { typedData, message, toBody } = buildAgentLog({ seller, seq, level: "info", message: `m${seq}`, orderId });
+      const signature = await account.signTypedData(typedData);
+      out.push(toEntry(message, toBody(signature).signature, account.address, seq));
+      assert.equal(entryDigest(out.at(-1)!), hashTypedData(typedData));
+    }
+    return out;
+  }
+
+  it("hashes the seller's entries for the order in seq order", async () => {
+    const list = await entries();
+    const sorted = [...list].sort((a, b) => a.seq - b.seq);
+    const expected = keccak256(concat(sorted.map((e) => entryDigest(e))));
+    assert.deepEqual(computeLogHash(list, { seller, orderId }), { hash: expected, count: 3 });
+  });
+
+  it("ignores other sellers and other orders", async () => {
+    const list = await entries();
+    const base = computeLogHash(list, { seller, orderId });
+    const intruder = { ...list[0], seller: "someone-else.eth", seq: 99 };
+    const otherOrder = { ...list[0], orderId: `0x${"cd".repeat(32)}` as const, seq: 98 };
+    assert.deepEqual(computeLogHash([...list, intruder, otherOrder], { seller, orderId }), base);
+  });
+
+  it("changes when an entry is dropped or edited", async () => {
+    const list = await entries();
+    const base = computeLogHash(list, { seller, orderId }).hash;
+    assert.notEqual(computeLogHash(list.slice(1), { seller, orderId }).hash, base);
+    const edited = list.map((e, i) => (i === 0 ? { ...e, message: "edited" } : e));
+    assert.notEqual(computeLogHash(edited, { seller, orderId }).hash, base);
+  });
+
+  it("has a defined hash for an empty log", () => {
+    assert.deepEqual(computeLogHash([], { seller, orderId }), { hash: keccak256("0x"), count: 0 });
+  });
+});

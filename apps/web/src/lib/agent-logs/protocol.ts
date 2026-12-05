@@ -1,4 +1,4 @@
-// Agent activity log protocol (docs/design.md §5.7).
+// Agent activity log protocol (docs/design.md, section 5.7).
 //
 // Seller agents sign each log entry with EIP-712 and POST it to
 // /api/agent-logs. The API accepts an entry only if the signature verifies for
@@ -6,8 +6,11 @@
 // imports) so agents and node:test can import this file directly.
 
 import {
+  concat,
+  hashTypedData,
   isAddress,
   isHex,
+  keccak256,
   type Address,
   type Hex,
   type TypedDataDomain,
@@ -294,4 +297,88 @@ export function buildAgentLog(input: {
     signature,
   });
   return { message, typedData, toBody };
+}
+
+// ---------------------------------------------------------------------------
+// ENS status and log anchoring (docs/design.md, section 5.7, options B and C).
+//
+// The trader agent writes milestone status to the executor subname's
+// `jobhook.status` record (history is in the resolver's TextUpdated events),
+// and at settle writes `jobhook.logHash`, the hash of the order's signed log.
+// The UI recomputes the hash from /api/agent-logs and compares.
+// ---------------------------------------------------------------------------
+
+export const JOBHOOK_STATUS_KEY = "jobhook.status";
+export const JOBHOOK_LOG_HASH_KEY = "jobhook.logHash";
+
+export const EXECUTOR_STATUSES = [
+  "spawned",
+  "waiting",
+  "filled",
+  "reverted",
+  "revoked",
+  "expired",
+  "settled",
+] as const;
+export type ExecutorStatus = (typeof EXECUTOR_STATUSES)[number];
+
+export const MAX_STATUS_DETAIL_LENGTH = 200;
+
+/** `jobhook.status` value: the status, optionally followed by a space and a short detail. */
+export function formatStatus(status: ExecutorStatus, detail?: string): string {
+  const d = detail?.trim().replace(/\s+/g, " ");
+  if (!d) return status;
+  return `${status} ${d.slice(0, MAX_STATUS_DETAIL_LENGTH)}`;
+}
+
+export function parseStatus(
+  value: string,
+): { status: ExecutorStatus; detail: string | null } | null {
+  const [head, ...rest] = value.trim().split(" ");
+  if (!EXECUTOR_STATUSES.includes(head as ExecutorStatus)) return null;
+  const detail = rest.join(" ").trim();
+  return { status: head as ExecutorStatus, detail: detail || null };
+}
+
+/** Rebuilds the signed message from a stored entry. */
+export function entryToMessage(entry: AgentLogEntry): AgentLogMessage {
+  return {
+    seller: entry.seller,
+    orderId: entry.orderId ?? ZERO_BYTES32,
+    seq: BigInt(entry.seq),
+    timestamp: BigInt(entry.timestamp),
+    level: entry.level,
+    message: entry.message,
+    txHash: entry.txHash ?? ZERO_BYTES32,
+  };
+}
+
+/** EIP-712 digest of an entry: what the agent signed. */
+export function entryDigest(entry: AgentLogEntry | AgentLogMessage): Hex {
+  const message = "signature" in entry ? entryToMessage(entry) : entry;
+  return hashTypedData({
+    domain: agentLogDomain,
+    types: agentLogTypes,
+    primaryType: "AgentLog",
+    message,
+  });
+}
+
+/**
+ * `jobhook.logHash` for one order: keccak256 of the EIP-712 digests of the
+ * seller's entries for that order, concatenated in ascending `seq` order.
+ * Entries from other names are ignored: anyone can post under their own name
+ * with any orderId, so only the order's seller counts.
+ */
+export function computeLogHash(
+  entries: readonly (AgentLogEntry | AgentLogMessage)[],
+  { seller, orderId }: { seller: string; orderId: Hex },
+): { hash: Hex; count: number } {
+  const id = orderId.toLowerCase();
+  const own = entries
+    .map((e) => ("signature" in e ? entryToMessage(e) : e))
+    .filter((m) => m.seller === seller && m.orderId.toLowerCase() === id)
+    .sort((a, b) => (a.seq < b.seq ? -1 : a.seq > b.seq ? 1 : 0));
+  const digests = own.map((m) => entryDigest(m));
+  return { hash: keccak256(digests.length ? concat(digests) : "0x"), count: own.length };
 }

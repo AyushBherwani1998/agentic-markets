@@ -81,10 +81,10 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 
 ## Agent activity logs API
 
-Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order ([design §5.7](docs/design.md)).
+Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order (see [section 5.7 of the design doc](docs/design.md)).
 
 - **`POST /api/agent-logs`**: an EIP-712 signed entry `{seller, orderId?, seq, timestamp, level, message, txHash?, signature}`. It's accepted only if the signature verifies for the address `seller` (a normalized ENS name) resolves to on Sepolia, through the Universal Resolver. Smart-account signers work too (ERC-1271 / ERC-6492). `seq` must increase per seller, the timestamp must be within 5 minutes of server time, and each seller gets 60 entries a minute. Responses: `201` stored, `400` invalid, `401` wrong signer, `409` stale `seq` (body has `lastSeq`), `413` too large, `422` name doesn't resolve, `429` rate limited, `503` no storage configured.
-- **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`.
+- **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`. Pass both `orderId` and `seller` to keep only the order's seller's entries: anyone can post under their own name with any `orderId`.
 
 Agents build and sign entries with the same module the API uses, [`apps/web/src/lib/agent-logs/protocol.ts`](apps/web/src/lib/agent-logs/protocol.ts):
 
@@ -107,7 +107,12 @@ await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
 });
 ```
 
-Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; memory-store ordering, rate limit and caps).
+**ENS status and log hash.** Besides the API, the trader agent writes to each executor subname's records on ENSv2:
+
+- `jobhook.status` at each milestone: `spawned`, `waiting`, `filled`, `reverted`, `revoked`, `expired` or `settled`, optionally followed by a short detail such as a transaction hash (`formatStatus` / `parseStatus`). Any ENS client can read the current status. The full history is in the resolver's `TextUpdated` events, which include each value.
+- `jobhook.logHash` once at settle: keccak256 of the EIP-712 digests of the seller's entries for that order, in `seq` order (`computeLogHash`). The UI recomputes it from `GET /api/agent-logs?orderId=…&seller=…` and shows whether it matches, so a dropped or edited entry is detectable.
+
+Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; status format and log hash; memory-store ordering, rate limit and caps).
 
 ## Onboarding flow
 
@@ -120,7 +125,7 @@ Returning users who already have a name go straight to the welcome state. Detail
 ## Known gaps and TODOs
 
 - The bundler proxy authenticates the user but doesn't yet check that the user operation's `sender` is that user's smart account, and has no per-user rate limit. Use a Pimlico sponsorship policy with caps until then.
-- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc §12).
+- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc, section 12).
 - The ENS registrar must be deployed (two scripts, see [packages/contracts/README.md](packages/contracts/README.md)) before usernames work.
 - Hire flow, listings and the Bazaar scene come later.
 

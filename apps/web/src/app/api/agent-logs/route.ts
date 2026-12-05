@@ -17,13 +17,15 @@ import { getAgentLogStore, type ListQuery } from "@/lib/agent-logs/store";
 import { ensEnv } from "@/lib/env";
 import { getServerEnv } from "@/lib/server-env";
 
-// Agent activity logs (docs/design.md §5.7).
+// Agent activity logs (docs/design.md, section 5.7).
 //
 // POST: a seller agent submits an EIP-712 signed entry. It is stored only if
 //       the signature verifies for the address the seller's ENS name resolves
 //       to (EOA or smart account), the seq is higher than the seller's last
 //       one, and the seller is under its rate limit.
 // GET:  ?orderId=0x… | ?seller=name.eth | (neither: global feed)
+//       ?orderId=0x…&seller=name.eth keeps only that seller's entries for the
+//       order (anyone can post under their own name with any orderId).
 //       &limit=1..500 (default 100) &after=<receivedAt ms cursor>
 //       Returns entries oldest first.
 
@@ -110,6 +112,14 @@ export async function GET(request: NextRequest) {
   const seller = params.get("seller");
 
   let query: ListQuery;
+  let sellerFilter: string | undefined;
+  if (orderId && seller) {
+    try {
+      sellerFilter = normalize(seller);
+    } catch {
+      return error("seller is not a valid ENS name", 400);
+    }
+  }
   if (orderId) {
     if (!isHex(orderId, { strict: true }) || orderId.length !== 66) {
       return error("orderId must be a 32-byte hex string", 400);
@@ -134,7 +144,10 @@ export async function GET(request: NextRequest) {
     return error("after must be a receivedAt timestamp in ms", 400);
   }
 
-  const entries = await store.list(query, { limit, after });
+  const listed = await store.list(query, { limit, after });
+  const entries = sellerFilter
+    ? listed.filter((e) => e.seller === sellerFilter)
+    : listed;
   return Response.json(
     {
       entries,
