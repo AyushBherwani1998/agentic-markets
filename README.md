@@ -60,7 +60,7 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 ### Privy dashboard
 
 1. Create an app at [dashboard.privy.io](https://dashboard.privy.io) and copy the **App ID** into `NEXT_PUBLIC_PRIVY_APP_ID` and the **App secret** into `PRIVY_APP_SECRET`.
-2. **Login methods:** enable Email, Google, Twitter (X) and Discord. The app requests exactly these (`apps/web/src/app/providers.tsx`); trim that list if you enable fewer.
+2. **Login methods:** enable Email. The app signs in with email only and drives it headlessly with `useLoginWithEmail` (`apps/web/src/components/onboarding/LogOnScreen.tsx`), so Privy's modal never opens.
 3. **Embedded wallets:** enable Ethereum embedded wallets. The app creates one on login for users without a wallet and turns confirmation modals off (`showWalletUIs: false`), so the dashboard setting is overridden in code.
 4. **Allowed domains:** add `http://localhost:3000` and your Vercel domains (production and preview). If Privy never loads, this is usually the cause.
 
@@ -79,9 +79,13 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 
 ## Onboarding flow
 
-1. **Sign in** with email or a social account through Privy. An embedded wallet is created on login.
-2. **Choose your username.** As the buyer types, the app checks `registrar.available(label)` on-chain. On **Continue** it sends one sponsored user operation (EntryPoint v0.7, Pimlico through `/api/bundler`). The op's initCode deploys the buyer's MetaMask smart account (`toMetaMaskSmartAccount`, Hybrid, signed by the embedded wallet per [MetaMask's Privy guide](https://docs.metamask.com/smart-accounts-kit/development/guides/smart-accounts/signers/privy/)). Its batch deploys the account's ENSv2 `PermissionedResolver` (addr = account), claims `<label>.jobhook.eth` from `JobHookSubnameRegistrar` and sets the primary name.
-3. **Welcome, `<label>`.jobhook.eth.** The app confirms the name with `getEnsAddress` and `getEnsName` through the Sepolia Universal Resolver. The account address and claim transaction sit under "Advanced details".
+The UI is a retro desktop OS. One user per browser.
+
+1. **Log on.** First visit shows a single **New user** tile: email, then the 6-digit code Privy emails. A returning visit shows only that user's tile (name and email remembered in `localStorage`), or skips straight to the desktop while the Privy session is valid. An embedded wallet is created on login.
+2. **Pick your screen name.** As the buyer types, the app checks `registrar.available(label)` on-chain. On **Next** it sends one sponsored user operation (EntryPoint v0.7, Pimlico through `/api/bundler`). The op's initCode deploys the buyer's MetaMask smart account (`toMetaMaskSmartAccount`, Hybrid, signed by the embedded wallet per [MetaMask's Privy guide](https://docs.metamask.com/smart-accounts-kit/development/guides/smart-accounts/signers/privy/)). Its batch deploys the account's ENSv2 `PermissionedResolver` (addr = account), claims `<label>.jobhook.eth` from `JobHookSubnameRegistrar` and sets the primary name.
+3. **welcome.** A progress screen covers the setup op, then confirms the name with `getEnsAddress` and `getEnsName` through the Sepolia Universal Resolver. **Start hiring agents** opens the desktop (Agent List placeholder for now).
+
+Button clicks play CC0 mouse press/release sounds (`apps/web/public/sounds`, Kenney UI SFX Set); they can be muted from the JobHook start menu.
 
 Returning users who already have a name go straight to the welcome state. Details, addresses and how to verify are in [docs/ens.md](docs/ens.md).
 
