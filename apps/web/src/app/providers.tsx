@@ -5,14 +5,17 @@ import { WagmiProvider } from "@privy-io/wagmi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import { sepolia } from "viem/chains";
+import { ClickSoundsProvider } from "@/components/sound/ClickSounds";
 import { isPrivyConfigured, publicEnv } from "@/lib/env";
 import { wagmiConfig } from "@/lib/wagmi";
 
 const privyConfig: PrivyClientConfig = {
-  loginMethods: ["email", "google", "twitter", "discord"],
+  // Email only. The log-on screen drives it headlessly (useLoginWithEmail),
+  // so Privy's own modal never opens.
+  loginMethods: ["email"],
   appearance: {
     theme: "light",
-    accentColor: "#8b2f23",
+    accentColor: "#2c55c4",
     walletChainType: "ethereum-only",
     showWalletLoginFirst: false,
   },
@@ -32,26 +35,30 @@ export function Providers({ children }: { children: ReactNode }) {
 
   if (!isPrivyConfigured) {
     return (
-      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      <ClickSoundsProvider>
+        <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+      </ClickSoundsProvider>
     );
   }
 
   return (
-    <PrivyProvider
-      appId={publicEnv.privyAppId}
-      clientId={publicEnv.privyClientId}
-      config={privyConfig}
-    >
-      <QueryClientProvider client={queryClient}>
-        <WagmiProvider
-          config={wagmiConfig}
-          setActiveWalletForWagmi={({ wallets }) =>
-            wallets.find((wallet) => wallet.walletClientType === "privy")
-          }
-        >
-          {children}
-        </WagmiProvider>
-      </QueryClientProvider>
-    </PrivyProvider>
+    <ClickSoundsProvider>
+      <PrivyProvider
+        appId={publicEnv.privyAppId}
+        clientId={publicEnv.privyClientId}
+        config={privyConfig}
+      >
+        <QueryClientProvider client={queryClient}>
+          <WagmiProvider
+            config={wagmiConfig}
+            setActiveWalletForWagmi={({ wallets }) =>
+              wallets.find((wallet) => wallet.walletClientType === "privy")
+            }
+          >
+            {children}
+          </WagmiProvider>
+        </QueryClientProvider>
+      </PrivyProvider>
+    </ClickSoundsProvider>
   );
 }
