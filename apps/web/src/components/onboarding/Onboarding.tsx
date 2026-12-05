@@ -2,12 +2,13 @@
 
 import { usePrivy } from "@privy-io/react-auth";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
+import { useClaimedName } from "@/hooks/useUsername";
 import { isPrivyConfigured } from "@/lib/env";
 import type { StepState } from "../ui";
 import { LoginStep } from "./LoginStep";
 import { MissingEnv } from "./MissingEnv";
-import { SmartAccountStep } from "./SmartAccountStep";
 import { UsernameStep } from "./UsernameStep";
+import { WelcomeStep } from "./WelcomeStep";
 
 export function Onboarding() {
   // Privy and wagmi providers are only mounted when the app ID is set, so the
@@ -19,24 +20,26 @@ export function Onboarding() {
 function OnboardingFlow() {
   const { ready, authenticated } = usePrivy();
   const buyer = useBuyerSmartAccount();
+  const claimed = useClaimedName(buyer.smartAccount?.address);
 
   const signedIn = ready && authenticated;
-  const address = buyer.smartAccount?.address;
-  const deployed = buyer.deployed.data === true;
+  const name = signedIn ? (claimed.data ?? null) : null;
 
   const loginState: StepState = signedIn ? "done" : "active";
-  const accountState: StepState = !signedIn
-    ? "locked"
-    : deployed
-      ? "done"
-      : "active";
-  const usernameState: StepState = signedIn && address ? "active" : "locked";
+  const usernameState: StepState = signedIn ? "active" : "locked";
 
   return (
     <div className="space-y-6">
       <LoginStep state={loginState} />
-      <SmartAccountStep state={accountState} buyer={buyer} />
-      <UsernameStep state={usernameState} smartAccount={address} />
+      {name && buyer.smartAccount ? (
+        <WelcomeStep name={name} buyer={buyer} />
+      ) : (
+        <UsernameStep
+          state={usernameState}
+          buyer={buyer}
+          checkingExisting={signedIn && claimed.isPending && claimed.fetchStatus !== "idle"}
+        />
+      )}
     </div>
   );
 }

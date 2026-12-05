@@ -6,7 +6,6 @@ import {
 import {
   createClient,
   http,
-  zeroAddress,
   type Account,
   type Address,
   type Chain,
@@ -57,14 +56,21 @@ function bundlerTransport(accessToken: string | null) {
   });
 }
 
-export async function deploySmartAccount({
+/**
+ * Sends `calls` as one sponsored user operation from the smart account and
+ * waits for it. A counterfactual account is deployed by the same operation
+ * (the kit adds the factory initCode).
+ */
+export async function sendSponsoredCalls({
   smartAccount,
   publicClient,
   accessToken,
+  calls,
 }: {
   smartAccount: BuyerSmartAccount;
   publicClient: PublicClient;
   accessToken: string | null;
+  calls: { to: Address; data: Hex; value: bigint }[];
 }): Promise<{ userOpHash: Hex; transactionHash: Hex; sender: Address }> {
   const transport = bundlerTransport(accessToken);
   const rpc = createClient({ transport });
@@ -88,13 +94,9 @@ export async function deploySmartAccount({
     },
   });
 
-  // The first user operation carries the factory initCode, which deploys the
-  // account. The call itself is a zero-value no-op.
-  // TODO: batch the ENS username claim into this same user operation once the
-  // buyer name registrar is deployed (design doc §5.2).
   const userOpHash = await bundlerClient.sendUserOperation({
     account: smartAccount,
-    calls: [{ to: zeroAddress, value: 0n }],
+    calls,
   });
 
   const receipt = await bundlerClient.waitForUserOperationReceipt({

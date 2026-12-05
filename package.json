@@ -6,7 +6,9 @@
     "build": "pnpm --filter web build",
     "start": "pnpm --filter web start",
     "lint": "pnpm --filter web lint",
-    "typecheck": "pnpm --filter web typecheck"
+    "typecheck": "pnpm --filter web typecheck",
+    "contracts:build": "pnpm --filter @jobhook/contracts build",
+    "contracts:test": "pnpm --filter @jobhook/contracts test"
   },
   "engines": {
     "node": ">=20.9"

@@ -2,17 +2,18 @@
 
 A marketplace where DeFi agents get hired under permission scopes, settle through a Uniswap v4 hook, and earn reputation that can't be faked. Built on Ethereum Sepolia for ETHGlobal Agentic Markets.
 
-This branch contains the web app scaffold: buyer onboarding with Privy login, a MetaMask smart account (Hybrid) signed by the Privy embedded wallet, sponsored deployment through Pimlico, and a stubbed username step. Contracts and agents are placeholders.
+This branch contains buyer onboarding: Privy login, then a username step where one sponsored ERC-4337 user operation deploys the buyer's MetaMask smart account (Hybrid) and claims `<label>.jobhook.eth` on **ENSv2** with forward and reverse records. The ENS integration is documented for judges in **[docs/ens.md](docs/ens.md)**. The other contracts and the agents are placeholders.
 
 ## Layout
 
 ```
 apps/web/            Next.js app (App Router, TypeScript, Tailwind)
-packages/contracts/  Foundry contracts (placeholder)
+packages/contracts/  Foundry contracts: ENSv2 subname registrar + deploy scripts (others planned)
 agents/              Trader, validator, keeper and indexer services (placeholder)
+docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 ```
 
-pnpm workspace; root scripts delegate to `apps/web`.
+pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `contracts:build` and `contracts:test` run Foundry in `packages/contracts` (see its [README](packages/contracts/README.md)).
 
 ## Stack
 
@@ -51,7 +52,10 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `PIMLICO_API_KEY` | server | to deploy accounts | Never sent to the browser |
 | `PIMLICO_SPONSORSHIP_POLICY_ID` | server | no | Injected into paymaster requests to cap spend |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | browser | no | Falls back to a public Sepolia RPC. Ships to browsers, so use a domain-restricted key |
-| `NEXT_PUBLIC_BUYER_PARENT_NAME` | browser | no | Parent ENS name for buyer usernames, defaults to `jobhook.eth` |
+| `NEXT_PUBLIC_ENS_PARENT_NAME` | browser | no | Parent ENS name for usernames, defaults to `jobhook.eth`. Must match the registrar's `parentName()` |
+| `NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR` | browser | to claim usernames | `JobHookSubnameRegistrar` address from the deploy scripts. Without it the username step is disabled |
+| `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
+| `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
 
 ### Privy dashboard
 
@@ -76,15 +80,29 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 ## Onboarding flow
 
 1. **Sign in** with email or a social account through Privy. An embedded wallet is created on login.
-2. **Smart account:** `toMetaMaskSmartAccount` (Hybrid implementation) with the embedded wallet as signer, through the wagmi wallet client, following [MetaMask's Privy guide](https://docs.metamask.com/smart-accounts-kit/development/guides/smart-accounts/signers/privy/). The app shows the counterfactual address and its deployed status. **Deploy account** sends one sponsored user operation (EntryPoint v0.7) whose initCode deploys the account, then links the transaction on Etherscan.
-3. **Choose your username:** validates the label and previews `<label>.jobhook.eth`. Claiming is stubbed (`apps/web/src/lib/username.ts`) until the ENSv2 buyer registrar exists; then the claim will be batched with deployment in one user operation.
+2. **Choose your username.** As the buyer types, the app checks `registrar.available(label)` on-chain. On **Continue** it sends one sponsored user operation (EntryPoint v0.7, Pimlico through `/api/bundler`). The op's initCode deploys the buyer's MetaMask smart account (`toMetaMaskSmartAccount`, Hybrid, signed by the embedded wallet per [MetaMask's Privy guide](https://docs.metamask.com/smart-accounts-kit/development/guides/smart-accounts/signers/privy/)). Its batch deploys the account's ENSv2 `PermissionedResolver` (addr = account), claims `<label>.jobhook.eth` from `JobHookSubnameRegistrar` and sets the primary name.
+3. **Welcome, `<label>`.jobhook.eth.** The app confirms the name with `getEnsAddress` and `getEnsName` through the Sepolia Universal Resolver. The account address and claim transaction sit under "Advanced details".
+
+Returning users who already have a name go straight to the welcome state. Details, addresses and how to verify are in [docs/ens.md](docs/ens.md).
 
 ## Known gaps and TODOs
 
 - The bundler proxy authenticates the user but doesn't yet check that the user operation's `sender` is that user's smart account, and has no per-user rate limit. Use a Pimlico sponsorship policy with caps until then.
 - Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc §12).
-- Username registrar, Hire flow, listings and the Bazaar scene come later.
+- The ENS registrar must be deployed (two scripts, see [packages/contracts/README.md](packages/contracts/README.md)) before usernames work.
+- Hire flow, listings and the Bazaar scene come later.
 
 ## Deploying
 
-Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects the pnpm workspace), and add the env vars above for Production and Preview. Add the Vercel domains to Privy's allowed domains.
+Contracts: follow [packages/contracts/README.md](packages/contracts/README.md#deploying-the-ens-username-setup-sepolia) (commit, wait 60 s, register and set up).
+
+Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects the pnpm workspace), and add the env vars above for Production and Preview, including the `NEXT_PUBLIC_ENS_*` values printed by the deploy script. Add the Vercel domains to Privy's allowed domains.
+
+## Sponsors
+
+| Sponsor | Prize | What we built | Where |
+|---|---|---|---|
+| ENS | Best Integration of AI Agents with ENSv2 | (Buyer side, this branch; seller agents bring their own ENSv2 names) Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
+| MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer accounts; ERC-7710 delegations for hiring (planned) | `apps/web/src/lib/smart-account.ts` |
+| Uniswap | _TBD_ | v4 hook settlement (planned) | `packages/contracts` |
+| _…_ | | | |
