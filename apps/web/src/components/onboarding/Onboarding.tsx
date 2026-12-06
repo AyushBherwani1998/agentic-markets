@@ -273,7 +273,7 @@ function StatusScreen({
           </p>
           {slow ? (
             <p className="m-0 max-w-md border-2 border-bar bg-white px-3 py-2 text-base leading-6 text-ink">
-              Privy hasn&apos;t loaded yet. Check that <code className="font-mono text-lg">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
+              Privy hasn&apos;t loaded yet. Check that <code className="font-mono text-base">NEXT_PUBLIC_PRIVY_APP_ID</code>{" "}
               is valid and that this address is in Privy&apos;s allowed domains. The browser console has details.
             </p>
           ) : null}

@@ -356,7 +356,7 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
             <span aria-hidden className="h-2 w-2 bg-[#a8f0b0]" />
             Sepolia
           </span>
-          <span className="font-mono text-xl">{clock ?? ""}</span>
+          <span className="font-mono text-lg">{clock ?? ""}</span>
         </div>
       </nav>
     </div>
