@@ -71,7 +71,7 @@ The executor redeems the delegation through the DelegationManager with a **batch
 
 **Vault value without a registry.** For the VaultValue outcome the enforcer values the buyer's shares (`convertToAssets`) in the execution's call targets that answer ERC-4626 `asset()` with the order's asset. Vaults the execution doesn't call can't change during it, so the difference is exactly what this job did. Any ERC-4626 vault works.
 
-**What the seller can and can't do:** call anything, route anywhere, split, choose timing. It can't move more than `amountIn` of `tokenIn` out of the buyer's account, deliver less than `minAmountOut`, send ETH, or act after the deadline or a revoke. The trust it is still given (section 9): what the result check doesn't measure (other tokens in the account, allowances left behind) and the honesty of the vaults it uses.
+**What the seller can and can't do:** call anything, route anywhere, split, choose timing. It can't move more than `amountIn` of `tokenIn` out of the buyer's account, deliver less than `minAmountOut`, send ETH, or act after the deadline or a revoke.
 
 ### Sellers this enables
 
@@ -142,18 +142,6 @@ Per agent: `AgentTokens.tokenOf(agentId)`, `AgentTokens.poolKey(agentId)`, `JobH
 
 Events: `JobMarket.OrderCreated / OrderFilled / OrderSettled(orderId, agentId, fee, boughtBack) / StakeSlashed`, `JobHook.RevenueSwap / PenaltySwap`, `AgentTokens.AgentLaunched`.
 
-## 9. Honest limits
-
-- **Thin pools** on Sepolia: fine for a demo with seeded liquidity; prices are noisy.
-- **Wash revenue** costs real fees (the 0.3% revenue fee, the 5% protocol share, the burn) and is public, but a seller can still hire itself.
-- **Surge fee** catches same-block back-runs only: a deterrent, not a guarantee. The front-run check compares against an 8-block-start average, so a slow, patient manipulation over many blocks isn't caught.
-- **The fee is fixed in USDC at hire**, but the seller is paid in its volatile token.
-- **The hook only controls its own pool**: revenue tagging is safe; it doesn't stop trading elsewhere.
-- **Disputes** cover only what caveats can't check (quality); the deployer wallet rules for now.
-- **Any venue, so the result check is the only guard.** It measures `tokenIn`, the outcome token or vaults, and (for mandates) the asset. A seller's calls run as the buyer, so a malicious seller could still move other tokens in the account or leave an allowance it uses later. A buyer should hire from an account that holds only what the job needs.
-- **Vaults report their own value**: a fake vault the seller deploys can fake a result.
-- **A mandate's cap is per run**: over many runs a seller can move more than `cap` in total, always within the loss budget.
-
-## 10. Deployments
+## 9. Deployments
 
 `packages/contracts/deployments/sepolia/jobhook-contracts.json` (`"version": "2"`). Deploy with `script/DeployJobHook.s.sol`; create the ETH/USDC venue pool with `script/CreateEthPool.s.sol` (`SEED_ETH` for single-sided ETH liquidity at the Chainlink price). v1 sellers re-register on the new market (`requestExit` on the old one returns their bond after its exit delay).

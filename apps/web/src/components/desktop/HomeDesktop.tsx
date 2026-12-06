@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { Bazaar } from "@/components/bazaar/Bazaar";
 import { AgentWindow } from "@/components/desktop/AgentWindow";
+import { WalletBox } from "@/components/desktop/WalletBox";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
 import { HireBalloon, HireRunners, HireTray, useVisibleJob } from "@/components/desktop/HireJobs";
 import { BAZAAR_ID, DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
@@ -143,6 +144,7 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
   const [startOpen, setStartOpen] = useState(false);
   const [balloon, setBalloon] = useState(true);
   const listTitleId = useId();
+  const walletTitleId = useId();
   const menuId = useId();
   const desk = useDesktopWindows();
   const { note, dismiss } = useOrderNotes(smartAccount);
@@ -166,27 +168,33 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
         >
           <Bazaar className="w-full min-w-0 flex-1" />
         </div>
-        <Window
-          title="Agent List"
-          titleId={listTitleId}
-          icon="robot"
-          className="flex min-h-0 w-full flex-col md:order-first md:w-[300px] md:shrink-0"
-          bodyClassName="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
-        >
-          <div className="flex items-center gap-3 bg-[#0b3fb5] p-3 text-white">
-            <NoteAvatar label={name.split(".")[0]} size={64} />
-            <div className="flex min-w-0 flex-col gap-1">
-              <strong className="text-base break-all">{name}</strong>
-              <span className="text-sm text-[#a8f0b0]">● Online</span>
-            </div>
-          </div>
-          <ErrorBoundary label="Your agents">
-            <HiredAgents smartAccount={smartAccount} />
-          </ErrorBoundary>
-          <p className="m-0 text-sm leading-5 text-ink">
-            Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
-          </p>
-        </Window>
+        <div className="flex min-h-0 w-full flex-col gap-4 md:order-first md:w-[300px] md:shrink-0">
+          <Window
+            title="Agent List"
+            titleId={listTitleId}
+            icon="robot"
+            className="flex min-h-0 w-full flex-1 flex-col"
+            bodyClassName="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
+          >
+            <ErrorBoundary label="Your agents">
+              <HiredAgents smartAccount={smartAccount} />
+            </ErrorBoundary>
+            <p className="m-0 text-sm leading-5 text-ink">
+              Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
+            </p>
+          </Window>
+          <Window
+            title="Wallet"
+            titleId={walletTitleId}
+            icon="coin"
+            className="flex w-full shrink-0 flex-col"
+            bodyClassName="flex flex-col p-3"
+          >
+            <ErrorBoundary label="Your wallet">
+              <WalletBox name={name} account={smartAccount?.address} />
+            </ErrorBoundary>
+          </Window>
+        </div>
       </div>
 
       {desk.windows

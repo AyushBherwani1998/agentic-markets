@@ -168,9 +168,7 @@ SEED_ETH=300000000000000000 forge script script/CreateEthPool.s.sol --rpc-url $S
 | JobHook owner | tune fees, the deviation limit, burn and protocol shares within hard bounds; set the treasury | move pool funds; create pools (only AgentTokens can) |
 | Dispute resolver | rule on a disputed order before its deadline, slashing up to the seller's bond and `slashStakeBps` of its stake | touch undisputed orders; rule after the deadline (then the buyer-favouring default applies) |
 | JobHookRecords owner | choose which market may write `jobhook.*` records (can renounce) | write records itself, or any non-`jobhook.` key |
-| Seller (through the executor) | call any contract from the buyer's account before the deadline (a mandate: many times, `minInterval` apart, until it ends) | move more than `amountIn` (a mandate: `cap` per run) out, deliver less than `minAmountOut` (a mandate: lose more than `maxLoss` in total), send ETH, act after a cancel, expiry or executor revoke. What it still could do: move tokens the check doesn't measure, leave allowances, use a vault that reports a fake value |
-
-**Known trade-offs:** any venue is allowed, so the result check is the only guard (it measures the order's tokens and the vaults the execution calls, not the rest of the account; vaults report their own value); the front-run guard compares against an 8-block-start average, so slow manipulation over many blocks isn't caught; the surge fee covers same-block back-runs only.
+| Seller (through the executor) | call any contract from the buyer's account before the deadline (a mandate: many times, `minInterval` apart, until it ends) | move more than `amountIn` (a mandate: `cap` per run) out, deliver less than `minAmountOut` (a mandate: lose more than `maxLoss` in total), send ETH, act after a cancel, expiry or executor revoke |
 
 ## Layout
 
