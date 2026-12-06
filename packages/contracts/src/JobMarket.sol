@@ -8,32 +8,34 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {Pausable} from "@openzeppelin/contracts/utils/Pausable.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {Currency} from "v4-core/types/Currency.sol";
 
 import {JobHookRecords} from "./JobHookRecords.sol";
 import {SellerVerifier} from "./SellerVerifier.sol";
-import {IJobMarket, IJobMarketRouter} from "./interfaces/IJobMarket.sol";
+import {IAgentTokens, IJobMarket} from "./interfaces/IJobMarket.sol";
 import {IPermissionedRegistry} from "./interfaces/ens/IENSv2.sol";
 
 /// @title JobMarket
 /// @notice Sellers, orders, fee escrow, settlement and disputes for JobHook.
 ///
 /// **Sellers** register with their ERC-8004 agentId and their own ENSv2 `.eth` name, after
-/// `SellerVerifier` checks the name, its resolver and executor registry, and the market locks a bond. They list one
-/// service, a limit order, with a fee in basis points.
+/// `SellerVerifier` checks the name, its resolver and executor registry, and the market locks a
+/// USDC bond. They launch an agent token (AgentTokens), stake part of it here, and list one
+/// service with a flat fee in USDC per job.
 ///
-/// **Orders.** A buyer's smart account creates an order for a seller: exact `amountIn` of
-/// `tokenIn` for at least `minAmountOut` of `tokenOut` before `deadline`, filled only by the
-/// buyer's executor (pinned by its ENS subname token) and paid from the buyer's ERC-7710
-/// delegation (pinned by its hash). JobRouter redeems the delegation, escrows the fee here and
-/// swaps through the job pool; JobHook checks the swap and calls `onFill`.
+/// **Orders.** A buyer's smart account creates an order for a seller and escrows the fee here in
+/// the same call. The order says what the job must achieve, not how: spend at most `amountIn` of
+/// `tokenIn` and gain at least `minAmountOut` (of `tokenOut`, or of value in approved vaults)
+/// before `deadline`. The buyer delegates to their executor (pinned by its ENS subname token)
+/// with a JobMarketEnforcer caveat, and the order records that delegation's hash. The seller runs
+/// any calls the enforcer allows; the enforcer measures the result and calls `onExecuted`.
 ///
 /// **Settlement.** The fee stays in escrow for a challenge window that shortens once the seller
-/// has enough settled jobs. After the window anyone can `settle`. Inside it the buyer can open a
-/// bonded dispute; the dispute resolver (a DisputeModule, or a trusted account until one exists)
-/// rules for either side, slashing the seller's bond when the buyer wins. If nobody rules in
-/// time, the buyer gets the fee and bond back and nobody is slashed.
+/// has enough settled jobs. After the window anyone can `settle`, which swaps the fee into the
+/// agent's token through its JobHook pool (a revenue swap: part burned, the rest to the seller).
+/// Inside the window the buyer can open a bonded dispute; the dispute resolver rules for either
+/// side. When the buyer wins they get the fee back, part of the seller's USDC bond, and the
+/// proceeds of the seller's slashed token stake, sold through the pool. If nobody rules in time,
+/// the buyer gets the fee and bond back and nobody is slashed.
 ///
 /// **Payouts are pulled.** Fees, refunds, bonds and slashes are credited to the recipient and
 /// withdrawn with `claim`, so one failing transfer can't block anyone else.
@@ -41,8 +43,8 @@ import {IPermissionedRegistry} from "./interfaces/ens/IENSv2.sol";
 /// **Score records.** After each settled or lost job the market writes `jobhook.fills`,
 /// `jobhook.disputes` and `jobhook.score` to the seller's ENS name through `JobHookRecords`.
 ///
-/// See docs/design.md, sections 5.1 to 5.6.
-contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard {
+/// See docs/design-v2.md.
+contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
     // ---------------------------------------------------------------------------------------
@@ -50,7 +52,7 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     // ---------------------------------------------------------------------------------------
 
     struct Deps {
-        /// Seller bonds and dispute bonds (Circle USDC on Sepolia).
+        /// Seller bonds, dispute bonds and job fees (Circle USDC on Sepolia).
         IERC20 bondToken;
         /// Identity and ENS checks run at registration.
         SellerVerifier verifier;
@@ -63,8 +65,15 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         uint128 minBond;
         /// Bond a buyer posts to open a dispute (in the bond token).
         uint128 disputeBond;
-        /// Highest fee a seller may list.
-        uint16 maxFeeBps;
+        /// Highest fee per job a seller may list, in the bond token.
+        uint128 maxFee;
+        /// Agent tokens a seller must keep staked to take orders (0 = no stake required).
+        uint128 minStake;
+        /// Share of the stake slashed when the seller loses a dispute.
+        uint16 slashStakeBps;
+        /// After `challengeEnds + settleGrace`, settlement buys up to a price limit instead of
+        /// waiting for the pool price to return to its recent average.
+        uint32 settleGrace;
         /// Challenge window for sellers with fewer than `trustedAfter` settled jobs.
         uint32 windowNew;
         /// Challenge window once the seller has `trustedAfter` settled jobs.
@@ -78,12 +87,15 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
 
     struct Seller {
         address account;
-        uint16 feeBps;
         bool listed;
         /// Delisted by the owner (governance); the seller can still exit.
         bool delisted;
         uint64 exitAt;
+        /// Flat fee per job, in the bond token.
+        uint128 fee;
         uint128 bond;
+        /// The seller's own agent token, staked (see `addStake`).
+        uint128 stake;
         uint32 settledJobs;
         uint32 disputesLost;
         /// Orders that are open, filled or disputed. A seller can't withdraw while any remain.
@@ -97,7 +109,7 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         address buyer;
         uint64 deadline;
         OrderStatus status;
-        bool feeFunded;
+        Outcome outcome;
         address executor;
         uint64 filledAt;
         address tokenIn;
@@ -122,14 +134,17 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         /// Token id of `<label>.<seller>.eth` in the seller's executor registry, read after the
         /// buyer's revoke right was granted (granting regenerates it).
         uint256 executorTokenId;
+        Outcome outcome;
+        /// ERC-20 the buyer spends.
         address tokenIn;
+        /// Balance: the token received (address(0) = native ETH). VaultValue: the vaults' asset.
         address tokenOut;
         uint128 amountIn;
         uint128 minAmountOut;
         uint64 deadline;
-        /// `DelegationManager.getDelegationHash` of the buyer's root delegation.
+        /// `DelegationManager.getDelegationHash` of the buyer's delegation to the executor.
         bytes32 delegationHash;
-        /// Upper bound on the fee, in `tokenIn`: protects the buyer from a fee change.
+        /// Upper bound on the fee, in the bond token: protects the buyer from a fee change.
         uint128 maxFee;
     }
 
@@ -137,7 +152,10 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     // Constants and immutables
     // ---------------------------------------------------------------------------------------
 
-    uint16 public constant MAX_FEE_BPS_CAP = 1_000; // 10%
+    uint16 public constant MAX_SLASH_STAKE_BPS = 10_000;
+    /// @notice Ceiling on `config.maxFee`: 1,000 USDC (6 decimals) or 1,000e18 of an 18-decimal
+    ///         token, whichever the bond token uses.
+    uint128 public constant MAX_FEE_CAP = 1_000e18;
     uint64 public constant MAX_ORDER_DURATION = 30 days;
     uint32 public constant MIN_WINDOW = 10 minutes;
     uint32 public constant MAX_WINDOW = 30 days;
@@ -150,9 +168,10 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     // Storage
     // ---------------------------------------------------------------------------------------
 
-    /// @inheritdoc IJobMarketRouter
-    address public hook;
-    address public router;
+    /// @notice The JobMarketEnforcer whose `afterHook` reports executions.
+    address public enforcer;
+    /// @notice Launches agent tokens and runs revenue and penalty swaps through JobHook.
+    IAgentTokens public agentTokens;
     address public disputeResolver;
     Config public config;
 
@@ -160,6 +179,8 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     /// @dev agentId + 1 (0 = not a seller), so agentId 0 is usable.
     mapping(address account => uint256) internal _sellerKey;
     mapping(bytes32 orderId => Order) internal _orders;
+    /// @notice The order each delegation was recorded for (one order per delegation).
+    mapping(bytes32 delegationHash => bytes32 orderId) public orderOf;
     mapping(address buyer => uint256) public nonces;
     /// @notice Credited payouts, withdrawn with `claim`.
     mapping(address token => mapping(address account => uint256)) public claimable;
@@ -168,8 +189,8 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     // Events
     // ---------------------------------------------------------------------------------------
 
-    event HookSet(address indexed hook);
-    event RouterSet(address indexed router);
+    event EnforcerSet(address indexed enforcer);
+    event AgentTokensSet(address indexed agentTokens);
     event DisputeResolverSet(address indexed resolver);
     event ConfigSet(Config config);
 
@@ -181,11 +202,14 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         address executorRegistry,
         uint128 bond
     );
-    event ServiceListed(uint256 indexed agentId, uint16 feeBps);
+    event ServiceListed(uint256 indexed agentId, uint128 fee);
     event ServiceUnlisted(uint256 indexed agentId);
     event BondAdded(uint256 indexed agentId, uint128 amount, uint128 bond);
+    event StakeAdded(uint256 indexed agentId, uint128 amount, uint128 stake);
     event ExitRequested(uint256 indexed agentId, uint64 exitAt);
-    event BondWithdrawn(uint256 indexed agentId, address indexed account, uint128 amount);
+    event BondWithdrawn(
+        uint256 indexed agentId, address indexed account, uint128 amount, uint128 stake
+    );
     event SellerDelisted(uint256 indexed agentId, string reason);
     event SellerRelisted(uint256 indexed agentId);
     event ScoreRecordsFailed(uint256 indexed agentId);
@@ -202,11 +226,18 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     );
     event OrderCancelled(bytes32 indexed orderId);
     event OrderExpired(bytes32 indexed orderId);
-    event FeeDeposited(bytes32 indexed orderId, address token, uint128 fee);
+    /// @notice The seller's calls ran and the enforcer measured the result.
     event OrderFilled(
         bytes32 indexed orderId, uint256 amountIn, uint256 amountOut, uint64 challengeEnds
     );
-    event OrderSettled(bytes32 indexed orderId, uint256 indexed agentId, uint128 fee);
+    /// @notice The fee left escrow: `boughtBack` USDC was swapped into the agent token, the
+    ///         rest credited to the seller in USDC.
+    event OrderSettled(
+        bytes32 indexed orderId, uint256 indexed agentId, uint128 fee, uint256 boughtBack
+    );
+    event StakeSlashed(
+        bytes32 indexed orderId, uint256 indexed agentId, uint128 amount, uint256 usdcToBuyer
+    );
     event DisputeOpened(
         bytes32 indexed orderId, address indexed buyer, uint128 bond, bytes32 evidenceHash
     );
@@ -220,14 +251,15 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     error ZeroAddress();
     error AlreadySet();
     error InvalidConfig();
-    error NotHook();
-    error NotRouter();
+    error NotEnforcer();
     error NotDisputeResolver();
     error NotBuyer();
     error NotSeller();
     error AlreadySeller();
     error AgentIdTaken(uint256 agentId);
-    error FeeTooHigh(uint16 feeBps);
+    error FeeTooHigh(uint128 fee);
+    error NoAgentToken();
+    error DelegationUsed();
     error SellerNotActive(uint256 agentId);
     error Exiting();
     error NotExiting();
@@ -236,8 +268,7 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     error ExecutorNotOwner();
     error FeeAboveMax(uint256 fee, uint128 maxFee);
     error WrongStatus(OrderStatus status);
-    error AlreadyFunded();
-    error FeeNotFunded();
+    error UnknownDelegation();
     error FillMismatch();
     error NotExpired();
     error WindowOpen(uint64 challengeEnds);
@@ -266,20 +297,20 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         emit DisputeResolverSet(owner_);
     }
 
-    /// @notice Sets the hook once. The hook's constructor fixes this market, so they deploy as a pair.
-    function setHook(address hook_) external onlyOwner {
-        if (hook_ == address(0)) revert ZeroAddress();
-        if (hook != address(0)) revert AlreadySet();
-        hook = hook_;
-        emit HookSet(hook_);
+    /// @notice Sets the enforcer once. Its constructor fixes this market, so they deploy as a pair.
+    function setEnforcer(address enforcer_) external onlyOwner {
+        if (enforcer_ == address(0)) revert ZeroAddress();
+        if (enforcer != address(0)) revert AlreadySet();
+        enforcer = enforcer_;
+        emit EnforcerSet(enforcer_);
     }
 
-    /// @notice Sets the router once. The hook only accepts swaps from the router it was built with.
-    function setRouter(address router_) external onlyOwner {
-        if (router_ == address(0)) revert ZeroAddress();
-        if (router != address(0)) revert AlreadySet();
-        router = router_;
-        emit RouterSet(router_);
+    /// @notice Sets AgentTokens once. Its constructor fixes this market.
+    function setAgentTokens(address agentTokens_) external onlyOwner {
+        if (agentTokens_ == address(0)) revert ZeroAddress();
+        if (address(agentTokens) != address(0)) revert AlreadySet();
+        agentTokens = IAgentTokens(agentTokens_);
+        emit AgentTokensSet(agentTokens_);
     }
 
     /// @notice The account (or DisputeModule) that rules on disputes.
@@ -303,8 +334,8 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         _unpause();
     }
 
-    /// @notice Governance delist: the seller can't take new orders or fills. Open orders fail at
-    ///         the hook; filled ones still settle or go to dispute.
+    /// @notice Governance delist: the seller can't take new orders or executions. Open orders
+    ///         fail at the enforcer; filled ones still settle or go to dispute.
     function delistSeller(uint256 agentId, string calldata reason) external onlyOwner {
         Seller storage s = _seller(agentId);
         s.delisted = true;
@@ -353,14 +384,14 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         emit SellerRegistered(agentId, msg.sender, label, resolver, executorRegistry, bond);
     }
 
-    /// @notice Lists (or re-prices) the seller's limit-order service.
-    function listService(uint16 feeBps) external whenNotPaused {
+    /// @notice Lists (or re-prices) the seller's service: a flat `fee` per job in the bond token.
+    function listService(uint128 fee) external whenNotPaused {
         (uint256 agentId, Seller storage s) = _callerSeller();
         if (s.exitAt != 0) revert Exiting();
-        if (feeBps > config.maxFeeBps) revert FeeTooHigh(feeBps);
-        s.feeBps = feeBps;
+        if (fee > config.maxFee) revert FeeTooHigh(fee);
+        s.fee = fee;
         s.listed = true;
-        emit ServiceListed(agentId, feeBps);
+        emit ServiceListed(agentId, fee);
     }
 
     /// @notice Stops taking new orders. Existing orders still fill, settle or expire.
@@ -378,6 +409,18 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         emit BondAdded(agentId, amount, s.bond);
     }
 
+    /// @notice Stakes `amount` of the seller's own agent token (approve it first). The stake is
+    ///         locked until exit and slashed when the seller loses a dispute.
+    function addStake(uint128 amount) external nonReentrant {
+        (uint256 agentId, Seller storage s) = _callerSeller();
+        if (s.exitAt != 0) revert Exiting();
+        address token = _agentToken(agentId);
+        if (token == address(0)) revert NoAgentToken();
+        _pull(IERC20(token), msg.sender, amount);
+        s.stake += amount;
+        emit StakeAdded(agentId, amount, s.stake);
+    }
+
     /// @notice Starts leaving: unlists now, and the bond can be withdrawn after `exitDelay`
     ///         once no orders remain open, filled or disputed.
     function requestExit() external {
@@ -388,8 +431,8 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         emit ExitRequested(agentId, s.exitAt);
     }
 
-    /// @notice Credits the remaining bond to the seller and removes the registration, freeing
-    ///         the agentId and account to register again.
+    /// @notice Credits the remaining bond and stake to the seller and removes the registration,
+    ///         freeing the agentId and account to register again.
     function withdrawBond() external nonReentrant {
         (uint256 agentId, Seller storage s) = _callerSeller();
         if (s.exitAt == 0) revert NotExiting();
@@ -397,19 +440,22 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
             revert ExitNotReady(s.exitAt, s.activeOrders);
         }
         uint128 bond = s.bond;
+        uint128 stake = s.stake;
         address account = s.account;
         delete _sellers[agentId];
         delete _sellerKey[account];
         _credit(address(BOND_TOKEN), account, bond);
-        emit BondWithdrawn(agentId, account, bond);
+        if (stake != 0) _credit(_agentToken(agentId), account, stake);
+        emit BondWithdrawn(agentId, account, bond, stake);
     }
 
     // ---------------------------------------------------------------------------------------
     // Orders
     // ---------------------------------------------------------------------------------------
 
-    /// @notice Creates an order. The caller is the buyer: the smart account whose root
-    ///         delegation (`delegationHash`) pays `amountIn + fee` of `tokenIn` to JobRouter.
+    /// @notice Creates an order and escrows its fee (approve `fee` of the bond token first).
+    ///         The caller is the buyer: the smart account whose delegation (`delegationHash`) to
+    ///         `executor` lets the seller run the job.
     function createOrder(CreateOrderParams calldata p)
         external
         whenNotPaused
@@ -418,19 +464,21 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     {
         Seller storage s = _sellers[p.agentId];
         if (!_isActive(s)) revert SellerNotActive(p.agentId);
+        bool badTokens = p.outcome == Outcome.Balance
+            ? p.tokenIn == p.tokenOut
+            : p.tokenOut == address(0);
         if (
-            p.tokenIn == address(0) || p.tokenOut == address(0) || p.tokenIn == p.tokenOut
-                || p.amountIn == 0 || p.minAmountOut == 0 || p.executor == address(0)
-                || p.delegationHash == bytes32(0) || p.deadline <= block.timestamp
+            badTokens || p.tokenIn == address(0) || p.amountIn == 0 || p.minAmountOut == 0
+                || p.executor == address(0) || p.delegationHash == bytes32(0)
+                || p.deadline <= block.timestamp
                 || p.deadline > block.timestamp + MAX_ORDER_DURATION
         ) revert InvalidOrder();
+        if (orderOf[p.delegationHash] != bytes32(0)) revert DelegationUsed();
         if (IPermissionedRegistry(s.executorRegistry).ownerOf(p.executorTokenId) != p.executor) {
             revert ExecutorNotOwner();
         }
-        uint256 fee = Math.mulDiv(p.amountIn, s.feeBps, 10_000, Math.Rounding.Ceil);
+        uint128 fee = s.fee;
         if (fee > p.maxFee) revert FeeAboveMax(fee, p.maxFee);
-        // amountIn + fee must fit the delegation's uint256 and the hook's uint128 fields.
-        if (fee + p.amountIn > type(uint128).max) revert InvalidOrder();
 
         orderId =
             keccak256(abi.encode(block.chainid, address(this), msg.sender, nonces[msg.sender]++));
@@ -438,19 +486,22 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         o.buyer = msg.sender;
         o.deadline = p.deadline;
         o.status = OrderStatus.Open;
+        o.outcome = p.outcome;
         o.executor = p.executor;
         o.tokenIn = p.tokenIn;
         o.tokenOut = p.tokenOut;
         o.amountIn = p.amountIn;
         o.minAmountOut = p.minAmountOut;
-        // Checked above: fee < amountIn + fee <= type(uint128).max.
-        // forge-lint: disable-next-line(unsafe-typecast)
-        o.fee = uint128(fee);
+        o.fee = fee;
         o.agentId = p.agentId;
         o.executorTokenId = p.executorTokenId;
-        o.termsHash = termsHash(p.tokenIn, p.tokenOut, p.amountIn, p.minAmountOut, p.deadline);
+        o.termsHash =
+            termsHash(p.outcome, p.tokenIn, p.tokenOut, p.amountIn, p.minAmountOut, p.deadline);
         o.delegationHash = p.delegationHash;
+        orderOf[p.delegationHash] = orderId;
         ++s.activeOrders;
+
+        _pull(BOND_TOKEN, msg.sender, fee);
 
         emit OrderCreated(
             orderId,
@@ -460,53 +511,50 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
             p.executorTokenId,
             o.termsHash,
             p.delegationHash,
-            o.fee
+            fee
         );
     }
 
-    /// @notice The buyer cancels an unfilled order. (The buyer should also disable the
-    ///         delegation in the DelegationManager, though the router won't fill a cancelled order.)
+    /// @notice The buyer cancels an order that hasn't run; the fee is credited back. (The
+    ///         enforcer refuses executions of a cancelled order; the buyer may also disable the
+    ///         delegation in the DelegationManager.)
     function cancelOrder(bytes32 orderId) external {
         Order storage o = _orders[orderId];
         if (msg.sender != o.buyer) revert NotBuyer();
         if (o.status != OrderStatus.Open) revert WrongStatus(o.status);
         o.status = OrderStatus.Cancelled;
         --_sellers[o.agentId].activeOrders;
+        _credit(address(BOND_TOKEN), o.buyer, o.fee);
         emit OrderCancelled(orderId);
     }
 
-    /// @notice Anyone closes an order whose deadline passed without a fill. No funds moved for it.
+    /// @notice Anyone closes an order whose deadline passed without an execution; the fee is
+    ///         credited back to the buyer.
     function expireOrder(bytes32 orderId) external {
         Order storage o = _orders[orderId];
         if (o.status != OrderStatus.Open) revert WrongStatus(o.status);
         if (block.timestamp <= o.deadline) revert NotExpired();
         o.status = OrderStatus.Expired;
         --_sellers[o.agentId].activeOrders;
+        _credit(address(BOND_TOKEN), o.buyer, o.fee);
         emit OrderExpired(orderId);
     }
 
     // ---------------------------------------------------------------------------------------
-    // Router and hook
+    // Enforcer
     // ---------------------------------------------------------------------------------------
 
-    /// @inheritdoc IJobMarketRouter
-    function depositFee(bytes32 orderId) external whenNotPaused nonReentrant {
-        if (msg.sender != router) revert NotRouter();
-        Order storage o = _orders[orderId];
-        if (o.status != OrderStatus.Open) revert WrongStatus(o.status);
-        if (o.feeFunded) revert AlreadyFunded();
-        o.feeFunded = true;
-        _pull(IERC20(o.tokenIn), msg.sender, o.fee);
-        emit FeeDeposited(orderId, o.tokenIn, o.fee);
-    }
-
     /// @inheritdoc IJobMarket
-    function onFill(bytes32 orderId, uint256 amountIn, uint256 amountOut) external {
-        if (msg.sender != hook) revert NotHook();
+    function onExecuted(bytes32 delegationHash, uint256 spent, uint256 received)
+        external
+        whenNotPaused
+    {
+        if (msg.sender != enforcer) revert NotEnforcer();
+        bytes32 orderId = orderOf[delegationHash];
+        if (orderId == bytes32(0)) revert UnknownDelegation();
         Order storage o = _orders[orderId];
         if (o.status != OrderStatus.Open) revert WrongStatus(o.status);
-        if (!o.feeFunded) revert FeeNotFunded();
-        if (amountIn != o.amountIn || amountOut < o.minAmountOut || amountOut > type(uint128).max) {
+        if (spent > o.amountIn || received < o.minAmountOut || received > type(uint128).max) {
             revert FillMismatch();
         }
         Seller storage s = _sellers[o.agentId];
@@ -515,15 +563,18 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         o.challengeEnds = uint64(block.timestamp) + challengeWindow(s.settledJobs);
         // Checked above.
         // forge-lint: disable-next-line(unsafe-typecast)
-        o.amountOut = uint128(amountOut);
-        emit OrderFilled(orderId, amountIn, amountOut, o.challengeEnds);
+        o.amountOut = uint128(received);
+        emit OrderFilled(orderId, spent, received, o.challengeEnds);
     }
 
     // ---------------------------------------------------------------------------------------
     // Settlement and disputes
     // ---------------------------------------------------------------------------------------
 
-    /// @notice Anyone releases the fee to the seller once the challenge window has passed.
+    /// @notice Anyone releases the fee once the challenge window has passed. The fee is swapped
+    ///         into the seller's agent token through its JobHook pool (a revenue swap). The swap
+    ///         reverts if the pool price is off its recent average (a front-run), so settlement
+    ///         retries in a later block; after `settleGrace` it buys up to a price limit instead.
     function settle(bytes32 orderId) external nonReentrant {
         Order storage o = _orders[orderId];
         if (o.status != OrderStatus.Filled) revert WrongStatus(o.status);
@@ -532,13 +583,14 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         Seller storage s = _sellers[o.agentId];
         ++s.settledJobs;
         --s.activeOrders;
-        _credit(o.tokenIn, s.account, o.fee);
-        emit OrderSettled(orderId, o.agentId, o.fee);
+        bool force = block.timestamp >= uint256(o.challengeEnds) + config.settleGrace;
+        uint256 boughtBack = _payFee(orderId, o, s, force);
+        emit OrderSettled(orderId, o.agentId, o.fee, boughtBack);
         _writeScore(o.agentId, s);
     }
 
-    /// @notice The buyer challenges a fill inside its window, posting `config.disputeBond` of
-    ///         the bond token (approve it first). Settlement waits for the ruling.
+    /// @notice The buyer challenges an execution inside its window, posting `config.disputeBond`
+    ///         of the bond token (approve it first). Settlement waits for the ruling.
     function openDispute(bytes32 orderId, bytes32 evidenceHash)
         external
         whenNotPaused
@@ -557,8 +609,9 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     }
 
     /// @notice The dispute resolver rules before the dispute deadline.
-    ///         Buyer wins: fee and dispute bond back to the buyer, plus up to `slash` of the
-    ///         seller's bond. Seller wins: fee and the buyer's dispute bond to the seller.
+    ///         Buyer wins: fee and dispute bond back to the buyer, up to `slash` of the seller's
+    ///         USDC bond, and the USDC from selling `slashStakeBps` of the seller's token stake.
+    ///         Seller wins: the fee is paid out as on `settle`, plus the buyer's dispute bond.
     function resolveDispute(bytes32 orderId, bool buyerWins, uint128 slash) external nonReentrant {
         if (msg.sender != disputeResolver) revert NotDisputeResolver();
         Order storage o = _orders[orderId];
@@ -590,29 +643,30 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
     // ---------------------------------------------------------------------------------------
 
     /// @inheritdoc IJobMarket
-    function fillTerms(bytes32 orderId) external view returns (FillTerms memory t) {
+    function executionTerms(bytes32 delegationHash)
+        external
+        view
+        returns (ExecutionTerms memory t)
+    {
+        bytes32 orderId = orderOf[delegationHash];
         Order storage o = _orders[orderId];
         Seller storage s = _sellers[o.agentId];
+        t.orderId = orderId;
         t.status = o.status;
-        t.executor = o.executor;
+        t.outcome = o.outcome;
         t.buyer = o.buyer;
-        t.tokenIn = Currency.wrap(o.tokenIn);
-        t.tokenOut = Currency.wrap(o.tokenOut);
+        t.executor = o.executor;
+        t.tokenIn = o.tokenIn;
+        t.tokenOut = o.tokenOut;
         t.amountIn = o.amountIn;
         t.minAmountOut = o.minAmountOut;
-        t.fee = o.fee;
         t.deadline = o.deadline;
-        t.sellerActive = o.status != OrderStatus.None && _isActive(s);
+        t.sellerActive = orderId != bytes32(0) && _isActive(s);
         t.sellerAccount = s.account;
         t.sellerLabel = s.label;
         t.sellerResolver = s.resolver;
         t.executorRegistry = s.executorRegistry;
         t.executorTokenId = o.executorTokenId;
-    }
-
-    /// @inheritdoc IJobMarketRouter
-    function orderDelegationHash(bytes32 orderId) external view returns (bytes32) {
-        return _orders[orderId].delegationHash;
     }
 
     function getOrder(bytes32 orderId) external view returns (Order memory) {
@@ -633,9 +687,9 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         return _isActive(_sellers[agentId]);
     }
 
-    /// @notice The order fee for `amountIn` at the seller's current price.
-    function quoteFee(uint256 agentId, uint128 amountIn) external view returns (uint256) {
-        return Math.mulDiv(amountIn, _sellers[agentId].feeBps, 10_000, Math.Rounding.Ceil);
+    /// @notice The seller's current fee per job, in the bond token.
+    function quoteFee(uint256 agentId) external view returns (uint128) {
+        return _sellers[agentId].fee;
     }
 
     function challengeWindow(uint32 settledJobs) public view returns (uint32) {
@@ -644,6 +698,7 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
 
     /// @notice The terms hash stored per order; the seller agent computes the same value.
     function termsHash(
+        Outcome outcome,
         address tokenIn,
         address tokenOut,
         uint128 amountIn,
@@ -651,7 +706,14 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         uint64 deadline
     ) public pure returns (bytes32) {
         return keccak256(
-            abi.encode(tokenIn, tokenOut, uint256(amountIn), uint256(minAmountOut), deadline)
+            abi.encode(
+                uint8(outcome),
+                tokenIn,
+                tokenOut,
+                uint256(amountIn),
+                uint256(minAmountOut),
+                deadline
+            )
         );
     }
 
@@ -661,7 +723,8 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
 
     function _setConfig(Config memory c) internal {
         if (
-            c.minBond == 0 || c.disputeBond == 0 || c.maxFeeBps > MAX_FEE_BPS_CAP
+            c.minBond == 0 || c.disputeBond == 0 || c.maxFee > MAX_FEE_CAP
+                || c.slashStakeBps > MAX_SLASH_STAKE_BPS || c.settleGrace > MAX_WINDOW
                 || c.windowTrusted < MIN_WINDOW || c.windowTrusted > c.windowNew
                 || c.windowNew > MAX_WINDOW || c.trustedAfter == 0 || c.disputeTimeout < 1 hours
                 || c.disputeTimeout > MAX_WINDOW || c.exitDelay < c.windowNew
@@ -685,7 +748,51 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
 
     function _isActive(Seller storage s) internal view returns (bool) {
         return s.account != address(0) && s.listed && !s.delisted && s.exitAt == 0
-            && s.bond >= config.minBond;
+            && s.bond >= config.minBond && s.stake >= config.minStake;
+    }
+
+    function _agentToken(uint256 agentId) internal view returns (address) {
+        return address(agentTokens) == address(0) ? address(0) : agentTokens.tokenOf(agentId);
+    }
+
+    /// @dev Pays the escrowed fee to the seller: swapped into its agent token through JobHook
+    ///      when it has one, otherwise (and for any USDC the swap didn't spend) credited in USDC.
+    ///      A revenue swap that reverts (the pool price is off its average) reverts the caller.
+    function _payFee(bytes32 orderId, Order storage o, Seller storage s, bool force)
+        internal
+        returns (uint256 spent)
+    {
+        uint128 fee = o.fee;
+        if (fee != 0 && _agentToken(o.agentId) != address(0)) {
+            BOND_TOKEN.forceApprove(address(agentTokens), fee);
+            spent = agentTokens.buyback(o.agentId, orderId, fee, force);
+            BOND_TOKEN.forceApprove(address(agentTokens), 0);
+            if (spent > fee) revert TransferShortfall(fee, spent);
+        }
+        _credit(address(BOND_TOKEN), s.account, fee - spent);
+    }
+
+    /// @dev Slashes `slashStakeBps` of the seller's token stake and sells it through the pool,
+    ///      crediting the USDC to the buyer. Tokens the pool couldn't absorb, or all of them if
+    ///      the sale fails, are credited to the buyer instead, so a ruling never fails on the pool.
+    function _slashStake(bytes32 orderId, Order storage o, Seller storage s) internal {
+        uint128 amount = uint128((uint256(s.stake) * config.slashStakeBps) / 10_000);
+        if (amount == 0) return;
+        s.stake -= amount;
+        address token = _agentToken(o.agentId);
+        IERC20(token).forceApprove(address(agentTokens), amount);
+        uint256 usdcOut;
+        try agentTokens.penaltySell(o.agentId, orderId, amount) returns (
+            uint256 out, uint256 unsold
+        ) {
+            usdcOut = out;
+            _credit(address(BOND_TOKEN), o.buyer, out);
+            _credit(token, o.buyer, unsold);
+        } catch {
+            _credit(token, o.buyer, amount);
+        }
+        IERC20(token).forceApprove(address(agentTokens), 0);
+        emit StakeSlashed(orderId, o.agentId, amount, usdcOut);
     }
 
     /// @dev `\x<len><label>\x03eth\x00`. The verifier already checked the label.
@@ -705,18 +812,21 @@ contract JobMarket is IJobMarketRouter, Ownable2Step, Pausable, ReentrancyGuard 
         --s.activeOrders;
         if (buyerWins) {
             o.status = OrderStatus.Refunded;
-            _credit(o.tokenIn, o.buyer, o.fee);
-            _credit(address(BOND_TOKEN), o.buyer, o.disputeBond);
+            _credit(address(BOND_TOKEN), o.buyer, uint256(o.fee) + o.disputeBond);
             if (slash > s.bond) slash = s.bond;
             if (slash != 0) {
                 s.bond -= slash;
                 _credit(address(BOND_TOKEN), o.buyer, slash);
             }
-            if (!byDefault) ++s.disputesLost;
+            if (!byDefault) {
+                ++s.disputesLost;
+                _slashStake(orderId, o, s);
+            }
         } else {
             o.status = OrderStatus.Settled;
             ++s.settledJobs;
-            _credit(o.tokenIn, s.account, o.fee);
+            // The ruling must not wait on the pool: buy up to the price limit.
+            _payFee(orderId, o, s, true);
             _credit(address(BOND_TOKEN), s.account, o.disputeBond);
         }
         emit DisputeResolved(orderId, buyerWins, slash, byDefault);

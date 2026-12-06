@@ -105,7 +105,15 @@ contract MockUserRegistry {
     }
 }
 
-/// @dev The buyer's smart account: runs calls for the (mock) DelegationManager only.
+/// @dev ERC-7579 execution (delegation-framework src/utils/Types.sol).
+struct MockExecution {
+    address target;
+    uint256 value;
+    bytes callData;
+}
+
+/// @dev The buyer's smart account: runs single or batch executions for the (mock)
+///      DelegationManager only, like a DeleGator's `executeFromExecutor`.
 contract MockSmartAccount {
     address public immutable DELEGATION_MANAGER;
 
@@ -113,8 +121,21 @@ contract MockSmartAccount {
         DELEGATION_MANAGER = delegationManager;
     }
 
-    function executeFromExecutor(address target, uint256 value, bytes calldata data) external {
+    receive() external payable {}
+
+    function executeFromExecutor(bytes32 mode, bytes calldata data) external {
         require(msg.sender == DELEGATION_MANAGER, "not DM");
+        if (mode[0] == 0x01) {
+            MockExecution[] memory calls = abi.decode(data, (MockExecution[]));
+            for (uint256 i; i < calls.length; ++i) {
+                _call(calls[i].target, calls[i].value, calls[i].callData);
+            }
+        } else {
+            _call(address(bytes20(data[:20])), uint256(bytes32(data[20:52])), data[52:]);
+        }
+    }
+
+    function _call(address target, uint256 value, bytes memory data) internal {
         (bool ok, bytes memory ret) = target.call{value: value}(data);
         if (!ok) {
             assembly {
@@ -124,30 +145,23 @@ contract MockSmartAccount {
     }
 }
 
-/// @dev DelegationManager stand-in with the checks JobRouter relies on: the caller is the leaf's
-///      delegate, the chain links by authority, nothing is disabled, each delegation redeems once
-///      (like a LimitedCalls(1) caveat), and an optional cap on the ERC-20 transfer amount (like
-///      ERC20TransferAmountEnforcer). The root delegator's account runs the single execution.
-///      Caveat enforcers themselves are covered by the Sepolia fork test.
+/// @dev DelegationManager stand-in with the parts JobMarketEnforcer relies on: the caller is the
+///      leaf's delegate, nothing is disabled, each delegation redeems once (like LimitedCalls(1)),
+///      and every caveat's `beforeHook` runs before the execution and `afterHook` after it, with
+///      the delegation hash, root delegator and redeemer. The root delegator's account runs the
+///      execution. The framework's own enforcers are covered by the Sepolia fork test.
 contract MockDelegationManager {
     bytes32 public constant ROOT_AUTHORITY = bytes32(type(uint256).max);
 
     mapping(bytes32 => bool) public disabledDelegations;
     mapping(bytes32 => bool) public used;
-    mapping(bytes32 => uint256) public maxTransfer;
 
     error NotDelegate();
-    error BrokenChain();
     error Disabled();
     error AlreadyUsed();
-    error AmountTooHigh();
 
     function disable(bytes32 h) external {
         disabledDelegations[h] = true;
-    }
-
-    function setMaxTransfer(bytes32 h, uint256 amount) external {
-        maxTransfer[h] = amount;
     }
 
     function getDelegationHash(Delegation calldata d) public pure returns (bytes32) {
@@ -156,10 +170,6 @@ contract MockDelegationManager {
                 d.delegate, d.delegator, d.authority, keccak256(abi.encode(d.caveats)), d.salt
             )
         );
-    }
-
-    function getDomainHash() external pure returns (bytes32) {
-        return keccak256("mock");
     }
 
     function redeemDelegations(
@@ -171,32 +181,35 @@ contract MockDelegationManager {
             permissionContexts.length == 1 && modes.length == 1 && executionCallDatas.length == 1,
             "batch"
         );
-        require(modes[0] == bytes32(0), "mode");
         Delegation[] memory chain = abi.decode(permissionContexts[0], (Delegation[]));
-        if (chain[0].delegate != msg.sender) revert NotDelegate();
-        for (uint256 i; i < chain.length; ++i) {
-            bytes32 h = this.getDelegationHash(chain[i]);
-            if (disabledDelegations[h]) revert Disabled();
-            if (used[h]) revert AlreadyUsed();
-            used[h] = true;
-            bytes32 expectedAuthority =
-                i + 1 < chain.length ? this.getDelegationHash(chain[i + 1]) : ROOT_AUTHORITY;
-            if (chain[i].authority != expectedAuthority) revert BrokenChain();
-            if (i + 1 < chain.length && chain[i + 1].delegate != chain[i].delegator) {
-                revert BrokenChain();
-            }
-        }
+        require(chain.length == 1, "root only");
+        Delegation memory d = chain[0];
+        if (d.delegate != msg.sender) revert NotDelegate();
+        bytes32 h = this.getDelegationHash(d);
+        if (disabledDelegations[h]) revert Disabled();
+        if (used[h]) revert AlreadyUsed();
+        used[h] = true;
 
-        bytes calldata exec = executionCallDatas[0];
-        address target = address(bytes20(exec[:20]));
-        uint256 value = uint256(bytes32(exec[20:52]));
-        bytes calldata data = exec[52:];
-        bytes32 rootHash = this.getDelegationHash(chain[chain.length - 1]);
-        uint256 cap = maxTransfer[rootHash];
-        if (cap != 0) {
-            (, uint256 amount) = abi.decode(data[4:], (address, uint256));
-            if (amount > cap) revert AmountTooHigh();
+        for (uint256 i; i < d.caveats.length; ++i) {
+            IMockEnforcer(d.caveats[i].enforcer).beforeHook(
+                d.caveats[i].terms, d.caveats[i].args, modes[0], executionCallDatas[0], h,
+                d.delegator, msg.sender
+            );
         }
-        MockSmartAccount(chain[chain.length - 1].delegator).executeFromExecutor(target, value, data);
+        MockSmartAccount(payable(d.delegator)).executeFromExecutor(modes[0], executionCallDatas[0]);
+        for (uint256 i = d.caveats.length; i > 0; --i) {
+            IMockEnforcer(d.caveats[i - 1].enforcer).afterHook(
+                d.caveats[i - 1].terms, d.caveats[i - 1].args, modes[0], executionCallDatas[0], h,
+                d.delegator, msg.sender
+            );
+        }
     }
+}
+
+interface IMockEnforcer {
+    function beforeHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
+        external;
+
+    function afterHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
+        external;
 }

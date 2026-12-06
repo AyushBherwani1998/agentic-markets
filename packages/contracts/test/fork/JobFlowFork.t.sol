@@ -14,13 +14,16 @@ import {PoolModifyLiquidityTest} from "v4-core/test/PoolModifyLiquidityTest.sol"
 import {Currency} from "v4-core/types/Currency.sol";
 import {PoolKey} from "v4-core/types/PoolKey.sol";
 
+import {AgentTokens} from "../../src/AgentTokens.sol";
+import {DemoVault} from "../../src/DemoVault.sol";
 import {JobHook} from "../../src/JobHook.sol";
 import {JobHookRecords} from "../../src/JobHookRecords.sol";
 import {JobMarket} from "../../src/JobMarket.sol";
-import {JobRouter} from "../../src/JobRouter.sol";
+import {JobMarketEnforcer, Execution} from "../../src/JobMarketEnforcer.sol";
+import {JobSwapAdapter} from "../../src/JobSwapAdapter.sol";
 import {SellerVerifier} from "../../src/SellerVerifier.sol";
 import {Caveat, Delegation, IDelegationManager} from "../../src/interfaces/IDelegationManager.sol";
-import {IJobMarket, IJobMarketRouter} from "../../src/interfaces/IJobMarket.sol";
+import {IJobMarket} from "../../src/interfaces/IJobMarket.sol";
 import {IIdentityRegistry} from "../../src/interfaces/IERC8004.sol";
 import {
     Grant,
@@ -46,10 +49,11 @@ interface IWETH {
     function deposit() external payable;
 }
 
-/// @notice The whole job on a Sepolia fork, against the real deployed infrastructure: Uniswap v4
-///         PoolManager, MetaMask DelegationManager and caveat enforcers, a MetaMask Hybrid smart
-///         account as the buyer, ENSv2 names, resolvers and registries, ERC-8004 identity, and
-///         Circle USDC / WETH. Only our contracts are new. Nothing is broadcast.
+/// @notice The whole v2 job on a Sepolia fork, against the real deployed infrastructure: Uniswap
+///         v4 PoolManager, MetaMask DelegationManager and its caveat enforcers (ERC20BalanceChange,
+///         Timestamp, LimitedCalls, Redeemer), a MetaMask Hybrid smart account as the buyer,
+///         ENSv2 names, resolvers and registries, ERC-8004 identity, and Circle USDC / WETH. Only
+///         our contracts are new. Nothing is broadcast.
 ///
 ///   SEPOLIA_RPC_URL=... forge test --match-path test/fork/JobFlowFork.t.sol -vv
 ///
@@ -59,11 +63,12 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     IDelegationManager constant DM = IDelegationManager(JobHookSepolia.DELEGATION_MANAGER);
     IERC20 constant USDC = IERC20(JobHookSepolia.USDC);
     IERC20 constant WETH = IERC20(JobHookSepolia.WETH);
+    bytes32 constant BATCH = bytes32(uint256(1) << 248);
 
     uint128 constant AMOUNT_IN = 100e6; // 100 USDC
-    uint128 constant MIN_OUT = 0.03e18; // pool seeded at 3,000 USDC/ETH, so ~0.0332 WETH
-    uint16 constant FEE_BPS = 30;
-    uint128 constant FEE = 0.3e6;
+    uint128 constant MIN_OUT = 0.03e18; // venue pool seeded at 3,000 USDC/ETH, so ~0.0332 WETH
+    uint128 constant FEE = 0.5e6; // 0.50 USDC per job
+    uint128 constant MIN_STAKE = 10_000_000e18;
 
     EnsConfig internal cfg;
     string internal label;
@@ -82,9 +87,14 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     JobHookRecords internal records;
     SellerVerifier internal verifier;
     JobMarket internal market;
-    JobRouter internal router;
+    AgentTokens internal agentTokens;
     JobHook internal hook;
-    PoolKey internal key;
+    JobMarketEnforcer internal enforcer;
+    JobSwapAdapter internal adapter;
+    DemoVault internal vault;
+    IERC20 internal agentToken;
+    PoolKey internal venue; // an ordinary hookless USDC/WETH pool
+    uint256 internal salt;
 
     function setUp() public {
         if (block.chainid != EnsSepolia.CHAIN_ID) {
@@ -98,7 +108,7 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         _deployJobHook();
         _onboardSeller();
         _createBuyerAndExecutor();
-        _createPool();
+        _createVenue();
     }
 
     // ---------------------------------------------------------------------------------------
@@ -106,68 +116,66 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     // ---------------------------------------------------------------------------------------
 
     function test_fork_fullJob() public {
-        (bytes32 orderId, bytes memory ctx) = _order(_caveats(AMOUNT_IN + FEE), 1);
+        (bytes32 orderId, bytes memory ctx) = _order(_caveats(AMOUNT_IN, MIN_OUT));
         uint256 buyerUsdc = USDC.balanceOf(buyer);
+        _redeem(ctx, _swapCalls(AMOUNT_IN));
 
-        vm.prank(executor);
-        uint256 out = router.fill(orderId, key, ctx);
-        console2.log("buyer received WETH (wei):", out);
+        JobMarket.Order memory o = market.getOrder(orderId);
+        console2.log("buyer received WETH (wei):", o.amountOut);
+        assertEq(uint8(o.status), uint8(IJobMarket.OrderStatus.Filled));
+        assertEq(USDC.balanceOf(buyer), buyerUsdc - AMOUNT_IN, "buyer paid the amount");
+        assertEq(WETH.balanceOf(buyer), o.amountOut, "output delivered to the buyer");
+        assertGe(o.amountOut, MIN_OUT, "outcome respected");
 
-        assertEq(USDC.balanceOf(buyer), buyerUsdc - AMOUNT_IN - FEE, "buyer paid amount + fee");
-        assertEq(WETH.balanceOf(buyer), out, "output delivered to the buyer");
-        assertGe(out, MIN_OUT, "limit respected");
-        assertEq(USDC.balanceOf(address(router)), 0, "router keeps nothing");
-        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
-
-        vm.warp(market.getOrder(orderId).challengeEnds);
+        vm.warp(o.challengeEnds);
+        uint256 sellerTokens = agentToken.balanceOf(seller);
+        uint256 supply = agentToken.totalSupply();
         market.settle(orderId);
-        uint256 sellerUsdc = USDC.balanceOf(seller);
-        vm.prank(seller);
-        market.claim(address(USDC));
-        assertEq(USDC.balanceOf(seller), sellerUsdc + FEE, "seller paid the fee");
+        (uint128 revenueUsdc,, uint128 burned, uint64 revenueSwaps,) = hook.stats(agentId);
+        assertEq(revenueUsdc, FEE, "fee bought the agent token");
+        assertEq(revenueSwaps, 1);
+        assertEq(supply - agentToken.totalSupply(), burned, "part of it burned");
+        assertGt(agentToken.balanceOf(seller), sellerTokens, "the rest paid to the seller");
 
         string memory name = string.concat(label, ".eth");
-        assertEq(
-            verifier.readText(address(mainResolver), name, "jobhook.fills"),
-            "1",
-            "score record on ENS"
-        );
+        assertEq(verifier.readText(address(mainResolver), name, "jobhook.fills"), "1");
         assertEq(verifier.readText(address(mainResolver), name, "jobhook.score"), "100");
     }
 
-    function test_fork_realEnforcerRejectsAnUnderfundedDelegation() public {
-        // The buyer's ERC20TransferAmount cap covers the notional but not the fee.
-        (bytes32 orderId, bytes memory ctx) = _order(_caveats(AMOUNT_IN), 2);
-        vm.prank(executor);
+    function test_fork_vaultJob() public {
+        Caveat[] memory c = _caveats(AMOUNT_IN, 0);
+        (bytes32 orderId, bytes memory ctx) = _order(c, IJobMarket.Outcome.VaultValue, AMOUNT_IN - 1);
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN)));
+        calls[1] = Execution(address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, buyer)));
+        _redeem(ctx, abi.encode(calls));
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
+        assertGe(vault.convertToAssets(vault.balanceOf(buyer)), AMOUNT_IN - 1);
+    }
+
+    function test_fork_realBalanceCaveatRejectsOverspend() public {
+        // The order allows 100 USDC, but the buyer's own ERC20BalanceChange caveat caps the USDC
+        // leaving their account at 50: the framework's enforcer stops the execution.
+        (bytes32 orderId, bytes memory ctx) = _order(_caveats(50e6, MIN_OUT));
         vm.expectRevert();
-        router.fill(orderId, key, ctx);
+        _redeem(ctx, _swapCalls(AMOUNT_IN));
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Open));
     }
 
     function test_fork_delegationIsSingleUse() public {
-        // LimitedCalls(1): even a second order recording the same delegation can't reuse it.
-        Caveat[] memory caveats = _caveats(AMOUNT_IN + FEE);
-        (bytes32 first, bytes memory ctx) = _order(caveats, 3);
-        vm.prank(executor);
-        router.fill(first, key, ctx);
-
-        Delegation[] memory chain = abi.decode(ctx, (Delegation[]));
-        JobMarket.CreateOrderParams memory p = _params(DM.getDelegationHash(chain[0]));
-        vm.prank(buyer);
-        bytes32 second = market.createOrder(p);
-        vm.prank(executor);
+        (, bytes memory ctx) = _order(_caveats(AMOUNT_IN, MIN_OUT));
+        _redeem(ctx, _swapCalls(AMOUNT_IN));
         vm.expectRevert();
-        router.fill(second, key, ctx);
+        _redeem(ctx, _swapCalls(AMOUNT_IN));
     }
 
-    function test_fork_killSwitchUnregisterStopsTheFill() public {
-        (bytes32 orderId, bytes memory ctx) = _order(_caveats(AMOUNT_IN + FEE), 4);
+    function test_fork_killSwitchUnregisterStopsTheExecution() public {
+        (, bytes memory ctx) = _order(_caveats(AMOUNT_IN, MIN_OUT));
         // The buyer revokes the executor's ENS subname with the role the seller granted.
         vm.prank(buyer);
         executorRegistry.unregister(executorTokenId);
-        vm.prank(executor);
         vm.expectRevert();
-        router.fill(orderId, key, ctx);
+        _redeem(ctx, _swapCalls(AMOUNT_IN));
     }
 
     // ---------------------------------------------------------------------------------------
@@ -190,28 +198,59 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
             JobMarket.Config({
                 minBond: 10e6,
                 disputeBond: 5e6,
-                maxFeeBps: 500,
-                windowNew: 1 days,
-                windowTrusted: 1 hours,
+                maxFee: 100e6,
+                minStake: MIN_STAKE,
+                slashStakeBps: 5_000,
+                settleGrace: 1 hours,
+                windowNew: 10 minutes,
+                windowTrusted: 10 minutes,
                 trustedAfter: 10,
-                disputeTimeout: 2 days,
-                exitDelay: 2 days
+                disputeTimeout: 1 days,
+                exitDelay: 1 days
             })
         );
-        router = new JobRouter(POOL_MANAGER, IJobMarketRouter(address(market)), DM);
+        agentTokens = new AgentTokens(POOL_MANAGER, USDC, address(market), -391_400);
         address hookAddress = address(
-            uint160(Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG) | (uint160(0x4a0b) << 144)
+            uint160(
+                Hooks.BEFORE_INITIALIZE_FLAG | Hooks.BEFORE_SWAP_FLAG | Hooks.AFTER_SWAP_FLAG
+                    | Hooks.AFTER_SWAP_RETURNS_DELTA_FLAG
+            ) | (uint160(0x4a0b) << 144)
         );
         deployCodeTo(
             "JobHook.sol:JobHook",
-            abi.encode(POOL_MANAGER, address(market), address(router), EnsSepolia.ETH_REGISTRY),
+            abi.encode(
+                POOL_MANAGER,
+                address(agentTokens),
+                owner,
+                JobHook.Params({
+                    baseFee: 10_000,
+                    revenueFee: 3_000,
+                    surgeFee: 100_000,
+                    maxDeviationBps: 300,
+                    burnBps: 3_000,
+                    protocolBps: 500,
+                    treasury: owner
+                })
+            ),
             hookAddress
         );
         hook = JobHook(hookAddress);
+        agentTokens.setHook(IHooks(hookAddress));
+        enforcer = new JobMarketEnforcer(
+            owner, IJobMarket(address(market)), address(DM), IPermissionedRegistry(EnsSepolia.ETH_REGISTRY)
+        );
+        adapter = new JobSwapAdapter(POOL_MANAGER);
+        vault = new DemoVault(USDC, "Demo Vault", "dv", 500, owner);
+
         vm.startPrank(owner);
-        market.setHook(address(hook));
-        market.setRouter(address(router));
+        market.setEnforcer(address(enforcer));
+        market.setAgentTokens(address(agentTokens));
         records.setMarket(address(market));
+        enforcer.setAllowedCall(address(adapter), JobSwapAdapter.swapExactIn.selector, true);
+        enforcer.setApprovedSpender(address(adapter), true);
+        enforcer.setAllowedCall(address(vault), vault.deposit.selector, true);
+        enforcer.setApprovedSpender(address(vault), true);
+        enforcer.addVault(address(vault));
         vm.stopPrank();
     }
 
@@ -247,7 +286,10 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         deal(address(USDC), seller, 100e6);
         USDC.approve(address(market), 10e6);
         market.registerSeller(agentId, label, address(mainResolver), address(executorRegistry));
-        market.listService(FEE_BPS);
+        agentToken = IERC20(agentTokens.launch(agentId, "Fork Agent", "FORK"));
+        agentToken.approve(address(market), MIN_STAKE);
+        market.addStake(MIN_STAKE);
+        market.listService(FEE);
         vm.stopPrank();
         console2.log("seller:", cfg.parentName, "agentId:", agentId);
     }
@@ -320,18 +362,19 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         assertEq(executorRegistry.ownerOf(executorTokenId), executor);
     }
 
-    /// @dev USDC/WETH pool with JobHook at 3,000 USDC per ETH, seeded with liquidity.
-    function _createPool() internal {
-        key = PoolKey({
+    /// @dev An ordinary hookless USDC/WETH pool at 3,000 USDC per ETH (an unused fee tier, so it
+    ///      is fresh on the fork), seeded with liquidity: one venue among many.
+    function _createVenue() internal {
+        venue = PoolKey({
             currency0: Currency.wrap(address(USDC)), // 0x1c7D… < 0xfFf9…
             currency1: Currency.wrap(address(WETH)),
-            fee: 3000,
+            fee: 3001,
             tickSpacing: 60,
-            hooks: IHooks(address(hook))
+            hooks: IHooks(address(0))
         });
         // price = WETH wei per USDC unit = 1e18 / (3000 * 1e6)
         uint160 sqrtPrice = uint160(Math.sqrt(FullMath.mulDiv(1e12, 1 << 192, 3000)));
-        POOL_MANAGER.initialize(key, sqrtPrice);
+        POOL_MANAGER.initialize(venue, sqrtPrice);
         int24 tick = TickMath.getTickAtSqrtPrice(sqrtPrice);
         int24 lower = ((tick - 6000) / 60) * 60;
         int24 upper = ((tick + 6000) / 60) * 60;
@@ -343,7 +386,7 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         USDC.approve(address(lp), type(uint256).max);
         WETH.approve(address(lp), type(uint256).max);
         lp.modifyLiquidity(
-            key,
+            venue,
             IPoolManager.ModifyLiquidityParams({
                 tickLower: lower, tickUpper: upper, liquidityDelta: 1e15, salt: 0
             }),
@@ -355,42 +398,49 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     // Orders and delegations
     // ---------------------------------------------------------------------------------------
 
-    /// @dev The order caveats from docs/design.md 5.2, enforced by the real enforcers.
-    function _caveats(uint256 cap) internal view returns (Caveat[] memory c) {
-        c = new Caveat[](7);
-        c[0] = Caveat(JobHookSepolia.ALLOWED_TARGETS_ENFORCER, abi.encodePacked(address(USDC)), "");
+    /// @dev The hire delegation's caveats (docs/design-v2.md), enforced by the real framework
+    ///      enforcers plus JobMarketEnforcer: USDC out of the buyer's account at most `maxSpend`,
+    ///      WETH in at least `minGain` (skipped when 0), before the deadline, once, by the executor.
+    function _caveats(uint256 maxSpend, uint256 minGain) internal view returns (Caveat[] memory c) {
+        c = new Caveat[](minGain == 0 ? 5 : 6);
+        c[0] = Caveat(address(enforcer), "", "");
         c[1] = Caveat(
-            JobHookSepolia.ALLOWED_METHODS_ENFORCER, abi.encodePacked(IERC20.transfer.selector), ""
-        );
-        // transfer(address to, …): `to` (offset 4) must be the router.
-        c[2] = Caveat(
-            JobHookSepolia.ALLOWED_CALLDATA_ENFORCER,
-            abi.encodePacked(uint256(4), abi.encode(address(router))),
+            JobHookSepolia.ERC20_BALANCE_CHANGE_ENFORCER,
+            abi.encodePacked(true, address(USDC), buyer, maxSpend),
             ""
         );
-        c[3] = Caveat(
-            JobHookSepolia.ERC20_TRANSFER_AMOUNT_ENFORCER, abi.encodePacked(address(USDC), cap), ""
-        );
-        c[4] = Caveat(
+        c[2] = Caveat(
             JobHookSepolia.TIMESTAMP_ENFORCER,
             abi.encodePacked(uint128(0), uint128(block.timestamp + 1 days)),
             ""
         );
-        c[5] = Caveat(JobHookSepolia.LIMITED_CALLS_ENFORCER, abi.encodePacked(uint256(1)), "");
-        c[6] = Caveat(JobHookSepolia.REDEEMER_ENFORCER, abi.encodePacked(address(router)), "");
+        c[3] = Caveat(JobHookSepolia.LIMITED_CALLS_ENFORCER, abi.encodePacked(uint256(1)), "");
+        c[4] = Caveat(JobHookSepolia.REDEEMER_ENFORCER, abi.encodePacked(executor), "");
+        if (minGain != 0) {
+            c[5] = Caveat(
+                JobHookSepolia.ERC20_BALANCE_CHANGE_ENFORCER,
+                abi.encodePacked(false, address(WETH), buyer, minGain),
+                ""
+            );
+        }
     }
 
-    /// @dev Signs a root delegation buyer → router and creates the order recording it.
-    function _order(Caveat[] memory caveats, uint256 salt)
+    function _order(Caveat[] memory caveats) internal returns (bytes32, bytes memory) {
+        return _order(caveats, IJobMarket.Outcome.Balance, MIN_OUT);
+    }
+
+    /// @dev Signs a root delegation buyer → executor and creates the order recording it (the
+    ///      buyer's account escrows the fee).
+    function _order(Caveat[] memory caveats, IJobMarket.Outcome outcome, uint128 minOut)
         internal
         returns (bytes32 orderId, bytes memory ctx)
     {
         Delegation memory d = Delegation({
-            delegate: address(router),
+            delegate: executor,
             delegator: buyer,
             authority: DM.ROOT_AUTHORITY(),
             caveats: caveats,
-            salt: salt,
+            salt: ++salt,
             signature: ""
         });
         bytes32 h = DM.getDelegationHash(d);
@@ -401,27 +451,42 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         chain[0] = d;
         ctx = abi.encode(chain);
 
-        JobMarket.CreateOrderParams memory p = _params(h);
-        vm.prank(buyer);
-        orderId = market.createOrder(p);
-    }
-
-    function _params(bytes32 delegationHash)
-        internal
-        view
-        returns (JobMarket.CreateOrderParams memory)
-    {
-        return JobMarket.CreateOrderParams({
+        JobMarket.CreateOrderParams memory p = JobMarket.CreateOrderParams({
             agentId: agentId,
             executor: executor,
             executorTokenId: executorTokenId,
+            outcome: outcome,
             tokenIn: address(USDC),
-            tokenOut: address(WETH),
+            tokenOut: outcome == IJobMarket.Outcome.Balance ? address(WETH) : address(USDC),
             amountIn: AMOUNT_IN,
-            minAmountOut: MIN_OUT,
+            minAmountOut: minOut,
             deadline: uint64(block.timestamp + 1 days),
-            delegationHash: delegationHash,
+            delegationHash: h,
             maxFee: FEE
         });
+        vm.startPrank(buyer);
+        USDC.approve(address(market), FEE);
+        orderId = market.createOrder(p);
+        vm.stopPrank();
+    }
+
+    function _swapCalls(uint128 amountIn) internal view returns (bytes memory) {
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(adapter), amountIn)));
+        calls[1] = Execution(
+            address(adapter), 0, abi.encodeCall(JobSwapAdapter.swapExactIn, (venue, true, amountIn, 0, ""))
+        );
+        return abi.encode(calls);
+    }
+
+    function _redeem(bytes memory ctx, bytes memory executionData) internal {
+        bytes[] memory contexts = new bytes[](1);
+        contexts[0] = ctx;
+        bytes32[] memory modes = new bytes32[](1);
+        modes[0] = BATCH;
+        bytes[] memory executions = new bytes[](1);
+        executions[0] = executionData;
+        vm.prank(executor);
+        DM.redeemDelegations(contexts, modes, executions);
     }
 }

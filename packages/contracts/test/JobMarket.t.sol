@@ -29,10 +29,12 @@ contract JobMarketTest is JobStack {
         assertEq(s.account, seller);
         assertEq(s.bond, MIN_BOND);
         assertEq(s.label, LABEL);
-        assertEq(s.feeBps, FEE_BPS);
+        assertEq(s.fee, FEE);
+        assertEq(s.stake, MIN_STAKE);
         assertTrue(s.listed);
         assertTrue(market.isSellerActive(AGENT_ID));
         assertEq(usdc.balanceOf(address(market)), MIN_BOND);
+        assertEq(_agentToken().balanceOf(address(market)), MIN_STAKE);
         (bool registered, uint256 agentId) = market.sellerOf(seller);
         assertTrue(registered);
         assertEq(agentId, AGENT_ID);
@@ -173,8 +175,26 @@ contract JobMarketTest is JobStack {
     function test_feeAboveMaxIsRefused() public {
         _registerSeller();
         vm.prank(seller);
-        vm.expectRevert(abi.encodeWithSelector(JobMarket.FeeTooHigh.selector, uint16(501)));
-        market.listService(501);
+        vm.expectRevert(abi.encodeWithSelector(JobMarket.FeeTooHigh.selector, uint128(101e18)));
+        market.listService(101e18);
+    }
+
+    function test_stakeIsRequiredAndNeedsALaunchedToken() public {
+        vm.startPrank(seller);
+        usdc.approve(address(market), MIN_BOND);
+        market.registerSeller(AGENT_ID, LABEL, address(resolver), address(executorRegistry));
+        vm.expectRevert(JobMarket.NoAgentToken.selector);
+        market.addStake(1);
+        market.listService(FEE);
+        vm.stopPrank();
+        assertFalse(market.isSellerActive(AGENT_ID)); // listed and bonded, but not staked
+
+        vm.startPrank(seller);
+        agentTokens.launch(AGENT_ID, "Trader Agent", "TRADER");
+        _agentToken().approve(address(market), MIN_STAKE);
+        market.addStake(MIN_STAKE);
+        vm.stopPrank();
+        assertTrue(market.isSellerActive(AGENT_ID));
     }
 
     function test_unlistStopsNewOrders() public {
@@ -200,9 +220,11 @@ contract JobMarketTest is JobStack {
 
         vm.warp(exitAt);
         market.expireOrder(orderId); // the open order's deadline has passed
+        assertEq(market.claimable(address(usdc), address(buyer)), FEE); // fee refunded
         vm.prank(seller);
         market.withdrawBond();
         assertEq(market.claimable(address(usdc), seller), MIN_BOND);
+        assertEq(market.claimable(address(_agentToken()), seller), MIN_STAKE);
         (bool registered,) = market.sellerOf(seller);
         assertFalse(registered);
 
@@ -238,21 +260,30 @@ contract JobMarketTest is JobStack {
         JobMarket.Order memory o = market.getOrder(orderId);
         assertEq(o.buyer, address(buyer));
         assertEq(o.executor, executor);
-        assertEq(o.fee, 0.3e18);
+        assertEq(o.fee, FEE);
         assertEq(uint8(o.status), uint8(IJobMarket.OrderStatus.Open));
         // Same encoding as the seller agent's termsHash (packages/seller-sdk/src/agent/terms.ts).
         assertEq(
             o.termsHash,
             keccak256(
                 abi.encode(
-                    address(usdc), address(weth), uint256(AMOUNT_IN), uint256(MIN_OUT), o.deadline
+                    uint8(0),
+                    address(usdc),
+                    address(weth),
+                    uint256(AMOUNT_IN),
+                    uint256(MIN_OUT),
+                    o.deadline
                 )
             )
         );
         assertEq(market.getSeller(AGENT_ID).activeOrders, 1);
         assertEq(market.nonces(address(buyer)), 1);
+        // The fee is escrowed at creation.
+        assertEq(usdc.balanceOf(address(market)), MIN_BOND + FEE);
+        assertEq(market.orderOf(o.delegationHash), orderId);
 
-        IJobMarket.FillTerms memory t = market.fillTerms(orderId);
+        IJobMarket.ExecutionTerms memory t = market.executionTerms(o.delegationHash);
+        assertEq(t.orderId, orderId);
         assertTrue(t.sellerActive);
         assertEq(t.sellerLabel, LABEL);
         assertEq(t.executorTokenId, EXECUTOR_TOKEN_ID);
@@ -263,20 +294,20 @@ contract JobMarketTest is JobStack {
         // packages/seller-sdk/test/abi.test.ts pins the same value.
         assertEq(
             market.termsHash(
+                IJobMarket.Outcome.Balance,
                 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238,
                 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14,
                 100_000_000,
                 30_000_000_000_000_000,
                 1_800_000_000
             ),
-            0xcd1cda5d6c6d4bd4b895044202305593f8e4f0d3c0a0c1da0b30d05f937b3539
+            0x0f9a0984c12a945d8770dde28f3fd04739012de4bbe88a54d63059b7a4e342b2
         );
     }
 
-    function test_feeRoundsUp() public {
+    function test_feeIsFlat() public {
         _registerSeller();
-        assertEq(market.quoteFee(AGENT_ID, 1), 1); // 30 bps of 1 wei rounds up to 1
-        assertEq(market.quoteFee(AGENT_ID, 10_000), 30);
+        assertEq(market.quoteFee(AGENT_ID), FEE);
     }
 
     function test_createOrderValidation() public {
@@ -303,10 +334,29 @@ contract JobMarketTest is JobStack {
         bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(1)));
         bad.maxFee = 1;
         _expectCreateFails(
-            bad, abi.encodeWithSelector(JobMarket.FeeAboveMax.selector, uint256(0.3e18), uint128(1))
+            bad, abi.encodeWithSelector(JobMarket.FeeAboveMax.selector, uint256(FEE), uint128(1))
         );
-        bad = _params(type(uint128).max, MIN_OUT, bytes32(uint256(1)));
+        bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(1)));
+        bad.outcome = IJobMarket.Outcome.VaultValue;
+        bad.tokenOut = address(0); // a vault outcome needs the vaults' asset
         _expectCreateFails(bad, abi.encodeWithSelector(JobMarket.InvalidOrder.selector));
+        bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(1)));
+        bad.tokenIn = address(0); // the buyer spends an ERC-20
+        _expectCreateFails(bad, abi.encodeWithSelector(JobMarket.InvalidOrder.selector));
+
+        // Native ETH out and a vault deposit (tokenIn == the vaults' asset) are both fine.
+        bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(1)));
+        bad.tokenOut = address(0);
+        _create(bad);
+        bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(2)));
+        bad.outcome = IJobMarket.Outcome.VaultValue;
+        bad.tokenOut = address(usdc);
+        _create(bad);
+        // One order per delegation.
+        bad = _params(AMOUNT_IN, MIN_OUT, bytes32(uint256(2)));
+        vm.prank(address(buyer));
+        usdc.approve(address(market), FEE);
+        _expectCreateFails(bad, abi.encodeWithSelector(JobMarket.DelegationUsed.selector));
     }
 
     function test_onlyBuyerCancelsAndOnlyAfterDeadlineExpires() public {
@@ -320,16 +370,35 @@ contract JobMarketTest is JobStack {
         vm.prank(address(buyer));
         market.cancelOrder(orderId);
         assertEq(market.getSeller(AGENT_ID).activeOrders, 0);
+        assertEq(market.claimable(address(usdc), address(buyer)), FEE); // fee refunded
         vm.expectRevert(
             abi.encodeWithSelector(JobMarket.WrongStatus.selector, IJobMarket.OrderStatus.Cancelled)
         );
         market.expireOrder(orderId);
     }
 
-    function test_fillTermsOfUnknownOrderIsInactive() public view {
-        IJobMarket.FillTerms memory t = market.fillTerms(bytes32(uint256(123)));
+    function test_executionTermsOfUnknownDelegationAreEmpty() public view {
+        IJobMarket.ExecutionTerms memory t = market.executionTerms(bytes32(uint256(123)));
+        assertEq(t.orderId, bytes32(0));
         assertEq(uint8(t.status), uint8(IJobMarket.OrderStatus.None));
         assertFalse(t.sellerActive);
+    }
+
+    function test_onlyTheEnforcerReportsExecutions() public {
+        _registerSeller();
+        (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
+        bytes32 h = market.getOrder(orderId).delegationHash;
+        vm.expectRevert(JobMarket.NotEnforcer.selector);
+        market.onExecuted(h, AMOUNT_IN, MIN_OUT);
+        vm.prank(address(enforcer));
+        vm.expectRevert(JobMarket.UnknownDelegation.selector);
+        market.onExecuted(bytes32(uint256(7)), AMOUNT_IN, MIN_OUT);
+        vm.startPrank(address(enforcer));
+        vm.expectRevert(JobMarket.FillMismatch.selector);
+        market.onExecuted(h, AMOUNT_IN + 1, MIN_OUT);
+        vm.expectRevert(JobMarket.FillMismatch.selector);
+        market.onExecuted(h, AMOUNT_IN, MIN_OUT - 1);
+        vm.stopPrank();
     }
 
     // ---------------------------------------------------------------------------------------
@@ -339,12 +408,22 @@ contract JobMarketTest is JobStack {
     function test_disputeBuyerWinsWithSlash() public {
         bytes32 orderId = _filledOrder();
         _openDispute(orderId);
+        // Someone bought the token first, so the pool has USDC to buy the slashed stake.
+        usdc.mint(stranger, 50e18);
+        _trade(stranger, true, 50e18);
         vm.prank(owner); // the default dispute resolver
         market.resolveDispute(orderId, true, 4e18);
 
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Refunded));
-        // Fee back, dispute bond back, plus the slash, all in claimable USDC.
-        assertEq(market.claimable(address(usdc), address(buyer)), 0.3e18 + DISPUTE_BOND + 4e18);
+        // Fee back, dispute bond back, the USDC slash and the stake's sale, all claimable USDC.
+        (, uint128 penaltyUsdc,,, uint64 penaltySwaps) = hook.stats(AGENT_ID);
+        assertGt(penaltyUsdc, 0);
+        assertEq(penaltySwaps, 1);
+        assertEq(
+            market.claimable(address(usdc), address(buyer)),
+            FEE + DISPUTE_BOND + 4e18 + penaltyUsdc
+        );
+        assertEq(market.getSeller(AGENT_ID).stake, MIN_STAKE / 2);
         assertEq(market.getSeller(AGENT_ID).bond, MIN_BOND - 4e18);
         assertEq(market.getSeller(AGENT_ID).disputesLost, 1);
         assertFalse(market.isSellerActive(AGENT_ID)); // bond now below the minimum
@@ -358,16 +437,21 @@ contract JobMarketTest is JobStack {
         vm.prank(owner);
         market.resolveDispute(orderId, true, type(uint128).max);
         assertEq(market.getSeller(AGENT_ID).bond, 0);
-        assertEq(market.claimable(address(usdc), address(buyer)), 0.3e18 + DISPUTE_BOND + MIN_BOND);
+        // The pool had no USDC yet, so the slashed stake couldn't sell: the buyer gets the tokens.
+        assertEq(market.claimable(address(usdc), address(buyer)), FEE + DISPUTE_BOND + MIN_BOND);
+        assertEq(market.claimable(address(_agentToken()), address(buyer)), MIN_STAKE / 2);
     }
 
     function test_disputeSellerWins() public {
         bytes32 orderId = _filledOrder();
         _openDispute(orderId);
+        uint256 tokensBefore = _agentToken().balanceOf(seller);
         vm.prank(owner);
         market.resolveDispute(orderId, false, 1e18); // slash ignored when the seller wins
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
-        assertEq(market.claimable(address(usdc), seller), 0.3e18 + DISPUTE_BOND);
+        // The fee bought the agent token for the seller; the dispute bond is paid in USDC.
+        assertEq(market.claimable(address(usdc), seller), DISPUTE_BOND);
+        assertGt(_agentToken().balanceOf(seller), tokensBefore);
         assertEq(market.getSeller(AGENT_ID).bond, MIN_BOND);
         assertEq(market.getSeller(AGENT_ID).settledJobs, 1);
     }
@@ -385,8 +469,9 @@ contract JobMarketTest is JobStack {
 
         market.finalizeDispute(orderId);
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Refunded));
-        assertEq(market.claimable(address(usdc), address(buyer)), 0.3e18 + DISPUTE_BOND);
+        assertEq(market.claimable(address(usdc), address(buyer)), FEE + DISPUTE_BOND);
         assertEq(market.getSeller(AGENT_ID).bond, MIN_BOND);
+        assertEq(market.getSeller(AGENT_ID).stake, MIN_STAKE); // no slash by default
         assertEq(market.getSeller(AGENT_ID).disputesLost, 0);
     }
 
@@ -424,7 +509,9 @@ contract JobMarketTest is JobStack {
         vm.expectEmit(true, false, false, false, address(market));
         emit JobMarket.ScoreRecordsFailed(AGENT_ID);
         market.settle(orderId);
-        assertEq(market.claimable(address(usdc), seller), 0.3e18);
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
+        (uint128 revenueUsdc,,,,) = hook.stats(AGENT_ID);
+        assertEq(revenueUsdc, FEE);
     }
 
     function test_claimNothingReverts() public {
@@ -436,12 +523,12 @@ contract JobMarketTest is JobStack {
     // Admin
     // ---------------------------------------------------------------------------------------
 
-    function test_hookAndRouterAreSetOnce() public {
+    function test_enforcerAndAgentTokensAreSetOnce() public {
         vm.startPrank(owner);
         vm.expectRevert(JobMarket.AlreadySet.selector);
-        market.setHook(stranger);
+        market.setEnforcer(stranger);
         vm.expectRevert(JobMarket.AlreadySet.selector);
-        market.setRouter(stranger);
+        market.setAgentTokens(stranger);
         vm.stopPrank();
     }
 
@@ -468,7 +555,10 @@ contract JobMarketTest is JobStack {
 
     function test_configBounds() public {
         JobMarket.Config memory c = defaultConfig();
-        c.maxFeeBps = 1_001;
+        c.maxFee = market.MAX_FEE_CAP() + 1;
+        _expectBadConfig(c);
+        c = defaultConfig();
+        c.slashStakeBps = 10_001;
         _expectBadConfig(c);
         c = defaultConfig();
         c.windowTrusted = c.windowNew + 1;
@@ -494,11 +584,10 @@ contract JobMarketTest is JobStack {
         vm.prank(address(buyer));
         vm.expectRevert(Pausable.EnforcedPause.selector);
         market.createOrder(_params(AMOUNT_IN, MIN_OUT, bytes32(uint256(1))));
-        // Settlement and claims still work while paused.
+        // Settlement still works while paused.
         vm.warp(block.timestamp + WINDOW_NEW);
         market.settle(orderId);
-        vm.prank(seller);
-        market.claim(address(usdc));
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
     }
 
     function test_ownershipIsTwoStep() public {
