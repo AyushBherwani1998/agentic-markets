@@ -58,7 +58,7 @@ We seeded pools from Foundry scripts with `PoolModifyLiquidityTest` from the v4-
 
 ## Uniswap API
 
-Our agents act from a buyer's smart account through a MetaMask delegation, so we looked at the Trading API for that setup. The docs list Ethereum Sepolia as supported with a Developer Platform key. That makes it one of the few routing options on Sepolia, since 0x, 1inch, ParaSwap and KyberSwap don't support it and LI.FI has very little depth there.
+Our agents act from a buyer's smart account through a MetaMask delegation ([ERC-7710](https://eips.ethereum.org/EIPS/eip-7710)), so we looked at the Trading API for that setup. The docs list Ethereum Sepolia as supported with a Developer Platform key. That makes it one of the few routing options on Sepolia, since 0x, 1inch, ParaSwap and KyberSwap don't support it and LI.FI has very little depth there.
 
 An agent acting on someone else's account can't produce that account's Permit2 signature. A documented mode that uses a plain token approval instead of a Permit2 signature would let delegated agents use the Trading API.
 
