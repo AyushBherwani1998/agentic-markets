@@ -21,7 +21,7 @@ import {
 import { formatStatus, JOBHOOK_STATUS_KEY, type ExecutorStatus } from "./log-protocol.ts";
 import type { StoredDelegation } from "./delegation.ts";
 import type { AgentLogger } from "./logs.ts";
-import type { ExecutorRecord, OrderRecord, Store } from "./store.ts";
+import type { ExecutorRecord, MandateRecord, MandateStatus, OrderRecord, Store } from "./store.ts";
 import { termsHash, type OrderTerms } from "./terms.ts";
 
 /**
@@ -41,6 +41,12 @@ export const orderKey = (orderId: Hex, field: "status" | "permission" | "logHash
   `jobhook.order.${orderId.toLowerCase()}.${field}`;
 
 const MAX_GENERATIONS = 10;
+/** JobMandates.MAX_DURATION: the longest mandate. */
+export const MAX_MANDATE_SECONDS = 90n * 24n * 60n * 60n;
+
+/** Text record key for one mandate on the executor's subname. */
+export const mandateKey = (mandateId: Hex, field: "status" | "permission") =>
+  `jobhook.mandate.${mandateId.toLowerCase()}.${field}`;
 const buyerRegistrarAbi = parseAbi(["function nameOf(address account) view returns (string)"]);
 const addrAbi = parseAbi(["function addr(bytes32 node) view returns (address)"]);
 
@@ -232,17 +238,19 @@ const max = (a: bigint, b: bigint) => (a > b ? a : b);
  *   3. grant ROLE_UNREGISTER on the token to the buyer (and JobMarket): the kill switch
  *   4. first time only: addr, jobhook.parent, jobhook.buyer, jobhook.log, jobhook.status
  *   5. read the token ID (role grants and re-registration change it)
+ * Without `terms` (a mandate hire) the name should outlive the longest mandate (90 days) plus the
+ * grace period; a live name that can't be renewed is kept, and attach checks the mandate's end.
  */
-export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms: OrderTerms): Promise<ExecutorRecord> {
+export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms?: OrderTerms): Promise<ExecutorRecord> {
   return serialized(async () => {
     const now = (await ctx.publicClient.getBlock()).timestamp;
-    if (terms.deadline <= now) throw new Error("Order deadline is in the past");
+    if (terms && terms.deadline <= now) throw new Error("Order deadline is in the past");
     const slot = await findExecutorSlot(ctx, buyer, now);
     const { label, executor } = slot;
     const name = `${label}.${ctx.sellerName}`;
     const id = labelId(label);
     const reg = { address: ctx.executorRegistry, abi: registryAbi } as const;
-    const needed = terms.deadline + ctx.expiryGraceSeconds;
+    const needed = (terms ? terms.deadline : now + MAX_MANDATE_SECONDS) + ctx.expiryGraceSeconds;
 
     for (const old of slot.revoked) {
       const rec = ctx.store.executor(old.label);
@@ -261,10 +269,15 @@ export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms: Order
           functionName: "hasRootRoles",
           args: [RegistryRoles.ROLE_RENEW, ctx.signer.address],
         });
-        if (!canRenew) throw new Error(`${name} expires before this order's deadline and this registry can't renew it`);
-        const hash = await send(ctx, ctx.executorRegistry, encodeFunctionData({ abi: registryAbi, functionName: "renew", args: [id, needed] }), `Extend ${name}`);
-        expiry = needed;
-        void ctx.log.info(`Extended ${name} to cover the new order`, { txHash: hash });
+        if (canRenew) {
+          const hash = await send(ctx, ctx.executorRegistry, encodeFunctionData({ abi: registryAbi, functionName: "renew", args: [id, needed] }), `Extend ${name}`);
+          expiry = needed;
+          void ctx.log.info(`Extended ${name} to cover the new ${terms ? "order" : "mandate"}`, { txHash: hash });
+        } else if (terms) {
+          throw new Error(`${name} expires before this order's deadline and this registry can't renew it`);
+        } else {
+          void ctx.log.warn(`${name} expires at ${expiry} and this registry can't renew it: a mandate must end before then`);
+        }
       }
     } else {
       expiry = max(needed, now + ctx.executorTtlSeconds);
@@ -317,10 +330,11 @@ export function spawnExecutor(ctx: ExecutorContext, buyer: Address, terms: Order
       tokenId: tokenId.toString(),
       status: "active",
       orders: known?.orders ?? {},
-      lastTermsHash: termsHash(terms),
+      mandates: known?.mandates,
+      lastTermsHash: terms ? termsHash(terms) : known?.lastTermsHash,
       createdAt: known?.createdAt ?? Date.now(),
     };
-    await ctx.store.putTerms(terms);
+    if (terms) await ctx.store.putTerms(terms);
     await ctx.store.put(record);
     return record;
   });
@@ -392,3 +406,55 @@ export function anchorLogHash(ctx: ExecutorContext, label: string, orderId: Hex,
     await ctx.store.put({ ...rec, orders: { ...rec.orders, [orderId.toLowerCase()]: order } });
   });
 }
+
+/**
+ * After JobMandates.createMandate (verified by the caller): record the mandate's delegation on the
+ * executor and publish it (`jobhook.mandate.<id>.permission` and `.status` = active).
+ */
+export function attachMandate(ctx: ExecutorContext, label: string, mandate: Omit<MandateRecord, "status" | "attachedAt" | "runs" | "lastRun" | "feeCollected"> & Partial<MandateRecord>) {
+  return serialized(async () => {
+    const rec = ctx.store.executor(label);
+    if (!rec) throw new Error(`Unknown executor ${label}`);
+    const id = mandate.mandateId.toLowerCase();
+    const known = rec.mandates?.[id];
+    if (!known) {
+      const hash = await resolverWrite(ctx, rec.name, [
+        [mandateKey(mandate.mandateId, "permission"), mandate.delegationHash],
+        [mandateKey(mandate.mandateId, "status"), "active"],
+      ]);
+      void ctx.log.action(`Mandate attached to ${rec.name}; managing it until ${new Date(Number(mandate.ends) * 1000).toISOString()}`, { orderId: mandate.mandateId, txHash: hash });
+    }
+    const record: MandateRecord = {
+      status: "active",
+      runs: 0,
+      lastRun: "0",
+      feeCollected: "0",
+      attachedAt: Date.now(),
+      ...known,
+      ...mandate,
+    };
+    const next: ExecutorRecord = { ...rec, mandates: { ...rec.mandates, [id]: record } };
+    await ctx.store.put(next);
+    return { executor: next, mandate: record };
+  });
+}
+
+/** Updates the stored mandate (runs, fees, status). A status change is also written to `jobhook.mandate.<id>.status`. */
+export function updateMandate(ctx: ExecutorContext, label: string, mandateId: Hex, patch: Partial<MandateRecord>, detail?: string) {
+  return serialized(async () => {
+    const rec = ctx.store.executor(label);
+    const cur = rec?.mandates?.[mandateId.toLowerCase()];
+    if (!rec || !cur) throw new Error(`Unknown mandate ${mandateId} on ${label}`);
+    if (patch.status && patch.status !== cur.status) {
+      const value = formatMandateStatus(patch.status, detail);
+      const hash = await resolverWrite(ctx, rec.name, [[mandateKey(mandateId, "status"), value]]);
+      void ctx.log.info(`${rec.name} mandate ${mandateId.slice(0, 10)}… status: ${value}`, { orderId: mandateId, txHash: hash });
+    }
+    const next = { ...cur, ...patch };
+    await ctx.store.put({ ...rec, mandates: { ...rec.mandates, [mandateId.toLowerCase()]: next } });
+    return next;
+  });
+}
+
+const formatMandateStatus = (status: MandateStatus, detail?: string) =>
+  detail ? `${status} ${detail.replace(/\s+/g, " ").trim().slice(0, 200)}` : status;

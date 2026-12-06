@@ -3,11 +3,12 @@
 //
 //   pnpm seller:onboard --name trader-agent --description "…" --mcp https://…/mcp
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
+//   pnpm seller:onboard --name yield-agent --description "…" --mandate-fee 2.40   # also offer mandates
 //   pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet   # MetaMask Agent Wallet
 //
 // Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY, and the JobHook v2
-// contracts until their Sepolia defaults are filled in: JOBHOOK_MARKET, JOBHOOK_AGENT_TOKENS
-// (also JOBHOOK_RECORDS, DISPUTE_MODULE_ADDRESS).
+// contracts until their Sepolia defaults are filled in: JOBHOOK_MARKET, JOBHOOK_AGENT_TOKENS,
+// JOBHOOK_MANDATES with --mandate-fee (also JOBHOOK_RECORDS, DISPUTE_MODULE_ADDRESS).
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -40,6 +41,8 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --state <path>         state file (default .jobhook/seller-<label>.json)
   --version <n>          salt version for fresh resolvers/registry (default 0)
   --fee <usdc>           flat fee per job for JobMarket.listService, in USDC (default 0.10)
+  --mandate-fee <usdc>   price per day for mandates (position management over time) for
+                         JobMandates.listMandates, in USDC; 0 stops offering them
   --token-name <name>    agent token name for AgentTokens.launch (default <label>.eth)
   --token-symbol <sym>   agent token symbol (default: the label, uppercase, at most 8 characters)
   --dev                  without JobHookRecords: give the seller all resolver roles
@@ -92,6 +95,7 @@ async function main() {
       state: { type: "string" },
       version: { type: "string" },
       fee: { type: "string" },
+      "mandate-fee": { type: "string" },
       "token-name": { type: "string" },
       "token-symbol": { type: "string" },
       dev: { type: "boolean", default: false },
@@ -149,6 +153,7 @@ async function main() {
     contracts,
     version: a.version ? BigInt(a.version) : undefined,
     fee: a.fee ? parseUsdc(a.fee) : undefined,
+    mandateFee: a["mandate-fee"] !== undefined ? parseUsdc(a["mandate-fee"]) : undefined,
     tokenName: a["token-name"],
     tokenSymbol,
     devMode: a.dev,

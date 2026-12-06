@@ -12,6 +12,7 @@ import {
   erc20Abi,
   ethRegistrarAbi,
   identityRegistryAbi,
+  jobMandatesAbi,
   jobMarketAbi,
   permissionedResolverAbi,
   registryAbi,
@@ -63,7 +64,8 @@ export type StepId =
   | "market.registerSeller"
   | "agent.launchToken"
   | "market.addStake"
-  | "market.listService";
+  | "market.listService"
+  | "mandates.list";
 
 /**
  * done: nothing to do. ready: `calls` can be sent now, in order.
@@ -114,6 +116,11 @@ export type PlanOptions = {
   bond?: bigint;
   /** Flat fee per job for JobMarket.listService, in USDC base units (6 decimals). Default 100_000 (0.10 USDC). */
   fee?: bigint;
+  /**
+   * Price per day for mandates (JobMandates.listMandates), in USDC base units. Unset: no mandate
+   * step (mandates stay as they are); 0 stops offering them.
+   */
+  mandateFee?: bigint;
   /** Agent token name for AgentTokens.launch. Default: the seller's ENS name. */
   tokenName?: string;
   /** Agent token symbol. Default: the ENS label, uppercase, letters and digits, at most 8 characters. */
@@ -455,12 +462,15 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
     launch: `AgentTokens.launch (${tokenName}, ${tokenSymbol})`,
     stake: "JobMarket.addStake (stake the agent token)",
     list: `JobMarket.listService (${formatUsdc(fee)} USDC per job)`,
+    mandates: `JobMandates.listMandates (${formatUsdc(opts.mandateFee ?? 0n)} USDC per day)`,
   };
+  const mandateFee = opts.mandateFee;
   const blockAll = (detail: string, from: "register" | "launch" = "register") => {
     if (from === "register") add({ id: "market.registerSeller", title: T.register, status: "blocked", detail });
     add({ id: "agent.launchToken", title: T.launch, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
     add({ id: "market.addStake", title: T.stake, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
     add({ id: "market.listService", title: T.list, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
+    if (mandateFee !== undefined) add({ id: "mandates.list", title: T.mandates, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
   };
   if (!isDeployed(c.jobMarket)) {
     blockAll("JobMarket v2 isn't deployed yet (set JOBHOOK_MARKET)");
@@ -522,6 +532,23 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
         detail: listed ? undefined : s.listed ? `re-price from ${formatUsdc(s.fee)} USDC` : undefined,
         calls: listed ? [] : [call(c.jobMarket, encodeFunctionData({ ...market, functionName: "listService", args: [fee] }))],
       });
+
+      // Mandates: a price per day on JobMandates (only when --mandate-fee is given).
+      if (mandateFee !== undefined) {
+        if (!isDeployed(c.jobMandates)) {
+          add({ id: "mandates.list", title: T.mandates, status: "blocked", detail: "JobMandates isn't deployed yet (set JOBHOOK_MANDATES)" });
+        } else {
+          const current = await client.readContract({ address: c.jobMandates, abi: jobMandatesAbi, functionName: "feePerDay", args: [registeredId] });
+          const done = current === mandateFee;
+          add({
+            id: "mandates.list",
+            title: T.mandates,
+            status: done ? "done" : "ready",
+            detail: done ? undefined : current > 0n ? `re-price from ${formatUsdc(current)} USDC per day` : undefined,
+            calls: done ? [] : [call(c.jobMandates, encodeFunctionData({ abi: jobMandatesAbi, functionName: "listMandates", args: [mandateFee] }))],
+          });
+        }
+      }
     } else if (!ensDone || agentId === undefined) {
       blockAll("after the identity and ENS steps");
     } else {

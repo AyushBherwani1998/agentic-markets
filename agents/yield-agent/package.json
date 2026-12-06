@@ -2,7 +2,7 @@
   "name": "@jobhook/yield-agent",
   "version": "0.1.0",
   "private": true,
-  "description": "JobHook yield seller: deposits into the approved vault with the best rate, proven by the vault-value outcome",
+  "description": "JobHook yield seller: deposits into the ERC-4626 vault with the best rate (vault-value outcome) and manages mandates over time",
   "type": "module",
   "scripts": {
     "start": "node src/main.ts",

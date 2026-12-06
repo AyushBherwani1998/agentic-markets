@@ -42,6 +42,7 @@ export const registryAbi = parseAbi([
   "function grantRoles(uint256 anyId, uint256 roleBitmap, address account) returns (bool)",
   "function hasRoles(uint256 anyId, uint256 roleBitmap, address account) view returns (bool)",
   "function getTokenId(uint256 anyId) view returns (uint256)",
+  "function ownerOf(uint256 tokenId) view returns (address)",
   "function latestOwnerOf(uint256 tokenId) view returns (address)",
   "function renew(uint256 anyId, uint64 newExpiry)",
 ]);
@@ -120,11 +121,67 @@ export const agentTokensAbi = parseAbi([
   "event AgentLaunched(uint256 indexed agentId, address indexed token, bytes32 indexed poolId, address payout, uint256 poolTokens, uint256 sellerTokens)",
 ]);
 
-/** JobMarketEnforcer: the hire delegation's caveat, and its venue registry. */
+/**
+ * JobMarketEnforcer: the caveat on every hire delegation. It has no venue registry: any contract
+ * may be called from the buyer's account (no ETH), and the result is checked. Its caveat terms are
+ * empty for a one-off JobMarket order and `0x01` for a JobMandates mandate.
+ */
 export const jobMarketEnforcerAbi = parseAbi([
-  "function vaults() view returns (address[])",
-  "function allowedCall(address target, bytes4 selector) view returns (bool)",
-  "function approvedSpender(address spender) view returns (bool)",
+  "function mandates() view returns (address)",
+  "function MARKET() view returns (address)",
+  "error CheckFailed(bytes32 orderId, uint8 check)",
+  "error SpentTooMuch(uint256 spent, uint128 amountIn)",
+  "error ReceivedTooLittle(uint256 received, uint128 minAmountOut)",
+  "error ValueNotAllowed()",
+  "error UnsupportedMode(bytes32 mode)",
+  "error BadTerms()",
+]);
+
+/** JobMarketEnforcer caveat terms for a mandate delegation. */
+export const MANDATE_CAVEAT_TERMS = "0x01" as const;
+
+/** JobMandates.Status, by position. */
+export const MANDATE_STATUS = ["None", "Active", "Cancelled"] as const;
+
+const mandateTuple =
+  "(address buyer, uint64 start, uint64 ends, address executor, uint64 cancelledAt, address asset, uint32 minInterval, uint32 runs, uint8 status, uint128 cap, uint128 maxLoss, uint128 lossUsed, uint128 fee, uint128 feeCollected, uint64 lastRun, uint64 lastCollect, uint256 agentId, uint256 executorTokenId, bytes32 delegationHash)";
+
+/**
+ * JobMandates (packages/contracts/src/JobMandates.sol): position management over time. A seller
+ * lists a price per day; a buyer creates a mandate whose delegation the seller redeems many times
+ * until it ends or is cancelled; the prepaid fee streams and anyone `collect`s the earned part.
+ */
+export const jobMandatesAbi = parseAbi([
+  "function listMandates(uint128 fee)",
+  "function feePerDay(uint256 agentId) view returns (uint128)",
+  "function quote(uint256 agentId, uint64 duration) view returns (uint256)",
+  `function getMandate(bytes32 mandateId) view returns (${mandateTuple})`,
+  "function mandateOf(address buyer, bytes32 delegationHash) view returns (bytes32)",
+  "function collectable(bytes32 mandateId) view returns (uint128)",
+  "function isActive(bytes32 mandateId) view returns (bool)",
+  "function agentRuns(uint256 agentId) view returns (uint256)",
+  "function claimable(address token, address account) view returns (uint256)",
+  "function nonces(address buyer) view returns (uint256)",
+  "function MIN_DURATION() view returns (uint64)",
+  "function MAX_DURATION() view returns (uint64)",
+  "function createMandate((uint256 agentId, address executor, uint256 executorTokenId, address asset, uint128 cap, uint128 maxLoss, uint64 ends, uint32 minInterval, bytes32 delegationHash, uint128 maxFee) p) returns (bytes32 mandateId)",
+  "function cancelMandate(bytes32 mandateId)",
+  "function collect(bytes32 mandateId)",
+  "function claim(address token)",
+  "event MandatesListed(uint256 indexed agentId, uint128 feePerDay)",
+  "event MandateCreated(bytes32 indexed mandateId, uint256 indexed agentId, address indexed buyer, address executor, uint256 executorTokenId, address asset, uint128 cap, uint128 maxLoss, uint64 ends, uint32 minInterval, bytes32 delegationHash, uint128 fee)",
+  "event MandateRun(bytes32 indexed mandateId, uint256 indexed agentId, uint256 valueBefore, uint256 valueAfter, uint128 lossUsed, uint32 runs)",
+  "event MandateCancelled(bytes32 indexed mandateId, uint128 refund)",
+  "event FeeCollected(bytes32 indexed mandateId, uint256 indexed agentId, uint128 amount, uint256 boughtBack)",
+  "event Claimed(address indexed token, address indexed account, uint256 amount)",
+  "error NotSeller()",
+  "error FeeTooHigh(uint128 feePerDay)",
+  "error NotActive(bytes32 mandateId)",
+  "error UnknownDelegation()",
+  "error TooSoon(uint64 nextRun)",
+  "error LossBudgetExceeded(uint256 lossUsed, uint128 maxLoss)",
+  "error NothingToCollect()",
+  "error NothingToClaim()",
 ]);
 
 const poolKeyTuple = "(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks)";
@@ -135,16 +192,22 @@ export const jobSwapAdapterAbi = parseAbi([
   "event Swapped(address indexed account, bytes32 indexed poolId, bool zeroForOne, uint256 amountIn, uint256 amountOut)",
 ]);
 
-/** DemoVault: a plain ERC-4626 vault with a displayed rate. */
+/** DemoVault: a plain ERC-4626 vault with a displayed rate (`apyBps`, DemoVault only). */
 export const demoVaultAbi = parseAbi([
   "function name() view returns (string)",
   "function asset() view returns (address)",
   "function apyBps() view returns (uint16)",
   "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
+  "function redeem(uint256 shares, address receiver, address owner) returns (uint256 assets)",
+  "function withdraw(uint256 assets, address receiver, address owner) returns (uint256 shares)",
   "function balanceOf(address account) view returns (uint256)",
   "function convertToAssets(uint256 shares) view returns (uint256)",
+  "function previewRedeem(uint256 shares) view returns (uint256)",
   "function maxDeposit(address receiver) view returns (uint256)",
 ]);
+
+/** Any ERC-4626 vault: what the enforcer values (`asset()`, `balanceOf`, `convertToAssets`). */
+export const erc4626Abi = demoVaultAbi;
 
 /** Uniswap v4 V4Quoter. Not a view: call it with eth_call (simulateContract). */
 export const v4QuoterAbi = parseAbi([

@@ -3,8 +3,8 @@ import { bestSwapRoute, describePool, swapCalls, type Strategy } from "@jobhook/
 /**
  * Your strategy. The buyer's delegation already enforces their terms on chain: at most
  * `amountIn` of tokenIn leaves their account, at least `minAmountOut` of tokenOut arrives,
- * before `deadline`, through registered venues only. So a strategy decides which orders to
- * take, when to act, and which calls to run from the buyer's account.
+ * before `deadline`. Any venue is allowed: the result is what's checked. So a strategy decides
+ * which orders to take, when to act, and which calls to run from the buyer's account.
  *
  * This one swaps as soon as the best pool (quoted across venues) meets the limit, and holds
  * while none does. Notes go to the signed activity log whenever they change, so keep them to

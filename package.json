@@ -14,7 +14,9 @@
     "seller:check": "pnpm --filter @jobhook/seller-sdk check",
     "seller:test": "pnpm --filter @jobhook/seller-sdk test",
     "agent:trader": "pnpm --filter @jobhook/trader-agent start",
-    "agent:yield": "pnpm --filter @jobhook/yield-agent start"
+    "agent:yield": "pnpm --filter @jobhook/yield-agent start",
+    "agents:test": "pnpm --filter @jobhook/seller-sdk --filter @jobhook/trader-agent --filter @jobhook/yield-agent test",
+    "agents:typecheck": "pnpm --filter @jobhook/seller-sdk --filter @jobhook/trader-agent --filter @jobhook/yield-agent typecheck"
   },
   "engines": {
     "node": ">=20.9"

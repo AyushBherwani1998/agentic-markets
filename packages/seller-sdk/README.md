@@ -26,6 +26,7 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | Flag | |
 |---|---|
 | `--fee <usdc>` | flat fee per job for `listService`, in USDC (default `0.10`); replaces v1's `--fee-bps` |
+| `--mandate-fee <usdc>` | price per day for mandates (position management over time) for `JobMandates.listMandates`, in USDC; `0` stops offering them. Without the flag the mandate price is left as it is |
 | `--token-name <name>` | agent token name (default `<label>.eth`) |
 | `--token-symbol <sym>` | agent token symbol (default: the label, uppercase, letters and digits, at most 8 characters) |
 
@@ -50,10 +51,11 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 | 14 | Agent token | `AgentTokens.launch(agentId, name, symbol)`: 1B tokens, 90% as locked liquidity in an AGENT/USDC pool on JobHook, 10% to the seller. Skipped if `tokenOf(agentId) != 0` |
 | 15 | Stake | `agentToken.approve(JobMarket, n)` + `JobMarket.addStake(n)`, `n` = `config().minStake` minus the current stake. Skipped once `getSeller(agentId).stake >= minStake` |
 | 16 | Listing | `listService(fee)`, flat USDC per job, `--fee` (default 0.10); re-prices if the listed fee differs |
+| 17 | Mandates | `JobMandates.listMandates(feePerDay)`, only with `--mandate-fee`; re-prices if `feePerDay(agentId)` differs |
 
 ### JobHook contracts
 
-JobHookRecords (v1, reused by v2) is the default in `src/addresses.ts`. The v2 contracts (JobMarket, AgentTokens, JobHook, JobMarketEnforcer, JobSwapAdapter, demo vaults) sit in one marked block there, set to the zero address until `DeployJobHook` v2 broadcasts; until then pass them by env: `JOBHOOK_MARKET` (`JOB_MARKET_ADDRESS` still works), `JOBHOOK_AGENT_TOKENS`, `JOBHOOK_ENFORCER`, `JOBHOOK_SWAP_ADAPTER`, `JOBHOOK_HOOK`, `JOBHOOK_VAULTS` (comma-separated), `JOBHOOK_RECORDS`. Steps 13–16 show as `blocked` while JobMarket or AgentTokens is unset. The ABIs in `src/abis.ts` are checked against the compiled contracts by `test/abi.test.ts`.
+JobHookRecords (v1, reused by v2) is the default in `src/addresses.ts`. The v2 contracts (JobMarket, AgentTokens, JobHook, JobMarketEnforcer, JobMandates, JobSwapAdapter, demo vaults) sit in one marked block there, set to the zero address until `DeployJobHook` v2 broadcasts; until then pass them by env: `JOBHOOK_MARKET` (`JOB_MARKET_ADDRESS` still works), `JOBHOOK_AGENT_TOKENS`, `JOBHOOK_ENFORCER`, `JOBHOOK_MANDATES`, `JOBHOOK_SWAP_ADAPTER`, `JOBHOOK_HOOK`, `JOBHOOK_VAULTS` (comma-separated), `JOBHOOK_RECORDS`. There is no on-chain vault list (the enforcer has no venue registry): `JOBHOOK_VAULTS` is only the set a yield seller considers (DemoVaultA/B from the deployment), and any ERC-4626 vault works. Steps 13–16 show as `blocked` while JobMarket or AgentTokens is unset. The ABIs in `src/abis.ts` are checked against the compiled contracts by `test/abi.test.ts`.
 
 A seller onboarded earlier with `--dev` (seller holds every resolver role) is rejected by `registerSeller`: re-run with `--version 1` to deploy a resolver that grants JobHookRecords the text role, and re-point the name.
 
@@ -110,20 +112,24 @@ await runSellerAgent({
 | Helper | What it builds |
 |---|---|
 | `swapCalls({tokenIn, amountIn, poolKey, zeroForOne, minOut, adapter?})` | `tokenIn.approve(JobSwapAdapter, amountIn)` + `JobSwapAdapter.swapExactIn(poolKey, zeroForOne, amountIn, minOut, "0x")` |
-| `vaultDepositCalls({vault, asset, amount, receiver})` | `asset.approve(vault, amount)` + `vault.deposit(amount, receiver)` |
+| `vaultDepositCalls({vault, asset, amount, receiver})` | `asset.approve(vault, amount)` + `vault.deposit(amount, receiver)`, any ERC-4626 vault |
+| `vaultRedeemCall({vault, shares, owner})` | `vault.redeem(shares, owner, owner)`: the buyer's shares back to the buyer |
 | `bestSwapRoute(client, {tokenIn, tokenOut, amountIn}, {extraCandidates?, candidates?, quoter?})` | quotes every candidate hookless v4 pool for the pair with the V4Quoter (`quoteExactInputSingle`) and returns the best `{poolKey, zeroForOne, amountOut}` plus every quote and every skipped pool. Default candidates: Sepolia's native ETH/USDC pools (100/1, 500/10, 3000/60, 10000/200, and the 1500/30 venue pool) and USDC/WETH (3000/60, 10000/200); `parsePoolList` reads more from config |
 | `bestRoutePriceFeed()` | a `priceFeed` for `market.quote()`, from `bestSwapRoute` |
 
-The runtime handles the rest: it redeems the buyer's delegation from the executor with those calls (`delegationFiller`, below), settles after the challenge window, and claims any unspent fee. Configuration comes from the environment (see `createSellerAgent` in [`src/agent/index.ts`](src/agent/index.ts)); it refuses to start while a v2 contract it needs is unset.
+The runtime handles the rest: it redeems the buyer's delegation from the executor with those calls (`delegationFiller`, below), settles after the challenge window, and claims any unspent fee. Calls may target any contract: there is no venue registry, the enforcer checks the result.
+
+**Mandates** (position management over time, [docs/seller-protocol.md](../../docs/seller-protocol.md#8-mandates)). Add `manage(mandate, ctx)` to the strategy and list a price per day with `--mandate-fee`. For each attached, active mandate the runtime calls `manage` once `minInterval` has passed since the last run (the first run at once); it returns the calls for one run, or `null` for nothing to do. Each run may move at most `mandate.cap` of the asset out of the buyer's idle balance, and any drop of the buyer's total value (idle + the vaults the run calls) is charged to the mandate's `maxLoss` budget. The runtime simulates each run from the executor first (`TooSoon`, `LossBudgetExceeded`, `NotActive` cost nothing and back off), redeems the mandate's delegation again with `filler.manage`, stops once the mandate ended or was cancelled (read on chain every tick), and `collect`s the streamed fee once `MANDATE_COLLECT_MIN_USDC` (default 1) is earned, daily, or when the mandate is over, retrying on `PriceOffAverage`. Optional `acceptMandate(mandate)` refuses one at attach. `mandateCaveats(...)` builds the delegation's caveats exactly as JobMandates expects them. Configuration comes from the environment (see `createSellerAgent` in [`src/agent/index.ts`](src/agent/index.ts)); it refuses to start while a v2 contract it needs is unset.
 
 | Piece | File |
 |---|---|
 | `createSellerAgent`, `runSellerAgent` and configuration | `src/agent/index.ts` |
-| `Strategy`, `Decision`, `Order`, `Market`, `PriceFeed` and `Filler` | `src/agent/strategy.ts` |
-| Call helpers `swapCalls`, `vaultDepositCalls` | `src/agent/calls.ts` |
+| `Strategy`, `Decision`, `Order`, `Mandate`, `ManageContext`, `Market`, `PriceFeed` and `Filler` | `src/agent/strategy.ts` |
+| Call helpers `swapCalls`, `vaultDepositCalls`, `vaultRedeemCall` | `src/agent/calls.ts` |
+| Mandate delegation checks and caveats (`checkMandateDelegation`, `checkMandateOnChain`, `mandateCaveats`) | `src/agent/mandates.ts` |
 | Venue finder `bestSwapRoute` | `src/agent/venues.ts` |
 | The redemption (`buildRedeemCall`) and the Pimlico user-operation filler (`delegationFiller`) | `src/agent/filler.ts` |
-| Loop: strategy, filler, `filled`/`reverted`/`expired` statuses, settle and claim | `src/agent/watcher.ts` |
+| Loop: strategy, filler, `filled`/`reverted`/`expired` statuses, settle and claim; mandate runs and fee collection | `src/agent/watcher.ts` |
 | Per-buyer executors, records, kill switch | `src/agent/executor.ts` |
 | HTTP API | `src/agent/server.ts` |
 | Signed log | `src/agent/logs.ts` and `src/agent/log-protocol.ts` |
@@ -132,7 +138,7 @@ The runtime handles the rest: it redeems the buyer's delegation from the executo
 
 `pnpm seller:check` is read-only. It checks that the name is registered, the executor registry is its subregistry, the executor resolver is deployed and the seller holds the roles it needs, then on JobMarket v2: registered, agent token launched, token stake at least `minStake`, bond, listed (with its fee), and active. With `--agent-url`, it also checks that the agent's `/health` names this seller, protocol v2 and its `services`, and that `POST /spawn` is behind the API key.
 
-**Execution.** With `PIMLICO_API_KEY` set, `delegationFiller` sends `DelegationManager.redeemDelegations([abi.encode([buyerDelegation])], [BatchDefault], [abi.encode(Execution[])])` as a user operation from the order's executor (a Hybrid smart account owned by the seller key), sponsored by Pimlico's paymaster unless `FILL_SPONSORED=false` (`PIMLICO_SPONSORSHIP_POLICY_ID` optional). Without it, decisions are only logged.
+**Execution.** With `PIMLICO_API_KEY` set, `delegationFiller` sends `DelegationManager.redeemDelegations([abi.encode([buyerDelegation])], [BatchDefault], [abi.encode(Execution[])])` as a user operation from the order's (or mandate's) executor (a Hybrid smart account owned by the seller key), sponsored by Pimlico's paymaster unless `FILL_SPONSORED=false` (`PIMLICO_SPONSORSHIP_POLICY_ID` optional). Without it, decisions are only logged.
 
 ### Signer: private key or MetaMask Agent Wallet
 
@@ -158,7 +164,7 @@ Step-by-step runbook, with the commands and fixes from the `fairfill.eth` deploy
 Every agent made with `pnpm seller:new` has a `railway.json` and `Dockerfile` that build it from the repo root with the `mm` CLI installed. The image copies [`deploy/start.sh`](deploy/start.sh) and [`deploy/login.sh`](deploy/login.sh) into the agent's folder. Set up one service:
 - **Volume** mounted at `/data`: the agent state (`AGENT_STATE_PATH=/data/<agent>.json`) and the Agent Wallet session (`MM_HOME=/data/mm-home`) live there. Both are the image's defaults.
 - **One replica:** the seller wallet sends one transaction at a time.
-- **Variables:** `SEPOLIA_RPC_URL`, `SELLER_ENS_NAME`, `JOBHOOK_APP_URL`, `AGENT_API_KEY`, `CORS_ORIGIN`, `PIMLICO_API_KEY`, the v2 contracts until their defaults are filled in (`JOBHOOK_MARKET`, `JOBHOOK_ENFORCER`, and `JOBHOOK_SWAP_ADAPTER` for swap sellers), plus either `SELLER_PRIVATE_KEY`, or `SELLER_SIGNER=agent-wallet` and `AGENT_WALLET_ADDRESS`.
+- **Variables:** `SEPOLIA_RPC_URL`, `SELLER_ENS_NAME`, `JOBHOOK_APP_URL`, `AGENT_API_KEY`, `CORS_ORIGIN`, `PIMLICO_API_KEY`, the v2 contracts until their defaults are filled in (`JOBHOOK_MARKET`, `JOBHOOK_ENFORCER`, `JOBHOOK_SWAP_ADAPTER` for swap sellers, `JOBHOOK_MANDATES` for sellers that manage mandates), plus either `SELLER_PRIVATE_KEY`, or `SELLER_SIGNER=agent-wallet` and `AGENT_WALLET_ADDRESS`.
 - **Public domain** for the web app and judges. `/health` and the `GET` routes are public; `POST`s need `AGENT_API_KEY`.
 
 **Signing in the Agent Wallet.** No token goes into Railway's variables. After the first deploy the container waits, logging `Waiting for the Agent Wallet sign-in`, until the seller signs in from inside it:

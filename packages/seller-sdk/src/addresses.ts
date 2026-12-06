@@ -32,11 +32,17 @@ export type SellerContracts = {
   agentTokens?: Address;
   /** The v2 Uniswap v4 hook on every agent-token pool. */
   jobHook?: Address;
-  /** JobMarketEnforcer: the caveat on every hire delegation, and the venue registry. */
+  /** JobMarketEnforcer: the caveat on every hire delegation (no venue registry: any call, result checked). */
   jobMarketEnforcer?: Address;
+  /** JobMandates: position management over time (streamed fee, delegation redeemed many times). */
+  jobMandates?: Address;
   /** JobSwapAdapter: the swap venue sellers call from the buyer's account. */
   jobSwapAdapter?: Address;
-  /** Approved ERC-4626 demo vaults (the enforcer's `vaults()` is the source of truth). */
+  /**
+   * ERC-4626 vaults a yield seller considers (config, env JOBHOOK_VAULTS): DemoVaultA/B from the
+   * deployment by default. There is no on-chain list: a seller may use any ERC-4626 vault, and
+   * the enforcer values every call target whose `asset()` is the order's asset.
+   */
   demoVaults?: Address[];
   disputeModule?: Address;
   // Third-party contracts the v2 job flow uses
@@ -70,6 +76,7 @@ export const sepoliaContracts: SellerContracts = {
   agentTokens: zeroAddress,
   jobHook: zeroAddress,
   jobMarketEnforcer: zeroAddress,
+  jobMandates: zeroAddress,
   jobSwapAdapter: zeroAddress,
   demoVaults: [],
   // ---------------------------------------------------------------------------------------
@@ -91,7 +98,7 @@ export const isDeployed = (a: Address | undefined | null): a is Address => !!a &
  * Env overrides for the v2 contracts, each under its JOBHOOK_* name (with the older
  * *_ADDRESS name as an alias where one existed):
  *   JOBHOOK_MARKET (JOB_MARKET_ADDRESS), JOBHOOK_AGENT_TOKENS, JOBHOOK_ENFORCER,
- *   JOBHOOK_SWAP_ADAPTER, JOBHOOK_HOOK, JOBHOOK_VAULTS (comma-separated),
+ *   JOBHOOK_MANDATES, JOBHOOK_SWAP_ADAPTER, JOBHOOK_HOOK, JOBHOOK_VAULTS (comma-separated),
  *   JOBHOOK_RECORDS (JOBHOOK_RECORDS_ADDRESS)
  * Unset or empty variables keep the default. Throws on a malformed address.
  */
@@ -110,6 +117,7 @@ export function v2ContractsFromEnv(env: Record<string, string | undefined>): Par
     jobMarket: one("JOBHOOK_MARKET", "JOB_MARKET_ADDRESS"),
     agentTokens: one("JOBHOOK_AGENT_TOKENS"),
     jobMarketEnforcer: one("JOBHOOK_ENFORCER"),
+    jobMandates: one("JOBHOOK_MANDATES"),
     jobSwapAdapter: one("JOBHOOK_SWAP_ADAPTER"),
     jobHook: one("JOBHOOK_HOOK"),
     jobHookRecords: one("JOBHOOK_RECORDS", "JOBHOOK_RECORDS_ADDRESS"),
@@ -132,6 +140,8 @@ const ENV_NAME: Partial<Record<keyof SellerContracts, string>> = {
   jobMarket: "JOBHOOK_MARKET",
   agentTokens: "JOBHOOK_AGENT_TOKENS",
   jobMarketEnforcer: "JOBHOOK_ENFORCER",
+  jobMandates: "JOBHOOK_MANDATES",
+  demoVaults: "JOBHOOK_VAULTS",
   jobSwapAdapter: "JOBHOOK_SWAP_ADAPTER",
   jobHook: "JOBHOOK_HOOK",
 };

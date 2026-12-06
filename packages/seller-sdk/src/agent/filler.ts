@@ -14,7 +14,10 @@ import { delegationManagerAbi, jobMarketAbi } from "../abis.ts";
 import { SEPOLIA_CHAIN_ID } from "../addresses.ts";
 import type { JobCall } from "./calls.ts";
 import { executorAccount, type ExecutorContext } from "./executor.ts";
-import type { Filler, Order } from "./strategy.ts";
+import type { Filler, Mandate, Order } from "./strategy.ts";
+
+/** What a redemption needs: an order or a mandate (its id only labels errors). */
+export type Redeemable = Pick<Order, "buyer" | "executor" | "executorName" | "executorSalt" | "delegation"> & { orderId?: Hex; mandateId?: Hex };
 
 export type DelegationFillerOptions = {
   /** Pimlico API key: bundler for the executor's user operation, and paymaster when sponsored. */
@@ -49,11 +52,15 @@ export const delegationManagerFor = (chainId: number = SEPOLIA_CHAIN_ID): Addres
  *   DelegationManager.redeemDelegations([abi.encode([buyerDelegation])], [BATCH], [abi.encode(Execution[])])
  * sent by the order's executor. The calls then run from the buyer's account, checked and
  * measured by JobMarketEnforcer. Always batch-encoded (the kit's encodeExecutionCalldata would
- * single-encode a one-call list, which a batch mode can't decode).
+ * single-encode a one-call list, which a batch mode can't decode). The same call serves a
+ * mandate run: the mandate's delegation is redeemed again on every run.
  */
-export function buildRedeemCall(order: Order, calls: JobCall[], delegationManager: Address = delegationManagerFor()): { to: Address; data: Hex } {
+export function buildRedeemCall(order: Redeemable, calls: JobCall[], delegationManager: Address = delegationManagerFor()): { to: Address; data: Hex } {
   const d = order.delegation;
-  if (!d) throw new FillNotPossible(`${order.executorName} has no signed delegation for order ${order.orderId}`);
+  if (!d) {
+    const what = order.mandateId ? `mandate ${order.mandateId}` : `order ${order.orderId}`;
+    throw new FillNotPossible(`${order.executorName} has no signed delegation for ${what}`);
+  }
   if (!isAddressEqual(d.delegate, order.executor)) {
     throw new FillNotPossible(`the delegation is to ${d.delegate}, not the order's executor ${order.executor}`);
   }
@@ -106,18 +113,27 @@ export function delegationFiller(ctx: ExecutorContext, opts: DelegationFillerOpt
     },
   });
 
+  const redeem = async (target: Redeemable, calls: JobCall[]) => {
+    const call = buildRedeemCall(target, calls, delegationManager);
+    const account = await executorAccount(ctx, target.executorSalt);
+    if (!isAddressEqual(account.address, target.executor)) {
+      throw new FillNotPossible(`executor ${target.executor} isn't the account at salt ${target.executorSalt} (${account.address})`);
+    }
+    const hash = await bundler.sendUserOperation({ account, calls: [{ ...call, value: 0n }] });
+    const receipt = await bundler.waitForUserOperationReceipt({ hash, timeout: (opts.timeoutSeconds ?? 120) * 1000 });
+    const txHash = receipt.receipt.transactionHash;
+    if (!receipt.success) throw new Error(`the execution reverted (tx ${txHash}${receipt.reason ? `: ${receipt.reason}` : ""})`);
+    return { txHash, logs: receipt.logs };
+  };
+
   return {
+    async manage(mandate: Mandate, calls: JobCall[]) {
+      const { txHash } = await redeem(mandate, calls);
+      return { txHash };
+    },
     async fill(order, calls) {
-      const call = buildRedeemCall(order, calls, delegationManager);
-      const account = await executorAccount(ctx, order.executorSalt);
-      if (!isAddressEqual(account.address, order.executor)) {
-        throw new FillNotPossible(`executor ${order.executor} isn't the account at salt ${order.executorSalt} (${account.address})`);
-      }
-      const hash = await bundler.sendUserOperation({ account, calls: [{ ...call, value: 0n }] });
-      const receipt = await bundler.waitForUserOperationReceipt({ hash, timeout: (opts.timeoutSeconds ?? 120) * 1000 });
-      const txHash = receipt.receipt.transactionHash;
-      if (!receipt.success) throw new Error(`the execution reverted (tx ${txHash}${receipt.reason ? `: ${receipt.reason}` : ""})`);
-      const filled = parseEventLogs({ abi: jobMarketAbi, eventName: "OrderFilled", logs: receipt.logs }).find(
+      const { txHash, logs } = await redeem(order, calls);
+      const filled = parseEventLogs({ abi: jobMarketAbi, eventName: "OrderFilled", logs }).find(
         (l) => l.args.orderId.toLowerCase() === order.orderId.toLowerCase(),
       );
       return { txHash, amountOut: filled?.args.amountOut };

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { test } from "node:test";
 import { toFunctionSelector, type Abi, type AbiFunction } from "viem";
-import { agentTokensAbi, demoVaultAbi, jobMarketAbi, jobMarketEnforcerAbi, jobSwapAdapterAbi } from "../src/abis.ts";
+import { agentTokensAbi, demoVaultAbi, jobMandatesAbi, jobMarketAbi, jobMarketEnforcerAbi, jobSwapAdapterAbi } from "../src/abis.ts";
 
 // The SDK's ABIs must match the compiled contracts (run `forge build` in packages/contracts
 // first; skipped when an artifact isn't there).
@@ -12,6 +12,7 @@ const cases: [string, Abi][] = [
   ["JobMarketEnforcer", jobMarketEnforcerAbi],
   ["JobSwapAdapter", jobSwapAdapterAbi],
   ["DemoVault", demoVaultAbi],
+  ["JobMandates", jobMandatesAbi],
 ];
 
 for (const [name, abi] of cases) {

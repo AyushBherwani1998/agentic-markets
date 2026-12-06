@@ -13,7 +13,7 @@ import { resolve } from "node:path";
 import { createPublicClient, getAddress, http, isAddress, type Address, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
 import { assertV2Deployed, contractsFromEnv, isDeployed, type SellerContracts } from "../addresses.ts";
-import { predictSellerContracts } from "../plan.ts";
+import { parseUsdc, predictSellerContracts } from "../plan.ts";
 import { signerFromEnv, type SellerSigner } from "../signer.ts";
 import type { ExecutorContext } from "./executor.ts";
 import { AgentLogger } from "./logs.ts";
@@ -28,13 +28,14 @@ export * from "./delegation.ts";
 export * from "./executor.ts";
 export * from "./filler.ts";
 export * from "./log-protocol.ts";
+export * from "./mandates.ts";
 export * from "./venues.ts";
 export { AgentLogger, type LogFields } from "./logs.ts";
-export { createAgentServer, SELLER_PROTOCOL_VERSION, type AgentServerOptions } from "./server.ts";
-export { Store, type ExecutorRecord, type OrderRecord } from "./store.ts";
+export { createAgentServer, mandateView, SELLER_PROTOCOL_VERSION, type AgentServerOptions } from "./server.ts";
+export { Store, type ExecutorRecord, type MandateRecord, type MandateStatus, type OrderRecord } from "./store.ts";
 export * from "./strategy.ts";
 export * from "./terms.ts";
-export { openOrders, Watcher, type WatcherOptions } from "./watcher.ts";
+export { mandateRevert, openMandates, openOrders, Watcher, type WatcherOptions } from "./watcher.ts";
 
 /** JobHookSubnameRegistrar on Sepolia (packages/contracts/deployments/sepolia/jobhook.eth.json). */
 export const SEPOLIA_BUYER_REGISTRAR: Address = "0x9fd40E89f4AA7D3384939355628B543a4f9407f1";
@@ -78,8 +79,10 @@ function envAddress(env: NodeJS.ProcessEnv, name: string): Address | undefined {
  *   AGENT_API_KEY, CORS_ORIGIN, PORT, AGENT_STATE_PATH, SPAWNS_PER_HOUR,
  *   EXECUTOR_TTL_SECONDS, EXECUTOR_EXPIRY_GRACE_SECONDS, SELLER_CONTRACTS_VERSION,
  *   BUYER_REGISTRAR_ADDRESS, AGENT_LOGS_ENABLED=false
- *   JOBHOOK_MARKET, JOBHOOK_ENFORCER, JOBHOOK_SWAP_ADAPTER, JOBHOOK_AGENT_TOKENS, JOBHOOK_VAULTS
- *                              v2 contract overrides; required while the Sepolia defaults are unset
+ *   JOBHOOK_MARKET, JOBHOOK_ENFORCER, JOBHOOK_MANDATES, JOBHOOK_SWAP_ADAPTER, JOBHOOK_AGENT_TOKENS,
+ *   JOBHOOK_VAULTS             v2 contract overrides; required while the Sepolia defaults are unset
+ *                              (JOBHOOK_MANDATES only for a strategy with manage())
+ *   MANDATE_COLLECT_MIN_USDC   collect a mandate's streamed fee once this much is earned (default 1)
  *   PIMLICO_API_KEY            turns on execution: the executor redeems the buyer's delegation in a
  *                              user operation (bundler, and paymaster unless FILL_SPONSORED=false);
  *                              PIMLICO_SPONSORSHIP_POLICY_ID
@@ -148,7 +151,13 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
           delegationManager: envAddress(env, "DELEGATION_MANAGER_ADDRESS"),
         })
       : undefined);
-  const watcher = new Watcher(ctx, { strategy: opts.strategy, priceFeed: opts.priceFeed, filler });
+  const watcher = new Watcher(ctx, {
+    strategy: opts.strategy,
+    priceFeed: opts.priceFeed,
+    filler,
+    collectMinUsdc: env.MANDATE_COLLECT_MIN_USDC ? parseUsdc(env.MANDATE_COLLECT_MIN_USDC) : undefined,
+    delegationManager: envAddress(env, "DELEGATION_MANAGER_ADDRESS"),
+  });
 
   return {
     ctx,
@@ -170,6 +179,9 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
           console.log(`  listening on http://localhost:${port}`);
           console.log(`  JobMarket ${contracts.jobMarket}, enforcer ${contracts.jobMarketEnforcer}${isDeployed(contracts.jobSwapAdapter) ? `, swap adapter ${contracts.jobSwapAdapter}` : ""}`);
           console.log(`  executor registry ${executorRegistry}, resolver ${executorResolver}`);
+          if (opts.strategy.manage) {
+            console.log(isDeployed(contracts.jobMandates) ? `  managing mandates through JobMandates ${contracts.jobMandates}` : "  manage() is set but JOBHOOK_MANDATES isn't: mandates can't be attached");
+          }
           if (!appUrl) console.log("  JOBHOOK_APP_URL not set: logs stay local, no jobhook.log record");
           console.log(
             filler

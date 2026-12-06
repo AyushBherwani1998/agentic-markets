@@ -5,9 +5,10 @@ import { isDeployed, sepoliaContracts } from "../addresses.ts";
 
 /**
  * One call the seller runs from the buyer's smart account, through the buyer's delegation
- * (an ERC-7579 execution: the Smart Accounts Kit's ExecutionStruct). JobMarketEnforcer only
- * lets through calls on its venue registry (`allowedCall`) and ERC-20 approves to an
- * approved spender, all with no ETH (docs/design-v2.md section 4).
+ * (an ERC-7579 execution: the Smart Accounts Kit's ExecutionStruct). JobMarketEnforcer has no
+ * venue registry: any contract and calldata may be called, with no ETH. What protects the buyer
+ * is the result check (spent at most `amountIn`, outcome up by `minAmountOut`; for a mandate, at
+ * most `cap` out of the idle balance per run and losses within the budget). See docs/design-v2.md.
  */
 export type JobCall = ExecutionStruct;
 
@@ -69,3 +70,14 @@ export function vaultDepositCalls(args: { vault: Address; asset: Address; amount
     }),
   ];
 }
+
+/**
+ * Redeem `shares` of an ERC-4626 `vault` held by `owner` (the buyer), paying the assets to the
+ * owner: `vault.redeem(shares, owner, owner)`. No approve needed (the owner is the caller).
+ */
+export const vaultRedeemCall = (args: { vault: Address; shares: bigint; owner: Address }): JobCall =>
+  createExecution({
+    target: args.vault,
+    value: 0n,
+    callData: encodeFunctionData({ abi: demoVaultAbi, functionName: "redeem", args: [args.shares, args.owner, args.owner] }),
+  });
