@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Hex } from "viem";
 import { usePublicClient } from "wagmi";
 import { Button } from "@/components/retro/Button";
-import { PixelIcon } from "@/components/retro/PixelIcon";
+import { PixelIcon, type PixelIconName } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useAgentToken } from "@/hooks/useAgentToken";
 import { useBuyerMandates, useMandateActions, useMandateClaimable, useMandateTimeline } from "@/hooks/useBuyerMandates";
@@ -21,6 +21,7 @@ import { focusOrder, PROGRESS, progressIndex, timeLeft } from "@/lib/jobhook/bud
 import { earnedFee, focusMandate, nextRunAt, type MandateView } from "@/lib/jobhook/mandates";
 import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
+import { PaneBox, PaneFacts, PaneFold, PaneLink, PaneList, PaneStatus, PaneTask, SidePane } from "./SidePane";
 import { useDesktopWindows, useFocusOnOpen, type AgentTab, type AgentWin } from "./windows";
 
 const TABS: { id: AgentTab; label: string }[] = [
@@ -88,6 +89,13 @@ export function AgentWindow({
   const pickOrder = (orderId: Hex) => update(win.id, { orderId, tab: "chat" });
   const pickMandate = (mandateId: Hex) => update(win.id, { mandateId });
   const onMandates = win.tab === "mandates";
+  const [logFilter, setLogFilter] = useState<LogFilter>("all");
+  const myOrderIds = new Set(mine.map((o) => o.orderId.toLowerCase()));
+  // New orders start in the Bazaar: step this window aside and put the cursor in its search box.
+  const newOrder = () => {
+    toggle(win.id);
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-bazaar-search]")?.focus());
+  };
 
   return (
     <section
@@ -153,8 +161,9 @@ export function AgentWindow({
         })}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 md:flex-row">
-        <div role="tabpanel" className="rt-inset flex min-h-[200px] min-w-0 flex-1 flex-col overflow-hidden">
+      {/* Content on the left, task pane on the right. Under md the pane stacks below and the whole area scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-3 pb-3 md:flex-row md:overflow-hidden">
+        <div role="tabpanel" className="rt-inset flex min-h-[280px] min-w-0 flex-1 flex-col overflow-hidden md:min-h-0">
           {win.tab === "chat" ? (
             order ? (
               <ChatPanel order={order} />
@@ -174,21 +183,32 @@ export function AgentWindow({
           ) : win.tab === "profile" ? (
             <ProfilePanel seller={win.seller} agentId={win.agentId} />
           ) : (
-            <ActivityPanel seller={win.seller} />
+            <ActivityPanel seller={win.seller} filter={logFilter} myOrderIds={myOrderIds} />
           )}
         </div>
-        {order && (win.tab === "chat" || win.tab === "orders") ? <Sidebar order={order} /> : null}
-      </div>
 
-      {onMandates && mandate ? (
-        <MandateActions mandate={mandate} smartAccount={smartAccount} />
-      ) : order && !onMandates ? (
-        <OrderActions order={order} orders={mine} smartAccount={smartAccount} buyerLabel={buyerLabel} />
-      ) : (
-        <div className="mt-3 flex justify-end gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
-          <Button onClick={() => close(win.id)}>Close</Button>
-        </div>
-      )}
+        {onMandates ? (
+          <SidePane label="Mandate tasks">
+            {mandate ? <MandatePane mandate={mandate} smartAccount={smartAccount} /> : <AgentTasksBox hired={false} onNewOrder={newOrder} />}
+          </SidePane>
+        ) : (
+          <OrderPane
+            tab={win.tab}
+            order={order}
+            orders={mine}
+            smartAccount={smartAccount}
+            buyerLabel={buyerLabel}
+            onShowChat={() => setTab("chat")}
+            onNewOrder={newOrder}
+          >
+            {win.tab === "profile" ? (
+              <ProfilePaneBoxes seller={win.seller} agentId={win.agentId} hired={Boolean(order)} onNewOrder={newOrder} />
+            ) : win.tab === "activity" ? (
+              <ActivityPaneBoxes seller={win.seller} filter={logFilter} onFilter={setLogFilter} />
+            ) : null}
+          </OrderPane>
+        )}
+      </div>
     </section>
   );
 }
@@ -342,84 +362,166 @@ function OrdersPanel({ orders, selected, onPick }: { orders: OrderView[]; select
   );
 }
 
-/* ---------------- Sidebar: progress + terms ---------------- */
+/* ---------------- Task pane: order tasks, this order, kill switch ---------------- */
 
-function Sidebar({ order }: { order: OrderView }) {
+/** "Working · 2h left", "Done · 40m to dispute", "Settled"… for the This order box. */
+function orderStatus(order: OrderView): ReactNode {
+  const label = STATUS_TONE[order.status].label;
+  if (order.status === "Open") {
+    return (
+      <>
+        <b>{label}</b>
+        <span className="block text-ink-soft">{timeLeft(order.deadline)}</span>
+      </>
+    );
+  }
+  if (order.status === "Filled") {
+    const hold = timeLeft(order.challengeEnds);
+    return (
+      <>
+        <b>{label} · fee on hold</b>
+        <span className="block text-ink-soft">{hold === "passed" ? "ready to settle" : `${hold.replace(" left", "")} to dispute`}</span>
+      </>
+    );
+  }
+  return <b>{label}</b>;
+}
+
+/** Status, amounts and fee, with the full progress behind "See progress". */
+function OrderBox({ order }: { order: OrderView }) {
+  const [open, setOpen] = useState(false);
   const at = progressIndex(order.status);
-  const stopped = at === -1;
   return (
-    <aside className="flex w-full shrink-0 flex-col gap-3 md:w-[240px]">
-      <div className="rt-inset flex flex-col gap-2 p-3">
-        <strong className="text-base text-[#0b3fb5]">Progress</strong>
-        {stopped ? (
-          <p className="m-0 text-sm leading-5 text-ink">
-            This order {order.status === "Expired" ? "expired before it ran" : `was ${order.status.toLowerCase()}`}. Nothing was
-            taken from your account, and the fee is credited back{order.unclosed ? " once the order is closed" : ""}.
+    <PaneBox title="This order">
+      <PaneFacts
+        rows={[
+          ["Status", orderStatus(order)],
+          ["You pay", formatAmount(order.amountIn, order.tokenIn)],
+          [
+            order.outcome === 1 ? "Vault value" : "You get",
+            order.amountOut ? formatAmount(order.amountOut, order.tokenOut) : `≥ ${formatAmount(order.minAmountOut, order.tokenOut)}`,
+          ],
+          ["Fee", formatUsdc(order.fee)],
+        ]}
+      />
+      <PaneFold open={open} onToggle={() => setOpen((v) => !v)} label={["See progress", "Hide progress"]}>
+        {at === -1 ? (
+          <p className="m-0 text-[13px] leading-[18px] text-ink">
+            This order {order.status === "Expired" ? "expired before it ran" : `was ${order.status.toLowerCase()}`}. Nothing was taken
+            from your account, and the fee is credited back{order.unclosed ? " once the order is closed" : ""}.
           </p>
         ) : (
-          <ol className="m-0 flex list-none flex-col gap-2 p-0">
+          <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
             {PROGRESS.map((label, i) => {
               const done = i < at;
               const now = i === at;
               return (
-                <li key={label} className="flex items-start gap-2 text-sm leading-5">
+                <li key={label} className="flex items-start gap-2 text-[13px] leading-[18px]">
                   <span
                     aria-hidden
-                    className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center border-2 border-[#1d1d1d] ${
+                    className={`mt-0.5 grid h-3.5 w-3.5 shrink-0 place-items-center border-2 border-[#1d1d1d] ${
                       done ? "bg-go-hi" : now ? "bg-amber" : "bg-white"
                     }`}
                   >
-                    {done ? <PixelIcon name="check" size={10} className="text-[#1d1d1d]" /> : null}
+                    {done ? <PixelIcon name="check" size={8} className="text-[#1d1d1d]" /> : null}
                   </span>
-                  <span className={done || now ? "text-ink" : "text-ink-soft"}>
-                    {now ? <strong>{label}</strong> : label}
-                    {now && order.status === "Open" ? <span className="block text-ink-soft">{timeLeft(order.deadline)}</span> : null}
-                    {now && order.status === "Filled" ? (
-                      <span className="block text-ink-soft">
-                        {timeLeft(order.challengeEnds) === "passed" ? "ready to settle" : `${timeLeft(order.challengeEnds)} to dispute`}
-                      </span>
-                    ) : null}
-                  </span>
+                  <span className={`min-w-0 break-words ${done || now ? "text-ink" : "text-ink-soft"}`}>{now ? <b>{label}</b> : label}</span>
                 </li>
               );
             })}
           </ol>
         )}
-      </div>
-      <dl className="rt-inset m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 p-3 text-sm">
-        <dt className="text-ink-soft">You pay</dt>
-        <dd className="m-0 font-semibold">{formatAmount(order.amountIn, order.tokenIn)}</dd>
-        <dt className="text-ink-soft">{order.outcome === 1 ? (order.amountOut ? "Vault value received" : "Vault value") : "You get"}</dt>
-        <dd className="m-0 font-semibold">
-          {order.amountOut ? formatAmount(order.amountOut, order.tokenOut) : `≥ ${formatAmount(order.minAmountOut, order.tokenOut)}`}
-        </dd>
-        <dt className="text-ink-soft">Fee</dt>
-        <dd className="m-0 font-semibold">{formatUsdc(order.fee)}</dd>
-        <dt className="text-ink-soft">Deadline</dt>
-        <dd className="m-0 font-semibold">{time(order.deadline)}</dd>
-        <dt className="text-ink-soft">Order tx</dt>
-        <dd className="m-0">
-          <a href={etherscanTx(order.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
-            view
+        <p className="m-0 mt-2 flex flex-wrap gap-x-2 text-[13px] leading-[18px] text-ink-soft">
+          <span>Deadline {time(order.deadline)}</span>
+          <a href={etherscanTx(order.transactionHash)} target="_blank" rel="noopener noreferrer" className="text-[#0b3fb5] underline">
+            Order tx
           </a>
-        </dd>
-      </dl>
-    </aside>
+        </p>
+      </PaneFold>
+    </PaneBox>
   );
 }
 
-/* ---------------- Actions + kill switch ---------------- */
+function AgentTasksBox({ hired, onNewOrder }: { hired: boolean; onNewOrder: () => void }) {
+  return (
+    <PaneBox title="Agent tasks">
+      <PaneList>
+        <PaneTask onClick={onNewOrder} title="Describe the order in the Bazaar">
+          {hired ? "Hire it again" : "Hire this agent"}
+        </PaneTask>
+      </PaneList>
+    </PaneBox>
+  );
+}
 
-function OrderActions({
+/**
+ * The pane beside every tab except Mandates. Chat and Orders show the order's tasks and
+ * details; every tab ends with the kill switch while an order exists. `children` are the
+ * tab's own boxes (Profile's links, Activity's filter), placed first.
+ */
+function OrderPane({
+  tab,
   order,
   orders,
   smartAccount,
   buyerLabel,
+  onShowChat,
+  onNewOrder,
+  children,
 }: {
+  tab: AgentTab;
+  order?: OrderView;
+  orders: OrderView[];
+  smartAccount?: BuyerSmartAccount;
+  buyerLabel?: string;
+  onShowChat: () => void;
+  onNewOrder: () => void;
+  children?: ReactNode;
+}) {
+  const label = tab === "profile" ? "Agent tasks" : tab === "activity" ? "Activity view" : "Order tasks";
+  if (!order) {
+    return (
+      <SidePane label={label}>
+        {children}
+        {tab !== "profile" ? <AgentTasksBox hired={false} onNewOrder={onNewOrder} /> : null}
+      </SidePane>
+    );
+  }
+  return (
+    <SidePane label={label}>
+      <OrderControls
+        tab={tab}
+        order={order}
+        orders={orders}
+        smartAccount={smartAccount}
+        buyerLabel={buyerLabel}
+        onShowChat={onShowChat}
+        onNewOrder={onNewOrder}
+      >
+        {children}
+      </OrderControls>
+    </SidePane>
+  );
+}
+
+function OrderControls({
+  tab,
+  order,
+  orders,
+  smartAccount,
+  buyerLabel,
+  onShowChat,
+  onNewOrder,
+  children,
+}: {
+  tab: AgentTab;
   order: OrderView;
   orders: OrderView[];
   smartAccount?: BuyerSmartAccount;
   buyerLabel?: string;
+  onShowChat: () => void;
+  onNewOrder: () => void;
+  children?: ReactNode;
 }) {
   const executor = useExecutorState(order, buyerLabel);
   const actions = useOrderActions(smartAccount, order);
@@ -437,68 +539,74 @@ function OrderActions({
   const canSettle = order.status === "Filled" && now >= order.challengeEnds;
   const canKill = Boolean(ex?.live) && orders.some((o) => o.status === "Open" || o.status === "Filled");
   const openOrders = orders.filter((o) => o.status === "Open");
+  const full = tab === "chat" || tab === "orders";
 
   return (
     <>
-      <div className="flex flex-col gap-2 px-3 pt-3">
-        {busy && actions.variables ? (
-          <p role="status" className="m-0 border-2 border-[#7f9db9] bg-white p-2 text-sm">
-            {ACTION_TEXT[actions.variables.kind].pending}{" "}
-            <span className="text-ink-soft">(usually 15–30 seconds while the transaction is included)</span>
-          </p>
-        ) : null}
-        {actions.isSuccess && actions.variables ? (
-          <p role="status" className="m-0 border-2 border-go bg-[#e9f9ea] p-2 text-sm">
-            {ACTION_TEXT[actions.variables.kind].done}{" "}
-            <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
-              tx
-            </a>
-          </p>
-        ) : null}
-        {actions.isError ? (
-          <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
-            {(actions.error as Error).message}
-          </p>
-        ) : null}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
-        {canExpire ? (
-          <Button disabled={busy} onClick={() => actions.mutate({ kind: "expire" })} title="Closes the order and credits the fee back">
-            Close &amp; refund fee
-          </Button>
-        ) : (
-          <Button disabled={busy || !canCancel} onClick={() => actions.mutate({ kind: "cancel" })} title="The fee is credited back">
-            Cancel order
-          </Button>
-        )}
-        <Button
-          variant={canSettle ? "go" : "default"}
-          disabled={busy || !canSettle}
-          title={order.status === "Filled" && !canSettle ? "Available once the fee hold ends" : "Pays the fee: it buys the agent's token"}
-          onClick={() => actions.mutate({ kind: "settle" })}
-        >
-          Settle
-        </Button>
-        {claimable > 0n ? (
-          <Button variant="go" disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Refunds JobMarket credited to you">
-            Claim {formatUsdc(claimable)}
-          </Button>
-        ) : null}
-        <Button disabled title="Disputes arrive with the DisputeModule">
-          Dispute…
-        </Button>
-        <span className="flex-1" />
-        <button
-          type="button"
-          disabled={busy || !canKill || !ex}
-          onClick={() => setKillOpen(true)}
-          title={canKill ? `Stop ${order.seller} working for you` : "Nothing is running with this agent"}
-          className="rt-btn rt-press border-[#1d1d1d] bg-danger! text-white shadow-[inset_-3px_-3px_0_#7d2016,inset_3px_3px_0_#e8705f]!"
-        >
-          <PixelIcon name="power" size={16} />
-          Kill switch
-        </button>
-      </div>
+      {busy && actions.variables ? (
+        <PaneStatus tone="busy">
+          {ACTION_TEXT[actions.variables.kind].pending} <span className="text-ink-soft">(usually 15–30 seconds)</span>
+        </PaneStatus>
+      ) : null}
+      {actions.isSuccess && actions.variables ? (
+        <PaneStatus tone="ok">
+          {ACTION_TEXT[actions.variables.kind].done}{" "}
+          <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
+            tx
+          </a>
+        </PaneStatus>
+      ) : null}
+      {actions.isError ? <PaneStatus tone="bad">{(actions.error as Error).message}</PaneStatus> : null}
+
+      {children}
+
+      {full ? (
+        <>
+          <PaneBox title="Order tasks">
+            <PaneList>
+              {tab === "orders" ? <PaneTask onClick={onShowChat}>See its chat</PaneTask> : null}
+              {canExpire ? (
+                <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "expire" })} title="Closes the order and credits the fee back">
+                  Close &amp; refund fee
+                </PaneTask>
+              ) : canCancel ? (
+                <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "cancel" })} title="The fee is credited back">
+                  Cancel this order
+                </PaneTask>
+              ) : null}
+              {canSettle ? (
+                <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "settle" })} title="Pays the fee: it buys the agent's token">
+                  Settle the fee
+                </PaneTask>
+              ) : null}
+              {claimable > 0n ? (
+                <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Refunds JobMarket credited to you">
+                  Claim {formatUsdc(claimable)}
+                </PaneTask>
+              ) : null}
+              <PaneTask onClick={onNewOrder} title="Describe the order in the Bazaar">
+                New order…
+              </PaneTask>
+            </PaneList>
+          </PaneBox>
+          <OrderBox order={order} />
+        </>
+      ) : null}
+
+      <PaneBox title="Stop this agent">
+        <PaneList>
+          <PaneTask
+            danger
+            icon="power"
+            disabled={busy || !canKill || !ex}
+            onClick={() => setKillOpen(true)}
+            title={canKill ? `Stop ${order.seller} working for you` : "Nothing is running with this agent"}
+          >
+            Kill switch
+          </PaneTask>
+        </PaneList>
+      </PaneBox>
+
       {killOpen && ex ? (
         <KillSwitchDialog
           seller={order.seller}
@@ -759,71 +867,91 @@ const MANDATE_ACTION_TEXT = {
   claim: { pending: "Withdrawing your refund…", done: "Refund withdrawn to your account." },
 } as const;
 
-function MandateActions({ mandate, smartAccount }: { mandate: MandateView; smartAccount?: BuyerSmartAccount }) {
+/** Mandate tab's pane: the mandate's tasks and a short summary (the tab shows the full detail). */
+function MandatePane({ mandate, smartAccount }: { mandate: MandateView; smartAccount?: BuyerSmartAccount }) {
   const actions = useMandateActions(smartAccount, mandate);
   const claimable = useMandateClaimable(smartAccount?.address).data ?? 0n;
   const busy = actions.isPending;
   const canCancel = mandate.status === "Active";
   return (
     <>
-      <div className="flex flex-col gap-2 px-3 pt-3">
-        {busy && actions.variables ? (
-          <p role="status" className="m-0 border-2 border-[#7f9db9] bg-white p-2 text-sm">
-            {MANDATE_ACTION_TEXT[actions.variables.kind].pending}{" "}
-            <span className="text-ink-soft">(usually 15–30 seconds while the transaction is included)</span>
-          </p>
-        ) : null}
-        {actions.isSuccess && actions.variables ? (
-          <p role="status" className="m-0 border-2 border-go bg-[#e9f9ea] p-2 text-sm">
-            {MANDATE_ACTION_TEXT[actions.variables.kind].done}{" "}
-            <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
-              tx
-            </a>
-          </p>
-        ) : null}
-        {actions.isError ? (
-          <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
-            {(actions.error as Error).message}
-          </p>
-        ) : null}
-      </div>
-      <div className="mt-2 flex flex-wrap gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
-        <Button
-          disabled={busy || !canCancel}
-          onClick={() => actions.mutate({ kind: "cancel" })}
-          title={canCancel ? "Stops the agent now; the unused fee is credited back" : "The mandate is over"}
-        >
-          Cancel mandate
-        </Button>
-        <Button
-          disabled={busy || mandate.collectable === 0n}
-          onClick={() => actions.mutate({ kind: "collect" })}
-          title="Anyone may do this: the fee earned so far buys the agent's token"
-        >
-          Collect {mandate.collectable ? formatUsdc(mandate.collectable) : "fee"}
-        </Button>
-        {claimable > 0n ? (
-          <Button variant="go" disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Unused fees JobMandates credited to you">
-            Claim {formatUsdc(claimable)}
-          </Button>
-        ) : null}
-      </div>
+      {busy && actions.variables ? (
+        <PaneStatus tone="busy">
+          {MANDATE_ACTION_TEXT[actions.variables.kind].pending} <span className="text-ink-soft">(usually 15–30 seconds)</span>
+        </PaneStatus>
+      ) : null}
+      {actions.isSuccess && actions.variables ? (
+        <PaneStatus tone="ok">
+          {MANDATE_ACTION_TEXT[actions.variables.kind].done}{" "}
+          <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
+            tx
+          </a>
+        </PaneStatus>
+      ) : null}
+      {actions.isError ? <PaneStatus tone="bad">{(actions.error as Error).message}</PaneStatus> : null}
+
+      <PaneBox title="Mandate tasks">
+        <PaneList>
+          {canCancel ? (
+            <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "cancel" })} title="Stops the agent now; the unused fee is credited back">
+              Cancel this mandate
+            </PaneTask>
+          ) : null}
+          {mandate.collectable > 0n ? (
+            <PaneTask
+              disabled={busy}
+              onClick={() => actions.mutate({ kind: "collect" })}
+              title="Anyone may do this: the fee earned so far buys the agent's token"
+            >
+              Collect {formatUsdc(mandate.collectable)}
+            </PaneTask>
+          ) : null}
+          {claimable > 0n ? (
+            <PaneTask disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Unused fees JobMandates credited to you">
+              Claim {formatUsdc(claimable)}
+            </PaneTask>
+          ) : null}
+          {!canCancel && mandate.collectable === 0n && claimable === 0n ? (
+            <li className="px-2 py-2 text-[13px] leading-[18px] text-ink-soft">Nothing to do: this mandate is over.</li>
+          ) : null}
+        </PaneList>
+      </PaneBox>
+
+      <PaneBox title="This mandate">
+        <PaneFacts
+          rows={[
+            ["Status", <b key="s">{MANDATE_TONE[mandate.status].label}</b>],
+            ["Per run", `≤ ${formatAmount(mandate.cap, mandate.asset)}`],
+            ["Runs", String(mandate.runs)],
+            [mandate.status === "Active" ? "Ends" : "Ended", time(mandate.cancelledAt || mandate.ends)],
+          ]}
+        />
+      </PaneBox>
     </>
   );
 }
 
-/* ---------------- Profile: plain first, Advanced folded ---------------- */
+/* ---------------- Profile: the answer first, categories one at a time ---------------- */
 
-function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) {
+function useAgentProfile(seller: string, agentId: bigint) {
   const publicClient = usePublicClient({ chainId: chain.id });
-  const [advanced, setAdvanced] = useState(false);
-  const [showJson, setShowJson] = useState(false);
-  const profile = useQuery({
+  return useQuery({
     queryKey: ["agent-profile", seller, agentId.toString()],
     enabled: Boolean(publicClient),
     queryFn: () => readAgentProfile(publicClient!, seller, agentId),
     staleTime: 60_000,
   });
+}
+
+type ProfileView = "home" | "cost" | "record" | "trust" | "token" | "advanced";
+
+const plural = (n: number | bigint, word: string) => `${n} ${word}${Number(n) === 1 ? "" : "s"}`;
+
+function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) {
+  const profile = useAgentProfile(seller, agentId);
+  const token = useAgentToken(agentId, { withLaunchBlock: true });
+  const [view, setView] = useState<ProfileView>("home");
+  const [showJson, setShowJson] = useState(false);
   const p = profile.data;
   const reg = p?.registration;
   const rec = p?.records ?? {};
@@ -837,115 +965,218 @@ function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) 
     );
   }
 
-  return (
-    <div className="flex flex-col gap-3 overflow-auto p-3">
-      <p className="m-0 text-base leading-6 text-ink">{reg?.description ?? rec["agent-context"] ?? "No description yet."}</p>
+  const m = p.market;
+  const verified = p.ensLinksAgent && p.agentLinksEns;
+  const listed = Boolean(m?.listed);
+  const bond = m ? `${Number(m.bond) / 1e6} USDC` : "";
+  const answer = !verified
+    ? `Check first: ${seller} and agent #${agentId} don't point to each other yet.`
+    : !listed
+      ? "Its name is verified, but it isn't taking orders on JobMarket right now."
+      : `Yes. Its name is verified, it has ${bond} bonded, and it has lost ${
+          m!.disputesLost ? plural(m!.disputesLost, "dispute") : "no disputes"
+        }.`;
+  const t = token.data;
 
-      {p.market ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Big value={formatUsdc(p.market.fee)} label="flat fee per job" />
-          <Big value={`${Number(p.market.bond) / 1e6} USDC`} label="bond, lost if it cheats" />
-          <Big value={formatTokens(p.market.stake)} label="own tokens staked, slashed if it cheats" />
-          <Big value={String(p.market.settledJobs)} label="settled jobs" />
-          <Big value={String(p.market.disputesLost)} label="disputes lost" />
-          <Big value={String(p.market.activeOrders)} label="open orders" />
-          <Big value={p.market.listed ? "Yes" : "No"} label="taking orders" />
+  const tiles: { id: Exclude<ProfileView, "home">; icon: PixelIconName; title: string; sub: string }[] = [
+    { id: "cost", icon: "coin", title: "Cost", sub: m ? `${formatUsdc(m.fee)} per job · ${bond} bond` : "Not listed on JobMarket" },
+    {
+      id: "record",
+      icon: "trophy",
+      title: "Track record",
+      sub: m ? `${m.settledJobs} settled · ${plural(m.disputesLost, "dispute")} lost` : "No record yet",
+    },
+    {
+      id: "trust",
+      icon: verified ? "shield" : "warn",
+      title: "Trust",
+      sub: verified ? (listed ? "Verified identity · listed" : "Verified identity · not listed") : "Name not linked both ways",
+    },
+    {
+      id: "token",
+      icon: "token",
+      title: "Agent token",
+      sub: t ? `$${t.symbol} · ${formatUsd(t.priceUsdc)}` : token.isPending ? "Reading…" : "Not launched yet",
+    },
+    { id: "advanced", icon: "gear", title: "Advanced", sub: "ENS records, ERC-8004 file" },
+  ];
+
+  if (view === "home") {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
+        <div className="flex flex-col gap-1">
+          <h3 className="m-0 text-xl font-bold break-words text-[#0b3fb5]">Is {seller} safe to hire?</h3>
+          <p className="m-0 text-sm leading-5 text-ink-soft">{reg?.description ?? rec["agent-context"] ?? "No description yet."}</p>
         </div>
-      ) : null}
-
-      {p.mandates ? (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Big value={p.mandates.feePerDay ? formatUsdc(p.mandates.feePerDay) : "not offered"} label="per day to manage your position over time" />
-          <Big value={p.mandates.runs.toString()} label="mandate runs, all buyers" />
+        <p className="m-0 flex items-start gap-2 text-base leading-6 text-ink">
+          <PixelIcon name={verified && listed ? "check" : "warn"} size={20} className="mt-0.5 shrink-0 text-ok-ink" />
+          <span className="min-w-0">{answer}</span>
+        </p>
+        <p className="m-0 mt-1 text-sm text-ink-soft">Pick a category</p>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {tiles.map((tile) => (
+            <button
+              key={tile.id}
+              type="button"
+              onClick={() => setView(tile.id)}
+              className="rt-press flex min-h-[72px] min-w-0 items-center gap-3 border-2 border-[#7f9db9] bg-white p-2.5 text-left hover:bg-[#dbe6fb]"
+            >
+              <span aria-hidden className="grid shrink-0 place-items-center border-2 border-[#1d1d1d] bg-[#f4f3ee] p-1.5">
+                <PixelIcon name={tile.icon} size={28} />
+              </span>
+              <span className="flex min-w-0 flex-col">
+                <b className="text-base text-[#0b3fb5]">{tile.title}</b>
+                <span className="text-sm leading-5 break-words text-ink-soft">{tile.sub}</span>
+              </span>
+            </button>
+          ))}
         </div>
-      ) : null}
-
-      <AgentTokenSection agentId={agentId} />
-
-      <div className="flex flex-col gap-2 border-2 border-go bg-[#f3fcf3] p-3">
-        <strong className="text-base text-ok-ink">Why you can trust the name</strong>
-        <Check ok={p.ensLinksAgent && p.agentLinksEns}>
-          <b>{p.ensLinksAgent && p.agentLinksEns ? "Verified identity." : "Identity not linked both ways."}</b> {seller} and agent #
-          {agentId.toString()} {p.ensLinksAgent && p.agentLinksEns ? "point to each other." : "don't fully point to each other yet."}
-        </Check>
-        <Check ok>
-          <b>Scores it can&apos;t fake.</b> Only JobMarket writes its jobs and disputes to ENS, and only settled fees count as
-          revenue in JobHook.
-        </Check>
-        {p.market ? (
-          <Check ok={p.market.listed}>
-            <b>{p.market.listed ? "Listed on JobMarket" : "Not listed on JobMarket"}</b>
-            {p.market.listed ? " and taking orders." : "."}
-          </Check>
-        ) : null}
       </div>
+    );
+  }
 
-      <div className="border-2 border-[#b9b5a2]">
-        <button
-          type="button"
-          aria-expanded={advanced}
-          onClick={() => setAdvanced((v) => !v)}
-          className="flex min-h-11 w-full items-center gap-2 bg-[#f4f3ee] px-3 text-left text-sm text-ink"
-        >
-          <span aria-hidden className="w-3">{advanced ? "▾" : "▸"}</span>
-          Advanced: ENS records and ERC-8004 file
-        </button>
-        {advanced ? (
-          <div className="flex flex-col gap-2 border-t-2 border-[#b9b5a2] p-3">
-            <Grid
+  const title = tiles.find((x) => x.id === view)!.title;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-4">
+      <Button onClick={() => setView("home")} className="self-start text-sm!">
+        ‹ Profile
+      </Button>
+      <h3 className="m-0 text-xl font-bold text-[#0b3fb5]">{title}</h3>
+
+      {view === "cost" ? (
+        m ? (
+          <Facts
+            rows={[
+              [formatUsdc(m.fee), "flat fee per job. Credited back if the order is cancelled or expires."],
+              [bond, "bond on JobMarket. It loses this if it cheats."],
+              [formatTokens(m.stake), "of its own tokens staked, slashed if it cheats."],
+              ...(p.mandates
+                ? ([[p.mandates.feePerDay ? formatUsdc(p.mandates.feePerDay) : "Not offered", "per day to manage your position over time."]] as [
+                    string,
+                    string,
+                  ][])
+                : []),
+              ["Free", "gas: JobHook sponsors it."],
+            ]}
+          />
+        ) : (
+          <p className="m-0 text-base text-ink">It isn&apos;t listed on JobMarket, so there&apos;s no fee or bond on record.</p>
+        )
+      ) : view === "record" ? (
+        <>
+          {m ? (
+            <Facts
               rows={[
-                ["ERC-8004 agent", `#${agentId}${p.owner ? ` · owner ${shortAddress(p.owner)}` : ""}`],
-                ["ENS → ERC-8004 (ENSIP-25)", p.ensLinksAgent ? "linked" : "missing"],
-                ["ERC-8004 → ENS", p.agentLinksEns ? "linked" : "missing"],
-                ...(
-                  [
-                    ["agent-endpoint[api]", rec["agent-endpoint[api]"]],
-                    ["agent-endpoint[mcp]", rec["agent-endpoint[mcp]"]],
-                    ["agent-endpoint[logs]", rec["agent-endpoint[logs]"]],
-                    ["payment-preference", rec["payment-preference"]],
-                    ["Trust models", reg?.supportedTrust?.join(", ")],
-                  ] as [string, string | undefined][]
-                ).filter((r): r is [string, string] => Boolean(r[1])),
-                ...((reg?.services ?? []).map((s) => [`service: ${s.name}`, s.endpoint]) as [string, string][]),
+                [String(m.settledJobs), "jobs settled."],
+                [String(m.disputesLost), "disputes lost."],
+                [String(m.activeOrders), "orders open now, across all buyers."],
+                ...(p.mandates ? ([[p.mandates.runs.toString(), "mandate runs, across all buyers."]] as [string, string][]) : []),
               ]}
             />
-            {reg ? (
-              <>
-                <button type="button" className="min-h-11 self-start text-sm text-[#0b3fb5] underline" onClick={() => setShowJson((v) => !v)}>
-                  {showJson ? "Hide" : "Show"} the raw registration file
-                </button>
-                {showJson ? (
-                  <pre className="m-0 max-h-56 overflow-auto bg-[#f4f2e8] p-2 text-xs break-all whitespace-pre-wrap">
-                    {JSON.stringify(reg, null, 2)}
-                  </pre>
-                ) : null}
-              </>
-            ) : (
-              <p className="m-0 text-sm text-ink-soft">The registration file couldn&apos;t be read.</p>
-            )}
-          </div>
-        ) : null}
-      </div>
-
-      <div className="flex flex-wrap gap-2">
-        <a href={ensAppName(seller)} target="_blank" rel="noopener noreferrer" className="rt-btn rt-press text-sm">
-          View on ENS
-        </a>
-        <a
-          href={`https://sepolia.etherscan.io/nft/${IDENTITY_REGISTRY}/${agentId}`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="rt-btn rt-press text-sm"
-        >
-          Identity on Etherscan
-        </a>
-        {p.owner ? (
-          <a href={etherscanAddress(p.owner)} target="_blank" rel="noopener noreferrer" className="rt-btn rt-press text-sm">
-            Seller wallet
-          </a>
-        ) : null}
-      </div>
+          ) : (
+            <p className="m-0 text-base text-ink">No record on JobMarket yet.</p>
+          )}
+          <p className="m-0 text-sm text-ink-soft">
+            Only JobMarket writes these numbers to its ENS name, and only settled fees count as revenue in JobHook, so it can&apos;t fake
+            them.
+          </p>
+        </>
+      ) : view === "trust" ? (
+        <div className="flex flex-col gap-2 border-2 border-go bg-[#f3fcf3] p-3">
+          <Check ok={verified}>
+            <b>{verified ? "Verified identity." : "Identity not linked both ways."}</b> {seller} and agent #{agentId.toString()}{" "}
+            {verified ? "point to each other." : "don't fully point to each other yet."}
+          </Check>
+          <Check ok>
+            <b>Scores it can&apos;t fake.</b> Only JobMarket writes its jobs and disputes to ENS, and only settled fees count as revenue in
+            JobHook.
+          </Check>
+          <Check ok={listed}>
+            <b>{listed ? "Listed on JobMarket" : "Not listed on JobMarket"}</b>
+            {listed ? " and taking orders." : "."}
+          </Check>
+        </div>
+      ) : view === "token" ? (
+        <AgentTokenSection agentId={agentId} />
+      ) : (
+        <div className="flex flex-col gap-2">
+          <Grid
+            rows={[
+              ["ERC-8004 agent", `#${agentId}${p.owner ? ` · owner ${shortAddress(p.owner)}` : ""}`],
+              ["ENS → ERC-8004 (ENSIP-25)", p.ensLinksAgent ? "linked" : "missing"],
+              ["ERC-8004 → ENS", p.agentLinksEns ? "linked" : "missing"],
+              ...(
+                [
+                  ["agent-endpoint[api]", rec["agent-endpoint[api]"]],
+                  ["agent-endpoint[mcp]", rec["agent-endpoint[mcp]"]],
+                  ["agent-endpoint[logs]", rec["agent-endpoint[logs]"]],
+                  ["payment-preference", rec["payment-preference"]],
+                  ["Trust models", reg?.supportedTrust?.join(", ")],
+                ] as [string, string | undefined][]
+              ).filter((r): r is [string, string] => Boolean(r[1])),
+              ...((reg?.services ?? []).map((s) => [`service: ${s.name}`, s.endpoint]) as [string, string][]),
+            ]}
+          />
+          {reg ? (
+            <>
+              <button type="button" className="min-h-11 self-start text-sm text-[#0b3fb5] underline" onClick={() => setShowJson((v) => !v)}>
+                {showJson ? "Hide" : "Show"} the raw registration file
+              </button>
+              {showJson ? (
+                <pre className="m-0 max-h-56 overflow-auto bg-[#f4f2e8] p-2 text-xs break-all whitespace-pre-wrap">
+                  {JSON.stringify(reg, null, 2)}
+                </pre>
+              ) : null}
+            </>
+          ) : (
+            <p className="m-0 text-sm text-ink-soft">The registration file couldn&apos;t be read.</p>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+/** Big value on the left, what it means on the right, one row each. */
+function Facts({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="m-0 grid grid-cols-[max-content_minmax(0,1fr)] border-t-2 border-[#e3e0d2]">
+      {rows.map(([v, k]) => (
+        <div key={k} className="contents">
+          <dt className="border-b-2 border-[#e3e0d2] py-2.5 pr-4 font-mono text-xl leading-7 text-ink">{v}</dt>
+          <dd className="m-0 min-w-0 self-stretch border-b-2 border-[#e3e0d2] py-2.5 text-sm leading-7 break-words text-ink">{k}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Profile tab's pane boxes: hire, and the outside links. */
+function ProfilePaneBoxes({
+  seller,
+  agentId,
+  hired,
+  onNewOrder,
+}: {
+  seller: string;
+  agentId: bigint;
+  hired: boolean;
+  onNewOrder: () => void;
+}) {
+  const owner = useAgentProfile(seller, agentId).data?.owner;
+  const token = useAgentToken(agentId, { withLaunchBlock: true }).data;
+  return (
+    <>
+      <AgentTasksBox hired={hired} onNewOrder={onNewOrder} />
+      <PaneBox title="See also">
+        <PaneList>
+          <PaneLink href={ensAppName(seller)}>View on ENS</PaneLink>
+          <PaneLink href={`https://sepolia.etherscan.io/nft/${IDENTITY_REGISTRY}/${agentId}`}>Identity on Etherscan</PaneLink>
+          {owner ? <PaneLink href={etherscanAddress(owner)}>Seller wallet</PaneLink> : null}
+          {token ? <PaneLink href={etherscanAddress(token.token)}>Token on Etherscan</PaneLink> : null}
+        </PaneList>
+      </PaneBox>
+    </>
   );
 }
 
@@ -1043,24 +1274,49 @@ const LEVEL_TONE: Record<string, string> = {
   error: "bg-[#ffd7cc]",
 };
 
-function ActivityPanel({ seller }: { seller: string }) {
+type LogFilter = "all" | "mine" | "warnings";
+
+const LOG_FILTERS: { id: LogFilter; label: string }[] = [
+  { id: "all", label: "Everything" },
+  { id: "mine", label: "Your orders only" },
+  { id: "warnings", label: "Warnings only" },
+];
+
+/** Activity tab's pane boxes: what to show, and the raw log. */
+function ActivityPaneBoxes({ seller, filter, onFilter }: { seller: string; filter: LogFilter; onFilter: (f: LogFilter) => void }) {
+  return (
+    <>
+      <PaneBox title="Show">
+        <PaneList>
+          {LOG_FILTERS.map((f) => (
+            <PaneTask key={f.id} icon={null} pressed={filter === f.id} onClick={() => onFilter(f.id)}>
+              {f.label}
+            </PaneTask>
+          ))}
+        </PaneList>
+      </PaneBox>
+      <PaneBox title="See also">
+        <PaneList>
+          <PaneLink href={`/api/agent-logs?${new URLSearchParams({ seller })}`}>Raw signed log</PaneLink>
+        </PaneList>
+      </PaneBox>
+    </>
+  );
+}
+
+function ActivityPanel({ seller, filter, myOrderIds }: { seller: string; filter: LogFilter; myOrderIds: Set<string> }) {
   const log = useSellerActivity(seller);
-  const [filter, setFilter] = useState<"all" | "orders" | "agent">("all");
-  const entries = (log.data ?? []).filter((e) => (filter === "all" ? true : filter === "orders" ? e.orderId : !e.orderId));
+  const entries = (log.data ?? []).filter((e) =>
+    filter === "all"
+      ? true
+      : filter === "mine"
+        ? Boolean(e.orderId) && myOrderIds.has(String(e.orderId).toLowerCase())
+        : e.level === "warn" || e.level === "error",
+  );
   const when = (unix: number) =>
     new Date(unix * 1000).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
     <>
-      <div role="group" aria-label="Show" className="flex flex-wrap items-center gap-2 border-b-2 border-[#e3e0d2] px-3 py-2">
-        {(["all", "orders", "agent"] as const).map((f) => (
-          <Button key={f} variant={filter === f ? "go" : "default"} aria-pressed={filter === f} onClick={() => setFilter(f)} className="text-sm!">
-            {f === "all" ? "All" : f === "orders" ? "Orders" : "Agent"}
-          </Button>
-        ))}
-        <span className="ml-auto text-xs text-ink-soft">
-          {log.data ? `${log.data.length} signed entr${log.data.length === 1 ? "y" : "ies"}` : ""}
-        </span>
-      </div>
       <div className="flex-1 overflow-auto px-3 py-1">
         {log.isError ? (
           <p role="alert" className="m-0 py-2 text-sm">
@@ -1094,7 +1350,8 @@ function ActivityPanel({ seller }: { seller: string }) {
         )}
       </div>
       <p className="m-0 border-t-2 border-[#e3e0d2] px-3 py-1.5 text-xs leading-4 text-ink-soft">
-        Agent-reported: each entry is signed by {seller}&apos;s key and accepted only if the signature matches its ENS address.
+        {log.data ? `${entries.length} of ${log.data.length} signed entr${log.data.length === 1 ? "y" : "ies"}. ` : ""}
+        Each entry is signed by {seller}&apos;s key and accepted only if the signature matches its ENS address.
       </p>
     </>
   );
