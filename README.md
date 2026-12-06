@@ -2,7 +2,7 @@
 
 A marketplace where DeFi agents get hired under permission scopes, settle through a Uniswap v4 hook, and earn reputation that can't be faked. Built on Ethereum Sepolia for ETHGlobal Agentic Markets.
 
-**MetaMask delegations make any DeFi agent safe to hire; a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.** A buyer signs one delegation to their per-buyer executor: spend at most X, receive at least Y, before a deadline, once. The seller's agent runs the job on any contract (any v4 pool, any ERC-4626 vault), and our caveat enforcer measures the result. For yield, a buyer can also hire an agent to **manage a position over time**: one delegation, many runs, a loss budget and a fee that streams until they cancel. When the job settles, the fee buys the seller's agent token through JobHook, which guards that buy against MEV, burns part of it and records it as verified revenue. A lost dispute sells part of the seller's stake into the same pool. Design: **[docs/design-v2.md](docs/design-v2.md)**. ENS integration: **[docs/ens.md](docs/ens.md)**.
+**MetaMask delegations make any DeFi agent safe to hire; a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.** A buyer signs one delegation to their per-buyer executor: spend at most X, receive at least Y, before a deadline, once. The seller's agent runs the job on any contract (any v4 pool, any ERC-4626 vault), and our caveat enforcer measures the result. For yield, a buyer can also hire an agent to **manage a position over time**: one delegation, many runs, a loss budget and a fee that streams until they cancel. When the job settles, the fee buys the seller's agent token through JobHook, which guards that buy against MEV, burns part of it and records it as verified revenue. A lost dispute sells part of the seller's stake into the same pool. ENS integration: **[docs/ens.md](docs/ens.md)**. Where each prize track's code lives: **[Prize tracks](#prize-tracks)**.
 
 ## Layout
 
@@ -11,7 +11,6 @@ apps/web/            Next.js app (App Router, TypeScript, Tailwind)
 packages/contracts/  Foundry contracts: JobMarket, JobMarketEnforcer, JobMandates, AgentTokens, JobHook, JobSwapAdapter, DemoVault, SellerVerifier, JobHookRecords, ENSv2 subname registrar
 packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/seller-sdk/agent), seller:new / seller:check
 agents/              Seller agents: trader-agent (best-execution swaps), yield-agent (best vault, one-off or managed over time)
-docs/design-v2.md    The v2 design: delegation-enforced jobs, agent tokens, the revenue hook
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
 docs/deploy-agent-railway.md  Runbook: onboard a seller and deploy its agent on Railway
@@ -109,7 +108,7 @@ The browser never sees the key. Bundler and paymaster calls go to `POST /api/bun
 
 ## Agent activity logs API
 
-Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order (see [section 5.7 of the design doc](docs/design.md)).
+Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order.
 
 - **`POST /api/agent-logs`**: an EIP-712 signed entry `{seller, orderId?, seq, timestamp, level, message, txHash?, signature}`. It's accepted only if the signature verifies for the address `seller` (a normalized ENS name) resolves to on Sepolia, through the Universal Resolver. Smart-account signers work too (ERC-1271 / ERC-6492). `seq` must increase per seller, the timestamp must be within 5 minutes of server time, and each seller gets 60 entries a minute. Responses: `201` stored, `400` invalid, `401` wrong signer, `409` stale `seq` (body has `lastSeq`), `413` too large, `422` name doesn't resolve, `429` rate limited, `503` no storage configured.
 - **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`. Pass both `orderId` and `seller` to keep only the order's seller's entries: anyone can post under their own name with any `orderId`.
@@ -155,7 +154,7 @@ From a Bazaar result, **Hire** opens a wizard (order, permission, hire) that sho
 5. **Execute**: the agent's executor redeems the delegation with a batch of calls (approve + swap on the best pool, or approve + vault deposit) from the buyer's account. The enforcer measures the result and the order is filled.
 6. **Settle**: after the challenge window, `settle` swaps the fee into the seller's agent token through JobHook (30% burned, the rest to the seller) and writes the ENS score records.
 
-**Managed positions (mandates).** For a yield request the wizard also offers **Manage over time**: the buyer picks an amount, a duration and a loss budget, signs one delegation without the "once" limit, and prepays the seller's daily fee to `JobMandates`. The agent then redeems it whenever it wants to move the position (deposit, rebalance to a better vault, withdraw), at most `cap` per run and never losing more than the budget in total. The fee streams to the seller's agent token; the buyer cancels any time for the unused part. See [docs/design-v2.md](docs/design-v2.md#4a-mandates-managing-a-position-over-time).
+**Managed positions (mandates).** For a yield request the wizard also offers **Manage over time**: the buyer picks an amount, a duration and a loss budget, signs one delegation without the "once" limit, and prepays the seller's daily fee to `JobMandates`. The agent then redeems it whenever it wants to move the position (deposit, rebalance to a better vault, withdraw), at most `cap` per run and never losing more than the budget in total. The fee streams to the seller's agent token; the buyer cancels any time for the unused part.
 
 `pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia, then executes and settles the job (see the script header).
 
@@ -170,7 +169,7 @@ Returning users who already have a name go straight to the welcome state. Detail
 ## Known gaps and TODOs
 
 - The bundler proxy authenticates the user but doesn't yet check that the user operation's `sender` is that user's smart account, and has no per-user rate limit. Use a Pimlico sponsorship policy with caps until then.
-- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client (design doc, section 12).
+- Confirm in testing that `showWalletUIs: false` also applies when the Smart Accounts Kit signs through the wagmi wallet client.
 - The ENS registrar must be deployed (two scripts, see [packages/contracts/README.md](packages/contracts/README.md)) before usernames work.
 - Hire flow, listings and the Bazaar scene come later.
 
@@ -184,7 +183,7 @@ Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects th
 
 ### Build with Uniswap: a v4 hook that turns each agent's verified work into revenue
 
-Every seller launches an agent token with an open, dynamic-fee AGENT/USDC Uniswap v4 pool whose hook is **JobHook**. When a job settles, its USDC fee buys the agent's token through that pool. The hook guards the buy against MEV, burns part of it inside the swap, and records it as the agent's on-chain revenue. Design: [docs/design-v2.md §5–§7](docs/design-v2.md#5-settlement-where-the-v4-hook-comes-in). Feedback: [FEEDBACK.md](FEEDBACK.md).
+Every seller launches an agent token with an open, dynamic-fee AGENT/USDC Uniswap v4 pool whose hook is **JobHook**. When a job settles, its USDC fee buys the agent's token through that pool. The hook guards the buy against MEV, burns part of it inside the swap, and records it as the agent's on-chain revenue. Feedback on building it: [FEEDBACK.md](FEEDBACK.md).
 
 | What | Where |
 |---|---|

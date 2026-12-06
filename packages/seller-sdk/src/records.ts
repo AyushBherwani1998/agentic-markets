@@ -20,7 +20,7 @@ export type SellerProfile = {
   description: string;
   /** MCP endpoint buyers and the app talk to (ENSIP-26 agent-endpoint[mcp]). */
   mcpEndpoint?: string;
-  /** Activity-log feed (ENSIP-26 agent-endpoint[logs], design doc section 5.7). */
+  /** Activity-log feed (ENSIP-26 agent-endpoint[logs]). */
   logsEndpoint?: string;
   /**
    * The agent's HTTP API (ENSIP-26 agent-endpoint[api]): /health, /spawn, /executors. The Bazaar
@@ -101,7 +101,7 @@ export function agentURIFor(
 
 /**
  * Text records on the seller name, written during the main resolver's
- * `initialize` (design doc section 5.1). `jobhook.score|fills|disputes` are left to
+ * `initialize`. `jobhook.score|fills|disputes` are left to
  * JobHookRecords; registerSeller resets them anyway.
  */
 export function sellerTextRecords(

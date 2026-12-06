@@ -39,7 +39,7 @@ const terms = (over: Partial<OrderTerms> = {}): OrderTerms => ({
 });
 const deadlineTerms = `0x${"0".repeat(32)}${(1_800_000_000).toString(16).padStart(32, "0")}`;
 
-describe("hireDelegation (docs/design-v2.md section 3)", () => {
+describe("hireDelegation", () => {
   it("delegates from the buyer to its executor at the root", () => {
     const d = hireDelegation({ buyer: BUYER, executor: EXECUTOR, terms: terms(), salt: "0x07" });
     assert.equal(d.delegate.toLowerCase(), EXECUTOR);
@@ -62,7 +62,7 @@ describe("hireDelegation (docs/design-v2.md section 3)", () => {
         [REDEEMER, `0x${hex(EXECUTOR)}`, "0x"],
       ],
     );
-    // The spend cap is the design doc's 73 bytes: 1 + 20 + 20 + 32.
+    // The spend cap is 73 bytes: 1 + 20 + 20 + 32.
     assert.equal((d.caveats[1].terms.length - 2) / 2, 73);
   });
 
@@ -140,7 +140,7 @@ describe("mandateDelegation (JobFlowFork.t.sol test_fork_mandateManagesThePositi
 });
 
 describe("termsHash", () => {
-  it("matches the design doc's vector (outcome 0, USDC → WETH, 100 USDC, 0.03 WETH, deadline 1.8e9)", () => {
+  it("matches the reference vector (outcome 0, USDC → WETH, 100 USDC, 0.03 WETH, deadline 1.8e9)", () => {
     assert.equal(termsHash(terms()), "0x0f9a0984c12a945d8770dde28f3fd04739012de4bbe88a54d63059b7a4e342b2");
   });
 

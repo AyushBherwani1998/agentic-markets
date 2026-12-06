@@ -26,7 +26,7 @@ for (const [name, abi] of cases) {
   });
 }
 
-test("termsHash matches JobMarket.termsHash (docs/design-v2.md test vector)", async () => {
+test("termsHash matches JobMarket.termsHash (reference test vector)", async () => {
   const { termsHash } = await import("../src/agent/terms.ts");
   assert.equal(
     termsHash({

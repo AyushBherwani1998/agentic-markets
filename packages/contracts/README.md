@@ -19,7 +19,7 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 | `UmaDisputeAdapter` / `JobHookEscalationManager` | planned | Layer 2 disputes on UMA Optimistic Oracle V3 |
 | `Receipts` | planned | Soulbound ERC-721 + ERC-5192 receipts |
 
-v2 is described in [docs/design-v2.md](../../docs/design-v2.md). v1's JobRouter and router-only JobHook are retired: v1 tied every seller to one swap on one pool; v2 enforces jobs through the buyer's delegation and moves the hook onto each agent's token pool.
+v1's JobRouter and router-only JobHook are retired: v1 tied every seller to one swap on one pool; v2 enforces jobs through the buyer's delegation and moves the hook onto each agent's token pool.
 
 Uniswap v4-core is a submodule pinned to `v4.0.0` (`lib/v4-core`). Our code compiles with solc 0.8.30; v4-core's `PoolManager` pins 0.8.26, so it is only compiled for tests and deployed there from its artifact (see `compilation_restrictions` in `foundry.toml`).
 

@@ -2,7 +2,7 @@ import { encodeAbiParameters, getAddress, isAddress, keccak256, zeroAddress, typ
 import type { Outcome } from "../abis.ts";
 
 /**
- * A JobHook order's terms (docs/design-v2.md section 3). They are fixed by the
+ * A JobHook order's terms. They are fixed by the
  * protocol, not by the seller: JobMarketEnforcer checks every execution against
  * them, so every seller accepts the same shape. The terms hash is the one
  * JobMarket.createOrder stores (JobMarket.termsHash).

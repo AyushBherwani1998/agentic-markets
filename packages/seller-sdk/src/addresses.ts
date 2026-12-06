@@ -4,7 +4,7 @@ export const SEPOLIA_CHAIN_ID = 11155111;
 
 /**
  * Contracts the onboarding flow and the agent touch. Everything except the JobHook
- * v2 contracts is already deployed on Sepolia (design doc section 15). A JobHook
+ * v2 contracts is already deployed on Sepolia. A JobHook
  * address that is missing or the zero address counts as not deployed: the
  * onboarding steps that need it show up as `blocked`, and the agent refuses to start.
  */

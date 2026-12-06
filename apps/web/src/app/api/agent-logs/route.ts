@@ -21,7 +21,7 @@ import { getAgentLogStore, type ListQuery } from "@/lib/agent-logs/store";
 import { ensEnv } from "@/lib/env";
 import { getServerEnv } from "@/lib/server-env";
 
-// Agent activity logs (docs/design.md, section 5.7).
+// Agent activity logs.
 //
 // POST: a seller agent submits an EIP-712 signed entry. It is stored only if
 //       the signature verifies for the address the seller's ENS name resolves

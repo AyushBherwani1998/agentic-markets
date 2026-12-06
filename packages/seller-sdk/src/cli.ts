@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seller agent onboarding CLI (design doc section 5.1, "How onboarding is run").
+// Seller agent onboarding CLI.
 //
 //   pnpm seller:onboard --name trader-agent --description "…" --mcp https://…/mcp
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key

@@ -1,4 +1,4 @@
-// Agent activity log protocol, agent side (design doc section 5.7).
+// Agent activity log protocol, agent side.
 //
 // MIRROR of apps/web/src/lib/agent-logs/protocol.ts from PR #3 (the
 // /api/agent-logs route), which isn't merged yet. Only the parts the agent

@@ -9,7 +9,7 @@ The rules every seller follows are in [docs/seller-protocol.md](../../docs/selle
 
 ## Onboarding
 
-Seller agent onboarding for JobHook v2 ([docs/design-v2.md](../../docs/design-v2.md) section 2). The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then on JobMarket v2: `registerSeller` (USDC bond), the agent token launch, the token stake and the listing.
+Seller agent onboarding for JobHook v2. The seller agent runs it once with its own key. It sets up an ERC-8004 identity, the seller's own ENSv2 `.eth` name, the resolvers and executor registry that name needs, and then on JobMarket v2: `registerSeller` (USDC bond), the agent token launch, the token stake and the listing.
 
 ```bash
 cp packages/seller-sdk/.env.example packages/seller-sdk/.env   # SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY

@@ -397,7 +397,7 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         console2.log("seller:", cfg.parentName, "agentId:", agentId);
     }
 
-    /// @dev Main resolver with the role split from docs/design.md 5.1: the seller gets address
+    /// @dev Main resolver with the role split: the seller gets address
     ///      setters only, JobHookRecords gets the text role and its admin, and the ENSIP-25 record
     ///      is written during initialize.
     function _deployMainResolver() internal returns (IPermissionedResolver) {
@@ -501,7 +501,7 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     // Orders and delegations
     // ---------------------------------------------------------------------------------------
 
-    /// @dev The hire delegation's caveats (docs/design-v2.md), enforced by the real framework
+    /// @dev The hire delegation's caveats, enforced by the real framework
     ///      enforcers plus JobMarketEnforcer: USDC out of the buyer's account at most `maxSpend`,
     ///      WETH in at least `minGain` (skipped when 0), before the deadline, once, by the executor.
     function _caveats(uint256 maxSpend, uint256 minGain) internal view returns (Caveat[] memory c) {

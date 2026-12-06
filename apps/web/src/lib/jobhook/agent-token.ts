@@ -1,4 +1,4 @@
-// Each seller's agent token (docs/design-v2.md sections 2 and 8): its AGENT/USDC pool on JobHook,
+// Each seller's agent token: its AGENT/USDC pool on JobHook,
 // the pool price from StateView, and the revenue JobHook recorded. Pure helpers plus one reader.
 
 import { encodeAbiParameters, isAddressEqual, keccak256, zeroAddress, type Address, type Hex, type PublicClient } from "viem";

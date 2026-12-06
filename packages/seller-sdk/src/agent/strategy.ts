@@ -10,7 +10,7 @@ import type { OrderTerms } from "./terms.ts";
  * (executors, ENS records, the kill switch, signed logs, the HTTP API, and
  * redeeming the buyer's delegation) is protocol and comes from createSellerAgent.
  *
- * v2 (docs/design-v2.md): the buyer delegates to their executor, and the seller runs
+ * v2: the buyer delegates to their executor, and the seller runs
  * calls from the buyer's account through that delegation. A strategy decides which
  * orders to take, when to act, and which calls to run (`decide` returns them; build them
  * with swapCalls / vaultDepositCalls). It may call any contract (there is no venue registry),

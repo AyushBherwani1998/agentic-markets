@@ -45,7 +45,7 @@ struct Execution {
 /// shares in the vaults this execution calls. Every call target that answers ERC-4626 `asset()`
 /// with the order's asset counts as a vault and is valued with `convertToAssets`; vaults the
 /// execution doesn't call can't change during it. A vault reports its own value, so a fake vault
-/// can fake a result. See docs/design-v2.md.
+/// can fake a result.
 contract JobMarketEnforcer is Ownable2Step {
     /// @dev What a measured execution is, in transient storage.
     uint256 internal constant KIND_ORDER = 1;
