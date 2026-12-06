@@ -199,8 +199,8 @@ contract DeployJobHook is Script {
             settleGrace: uint32(vm.envOr("SETTLE_GRACE", uint256(1 hours))),
             // Short windows: caveats already enforce the outcome at execution; the window only
             // covers off-chain quality (see docs/design-v2.md).
-            windowNew: uint32(vm.envOr("WINDOW_NEW", uint256(10 minutes))),
-            windowTrusted: uint32(vm.envOr("WINDOW_TRUSTED", uint256(10 minutes))),
+            windowNew: uint32(vm.envOr("WINDOW_NEW", uint256(1 minutes))),
+            windowTrusted: uint32(vm.envOr("WINDOW_TRUSTED", uint256(1 minutes))),
             trustedAfter: uint32(vm.envOr("TRUSTED_AFTER", uint256(10))),
             disputeTimeout: uint32(vm.envOr("DISPUTE_TIMEOUT", uint256(1 days))),
             exitDelay: uint32(vm.envOr("EXIT_DELAY", uint256(1 days)))

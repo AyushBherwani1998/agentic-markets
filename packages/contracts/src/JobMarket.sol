@@ -157,7 +157,7 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     ///         token, whichever the bond token uses.
     uint128 public constant MAX_FEE_CAP = 1_000e18;
     uint64 public constant MAX_ORDER_DURATION = 30 days;
-    uint32 public constant MIN_WINDOW = 10 minutes;
+    uint32 public constant MIN_WINDOW = 1 minutes;
     uint32 public constant MAX_WINDOW = 30 days;
 
     IERC20 public immutable BOND_TOKEN;

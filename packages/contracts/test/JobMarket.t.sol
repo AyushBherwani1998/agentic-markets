@@ -568,7 +568,7 @@ contract JobMarketTest is JobStack {
         c.windowTrusted = c.windowNew + 1;
         _expectBadConfig(c);
         c = defaultConfig();
-        c.windowTrusted = 1 minutes;
+        c.windowTrusted = 59 seconds;
         _expectBadConfig(c);
         c = defaultConfig();
         c.minBond = 0;

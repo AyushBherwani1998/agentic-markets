@@ -80,7 +80,7 @@ The executor redeems the delegation through the DelegationManager with a **batch
 
 ## 5. Settlement: where the v4 hook comes in
 
-After the challenge window (10 minutes by default) anyone calls `JobMarket.settle(orderId)`. The market hands the escrowed USDC fee to `AgentTokens.buyback`, which swaps it into the agent token on its pool with `hookData = abi.encode(uint8(1), orderId, force)`.
+After the challenge window (1 minute by default, the contract floor) anyone calls `JobMarket.settle(orderId)`. The market hands the escrowed USDC fee to `AgentTokens.buyback`, which swaps it into the agent token on its pool with `hookData = abi.encode(uint8(1), orderId, force)`.
 
 JobHook:
 

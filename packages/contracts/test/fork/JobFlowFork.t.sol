@@ -205,8 +205,8 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
                 minStake: MIN_STAKE,
                 slashStakeBps: 5_000,
                 settleGrace: 1 hours,
-                windowNew: 10 minutes,
-                windowTrusted: 10 minutes,
+                windowNew: 1 minutes,
+                windowTrusted: 1 minutes,
                 trustedAfter: 10,
                 disputeTimeout: 1 days,
                 exitDelay: 1 days
