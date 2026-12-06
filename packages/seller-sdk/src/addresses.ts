@@ -71,14 +71,14 @@ export const sepoliaContracts: SellerContracts = {
   // v1, reused by v2 (packages/contracts/deployments/sepolia/jobhook-contracts.json)
   jobHookRecords: "0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0",
   // ---- JobHook v2 ------------------------------------------------------------------------
-  // set after DeployJobHook v2 broadcasts
-  jobMarket: zeroAddress,
-  agentTokens: zeroAddress,
-  jobHook: zeroAddress,
-  jobMarketEnforcer: zeroAddress,
-  jobMandates: zeroAddress,
-  jobSwapAdapter: zeroAddress,
-  demoVaults: [],
+  // DeployJobHook v2, Sepolia block 12280453 (packages/contracts/deployments/sepolia/jobhook-contracts.json)
+  jobMarket: "0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3",
+  agentTokens: "0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300",
+  jobHook: "0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4",
+  jobMarketEnforcer: "0x01E66F52dBeF24b80378ab44BC363F761F16FFb4",
+  jobMandates: "0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12",
+  jobSwapAdapter: "0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441",
+  demoVaults: ["0x3183694776132B4bbd59Cccd7aa54D554Fa6D918", "0x7AeE1565399311636b57420BfbC8B5499745b936"],
   // ---------------------------------------------------------------------------------------
 };
 

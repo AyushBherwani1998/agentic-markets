@@ -413,9 +413,10 @@ test("toMandate: the chain's state wins over the cached record", async () => {
 });
 
 
-test("addresses: JOBHOOK_MANDATES overrides the zero placeholder; vaults come from JOBHOOK_VAULTS", async () => {
+test("addresses: JOBHOOK_MANDATES overrides the deployed default; vaults come from JOBHOOK_VAULTS", async () => {
   const { contractsFromEnv, sepoliaContracts, isDeployed } = await import("../src/addresses.ts");
-  assert.equal(isDeployed(sepoliaContracts.jobMandates), false);
+  assert.equal(isDeployed(sepoliaContracts.jobMandates), true);
+  assert.equal(sepoliaContracts.demoVaults.length, 2);
   const c = contractsFromEnv({ JOBHOOK_MANDATES: MANDATES.toLowerCase(), JOBHOOK_VAULTS: `${USDC}, ${EXEC}` });
   assert.equal(c.jobMandates, MANDATES);
   assert.deepEqual(c.demoVaults, [USDC, EXEC]);

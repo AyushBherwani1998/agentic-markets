@@ -97,7 +97,24 @@ To use a different parent later, or to redeploy after a Sepolia reset, see [docs
 
 ## Deployed on Sepolia
 
-**v2:** not broadcast yet. Run `script/DeployJobHook.s.sol` (below); the addresses land in `deployments/sepolia/jobhook-contracts.json` (`"version": "2"`).
+### v2 (current)
+
+Deployed by `0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9` (also owner, dispute resolver and treasury) at block 12280453. Records: [`deployments/sepolia/jobhook-contracts.json`](deployments/sepolia/jobhook-contracts.json) (`"version": "2"`) and `broadcast/DeployJobHook.s.sol/11155111/run-latest.json`. SellerVerifier and JobHookRecords are reused from v1 (below).
+
+| Contract | Address | Deploy |
+|---|---|---|
+| JobMarket | [`0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3`](https://sepolia.etherscan.io/address/0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3) | [tx](https://sepolia.etherscan.io/tx/0x79f66b99bc51a02be80df18941febf833e5754b9be6f73a3ac47fd442773e9df) |
+| AgentTokens | [`0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300`](https://sepolia.etherscan.io/address/0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300) | [tx](https://sepolia.etherscan.io/tx/0xe44a55356feeec8a7182f20e5718ebd3cae456a5bed06a171a4788374fbddf16) |
+| JobHook (CREATE2 salt `0x13bf`, flags `0x20c4`) | [`0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4`](https://sepolia.etherscan.io/address/0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4) | [tx](https://sepolia.etherscan.io/tx/0x39034060132f2b77d5741587198b3f02d3c5d8c2d5ed00da56275beb508f17c0) |
+| JobMarketEnforcer | [`0x01E66F52dBeF24b80378ab44BC363F761F16FFb4`](https://sepolia.etherscan.io/address/0x01E66F52dBeF24b80378ab44BC363F761F16FFb4) | [tx](https://sepolia.etherscan.io/tx/0x9af3730196cff08f6be3a30d0634f68badbb5962b46c13ea67a2ff1214569cf0) |
+| JobMandates | [`0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12`](https://sepolia.etherscan.io/address/0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12) | [tx](https://sepolia.etherscan.io/tx/0x56231085d76d87116adc07a0280c6a0386aaf6bb75f6e1f8227c04a054857eaa) |
+| JobSwapAdapter | [`0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441`](https://sepolia.etherscan.io/address/0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441) | [tx](https://sepolia.etherscan.io/tx/0x907168332c668ac42d73a8ee2d3a9a2477dc30cef00c30ed23f4f99d4db18ded) |
+| DemoVaultA (4.5% shown APY) | [`0x3183694776132B4bbd59Cccd7aa54D554Fa6D918`](https://sepolia.etherscan.io/address/0x3183694776132B4bbd59Cccd7aa54D554Fa6D918) | [tx](https://sepolia.etherscan.io/tx/0x24b8bd4b8a0222e98dbe5e124df14e807803e193b3dc7d13fa665d4d8f9fbe2a) |
+| DemoVaultB (6.1% shown APY) | [`0x7AeE1565399311636b57420BfbC8B5499745b936`](https://sepolia.etherscan.io/address/0x7AeE1565399311636b57420BfbC8B5499745b936) | [tx](https://sepolia.etherscan.io/tx/0xb63557d7cc8ea5ec9cfeeb0fca285f1bf4a3010e2a66b23c450d011152b9a2dc) |
+
+Wiring: `AgentTokens.setHook` [tx](https://sepolia.etherscan.io/tx/0xff41811873303b9f8814315ba6d586cab5665ce0a3a0952b4637940e7032f291), `AgentTokens.setMandates` [tx](https://sepolia.etherscan.io/tx/0x9a406bab0746b64ea65b3f3b75814c7e7c0ec3e305d6d74023b3e59fcc0614fa), `JobMarketEnforcer.setMandates` [tx](https://sepolia.etherscan.io/tx/0x344043626652996ee4b1b63d31f301c45f403d1427ddbb21d905f3810a5af8b5), `JobMarket.setEnforcer` [tx](https://sepolia.etherscan.io/tx/0xe2920d33468a1ee5b531a7c6d98eb61c1c560a91c60bf5946ca14448b6315bab), `JobMarket.setAgentTokens` [tx](https://sepolia.etherscan.io/tx/0xc445187afc376470fd9c5afbb8a57deeceaff8cb9b26f6944a771a953c89c732), `JobHookRecords.setMarket` [tx](https://sepolia.etherscan.io/tx/0x66363088b4d633d6b23c9a73c53261ae3c50d67e367fc4efa53792739b757bd4). Checked on-chain: every cross-reference matches (market ↔ enforcer, AgentTokens, mandates, records), the hook's low address bits are exactly `0x20c4`, JobMandates' asset is Circle USDC, the enforcer's DelegationManager is MetaMask's v1.3 `0xdb9B…7dB3`.
+
+Market config (deploy defaults): bond 10 USDC, dispute bond 5 USDC, max fee 100 USDC, min stake 10M agent tokens, challenge window 1 minute (the contract floor), settle grace 1 hour, dispute timeout 1 day, exit delay 1 day.
 
 ### v1 (2026-12-06, superseded by v2)
 
@@ -112,8 +129,6 @@ Deployed by `0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9` (also owner and dispute
 | JobHookRecords | [`0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0`](https://sepolia.etherscan.io/address/0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0) | [tx](https://sepolia.etherscan.io/tx/0xe05ea2985ccaea795eb4a4f12919fbf4899d17f25ec244e87aca1c2044b4d275) |
 
 Wiring: `JobMarket.setHook` [tx](https://sepolia.etherscan.io/tx/0x74e0bbaee11e3e9a07419ef8351ecd8dcb27da4d1a578c8d4ae3ccc75f7bbd02), `JobMarket.setRouter` [tx](https://sepolia.etherscan.io/tx/0xd55dd6ab238cd17ff2d0fa8bb811ede6d185688106104f514e033113e6258a7c), `JobHookRecords.setMarket` [tx](https://sepolia.etherscan.io/tx/0xb8cc9c191a8f16af7e0159263c29186e347ceba1a76d4a45cbe4c355aceaff1c). Checked on-chain: every cross-reference matches, the hook's low address bits are exactly beforeSwap | afterSwap, the bond token is Circle USDC.
-
-Market config (deploy defaults): bond 10 USDC, dispute bond 5 USDC, max fee 100 USDC, min stake 10M agent tokens, challenge window 1 minute (the contract floor), settle grace 1 hour, dispute timeout 1 day, exit delay 1 day.
 
 **Job pool** (USDC/WETH, 0.3%, tick spacing 60, JobHook): pool id `0x0ddc43169833dd34518520a92154dd854f91465888e2f35dc21babd0b8577826`, initialized at 1,329 USDC/ETH (Chainlink ETH/USD at the time) [tx](https://sepolia.etherscan.io/tx/0x309c370da552b29e497baa79dc2a28d58731b1b91cd02b74da49d349b60023f7), seeded with 230 USDC and about 0.175 WETH in a ±6000-tick band [tx](https://sepolia.etherscan.io/tx/0xa6dfa6453e0ba9a526e08de91039341789a584a26100815cb948f499efff14a0) through PoolModifyLiquidityTest [`0xCE8B3185f276F3810cd2E0A674818d06b2808b33`](https://sepolia.etherscan.io/address/0xCE8B3185f276F3810cd2E0A674818d06b2808b33). Fine for demo orders of a few USDC; add liquidity before larger ones (`SEED_USDC=… forge script script/CreateJobPool.s.sol …` skips initialization and only adds).
 

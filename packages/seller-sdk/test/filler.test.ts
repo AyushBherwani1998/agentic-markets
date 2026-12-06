@@ -70,8 +70,10 @@ test("swapCalls: approve the adapter for amountIn, then swapExactIn on the chose
   assert.deepEqual(s.args, [venue, false, 2_000_000n, 1_000n, "0x"]);
   // tokenIn must be the pool's input side.
   assert.throws(() => swapCalls({ tokenIn: USDC, amountIn: 1n, poolKey: venue, zeroForOne: true, minOut: 0n, adapter: ADAPTER }), /input side/);
-  // The v2 default is the zero placeholder until deployment: refuse rather than call address(0).
-  assert.throws(() => swapCalls({ tokenIn: USDC, amountIn: 1n, poolKey: venue, zeroForOne: false, minOut: 0n }), /JOBHOOK_SWAP_ADAPTER/);
+  // Without an adapter argument, the deployed Sepolia JobSwapAdapter; never address(0).
+  const dflt = swapCalls({ tokenIn: USDC, amountIn: 1n, poolKey: venue, zeroForOne: false, minOut: 0n });
+  assert.equal(dflt[1].target, "0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441");
+  assert.throws(() => swapCalls({ tokenIn: USDC, amountIn: 1n, poolKey: venue, zeroForOne: false, minOut: 0n, adapter: "0x0000000000000000000000000000000000000000" }), /JOBHOOK_SWAP_ADAPTER/);
 });
 
 test("vaultDepositCalls: approve the vault, then deposit(amount, receiver = the buyer)", () => {

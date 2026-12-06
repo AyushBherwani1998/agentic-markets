@@ -4,10 +4,12 @@ import { describe, it } from "node:test";
 import { hashDelegation } from "@metamask/smart-accounts-kit/utils";
 import type { OrderDelegation, OrderTerms } from "./contracts.ts";
 
-// The enforcer address comes from NEXT_PUBLIC_JOB_MARKET_ENFORCER (v2 defaults are zero until
-// deployment), so set it before the module loads. node --test runs each file in its own process.
+// Addresses come from NEXT_PUBLIC_* overrides (else the Sepolia deployment), so set them before the
+// module loads: a known enforcer, and JobMarket at the zero address to exercise requireDeployed.
+// node --test runs each file in its own process.
 const ENFORCER = "0x93FeD7e641e27C7B62ceef89cEee42ccf3be893f";
 process.env.NEXT_PUBLIC_JOB_MARKET_ENFORCER = ENFORCER;
+process.env.NEXT_PUBLIC_JOB_MARKET = "0x0000000000000000000000000000000000000000";
 const { hireDelegation, hasMarketCaveat, hasMandateCaveat, mandateDelegation, termsHash, requireDeployed, JobHookNotDeployedError, OUTCOME } =
   await import("./contracts.ts");
 

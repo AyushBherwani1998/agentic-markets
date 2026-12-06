@@ -124,8 +124,8 @@ test("seller records include ENSIP-25/26/31 and decode as resolver calls", () =>
   assert.equal(first.functionName, "setAddress");
   const last = decodeFunctionData({ abi: permissionedResolverAbi, data: calls.at(-1)! });
   assert.deepEqual(last.args, [dnsEncode("trader-agent.eth"), "jobhook.listings", `eip155:11155111:${MARKET}`]);
-  // Until JobMarket v2 is configured (the zero placeholder), no listing pointer.
-  const before = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  // With no JobMarket configured (the zero address), no listing pointer.
+  const before = sellerTextRecords(profile, { chainId: 11155111, contracts: { ...sepoliaContracts, jobMarket: "0x0000000000000000000000000000000000000000" }, agentId: 7n });
   assert.ok(!before.some(([k]) => k === "jobhook.listings"));
 });
 
@@ -155,11 +155,13 @@ test("v2 onboarding helpers: USDC fee parsing, default token symbol", async () =
   assert.equal(defaultTokenName("fairfill"), "fairfill.eth");
 });
 
-test("v2 addresses: zero placeholders until deployed, JOBHOOK_* env overrides, a clear startup error", async () => {
+test("v2 addresses: the Sepolia deployment by default, JOBHOOK_* env overrides, a clear startup error", async () => {
   const { assertV2Deployed, contractsFromEnv, isDeployed } = await import("../src/addresses.ts");
-  assert.equal(isDeployed(sepoliaContracts.jobMarket), false);
+  assert.equal(isDeployed(sepoliaContracts.jobMarket), true);
+  assert.equal(sepoliaContracts.jobMarket, "0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3");
   assert.ok(!("jobRouter" in sepoliaContracts));
-  assert.throws(() => assertV2Deployed(sepoliaContracts, ["jobMarket", "jobMarketEnforcer"]), /jobMarket \(set JOBHOOK_MARKET\), jobMarketEnforcer \(set JOBHOOK_ENFORCER\)/);
+  const unset = { ...sepoliaContracts, jobMarket: "0x0000000000000000000000000000000000000000", jobMarketEnforcer: "0x0000000000000000000000000000000000000000" } as const;
+  assert.throws(() => assertV2Deployed(unset, ["jobMarket", "jobMarketEnforcer"]), /jobMarket \(set JOBHOOK_MARKET\), jobMarketEnforcer \(set JOBHOOK_ENFORCER\)/);
   const c = contractsFromEnv({
     JOBHOOK_MARKET: "0xf16f21b9f34665dc6f91f3cd312421881ba87ddc",
     JOBHOOK_ENFORCER: "0x93FeD7e641e27C7B62ceef89cEee42ccf3be893f",
@@ -169,7 +171,7 @@ test("v2 addresses: zero placeholders until deployed, JOBHOOK_* env overrides, a
   assert.equal(c.jobMarket, "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC");
   assert.equal(c.demoVaults?.length, 2);
   assert.doesNotThrow(() => assertV2Deployed(c, ["jobMarket", "jobMarketEnforcer"]));
-  assert.throws(() => assertV2Deployed(c, ["jobSwapAdapter"]), /JOBHOOK_SWAP_ADAPTER/);
+  assert.throws(() => assertV2Deployed({ ...c, jobSwapAdapter: "0x0000000000000000000000000000000000000000" }, ["jobSwapAdapter"]), /JOBHOOK_SWAP_ADAPTER/);
   assert.equal(contractsFromEnv({ JOB_MARKET_ADDRESS: "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC" }).jobMarket, "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC", "the v1 name still works");
   assert.throws(() => contractsFromEnv({ JOBHOOK_MARKET: "nope" }), /JOBHOOK_MARKET is not an address/);
 });

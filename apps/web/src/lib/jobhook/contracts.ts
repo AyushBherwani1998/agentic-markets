@@ -34,16 +34,17 @@ function blockOr(value: string | undefined, fallback: bigint): bigint {
 }
 
 // ---- v2 defaults -------------------------------------------------------------------------
-// set after DeployJobHook v2 broadcasts
+// DeployJobHook v2 on Sepolia
 // (packages/contracts/deployments/sepolia/jobhook-contracts.json, "version": "2").
 const V2_DEFAULTS = {
-  jobMarket: zeroAddress,
-  agentTokens: zeroAddress,
-  jobHook: zeroAddress,
-  jobMarketEnforcer: zeroAddress,
-  jobMandates: zeroAddress,
+  jobMarket: "0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3",
+  agentTokens: "0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300",
+  jobHook: "0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4",
+  jobMarketEnforcer: "0x01E66F52dBeF24b80378ab44BC363F761F16FFb4",
+  jobMandates: "0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12",
+  demoVaults: "0x3183694776132B4bbd59Cccd7aa54D554Fa6D918,0x7AeE1565399311636b57420BfbC8B5499745b936",
   /** Block the v2 JobMarket was deployed in: order and seller history is read from here. */
-  deployBlock: 12277638n,
+  deployBlock: 12280453n,
 } as const;
 // -------------------------------------------------------------------------------------------
 
@@ -93,11 +94,11 @@ export const isDeployed = () => !isAddressEqual(jobhookContracts.jobMarket, zero
 export const mandatesDeployed = () => !isAddressEqual(jobhookContracts.jobMandates, zeroAddress);
 
 /**
- * ERC-4626 vaults the web app shows a buyer's position in: NEXT_PUBLIC_DEMO_VAULTS, comma-separated
- * (the deployments JSON's DemoVaultA and DemoVaultB on Sepolia). Display only: on chain, any vault of
+ * ERC-4626 vaults the web app shows a buyer's position in: NEXT_PUBLIC_DEMO_VAULTS, comma-separated,
+ * defaulting to the deployments JSON's DemoVaultA and DemoVaultB on Sepolia. Display only: on chain, any vault of
  * the asset counts, and the enforcer measures the vaults each run calls.
  */
-export const DEMO_VAULTS: Address[] = (process.env.NEXT_PUBLIC_DEMO_VAULTS ?? "")
+export const DEMO_VAULTS: Address[] = (process.env.NEXT_PUBLIC_DEMO_VAULTS || V2_DEFAULTS.demoVaults)
   .split(",")
   .map((v) => v.trim())
   .filter((v) => isAddress(v))
