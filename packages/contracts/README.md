@@ -11,6 +11,7 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 | [`AgentTokens`](src/AgentTokens.sol) | v2 | Launches each seller's [`AgentToken`](src/AgentToken.sol) (fixed 1e9 supply) with an open, dynamic-fee AGENT/USDC v4 pool on JobHook: 90% single-sided liquidity locked at 1e-5 USDC per token, 10% to the seller. Runs the market's and JobMandates' revenue swaps (`buyback`) and penalty swaps (`penaltySell`); sends launch-liquidity LP fees to the seller |
 | [`JobHook`](src/JobHook.sol) | v2 | Uniswap v4 hook on every agent pool (beforeInitialize, beforeSwap, afterSwap, afterSwapReturnDelta). Records the block-start price on each block's first swap; reverts a revenue swap more than 3% off the recent average (front-run); charges a surge fee on same-block sales after a revenue swap (back-run); takes revenue buys with its return delta, burns 30%, sends 5% to the treasury and the rest to the seller; keeps per-agent revenue, penalty and burn stats |
 | [`JobSwapAdapter`](src/JobSwapAdapter.sol) | v2 | Permissionless exact-input swap on any v4 pool, pulling from and paying the caller: the swap venue sellers call from a buyer's account |
+| [`CompoundUSDCVault`](src/CompoundUSDCVault.sol) | v2 | ERC-4626 vault over Compound III's Sepolia cUSDCv3 market: deposits of Circle USDC are supplied to Compound and earn its real supply rate; `apyBps()` is Compound's live rate, so yield agents compare it with any other vault. No owner or fees; withdrawals are capped at the cash Compound holds. Deploy with `script/DeployCompoundVault.s.sol` |
 | [`DemoVault`](src/DemoVault.sol) | v2 | Plain ERC-4626 vault with an advertised rate, for testnet yield-agent demos (named as demos; not a yield source) |
 | [`SellerVerifier`](src/SellerVerifier.sol) | deployed (reused by v2) | Stateless registration checks (ERC-8004 owner, ENSv2 name, resolver role split, ENSIP-25 link, executor registry); `check()` returns a per-item checklist for the UI |
 | [`JobHookRecords`](src/JobHookRecords.sol) | deployed (reused by v2) | Stable writer of `jobhook.*` text records on seller resolvers; only the current JobMarket can write, only `jobhook.` keys |
@@ -204,7 +205,8 @@ test/JobFlow.t.sol                  end to end on a real PoolManager: hire → e
 test/utils/JobStack.sol             the full local stack (real contracts; ENS/8004/delegations mocked)
 test/mocks/JobMarketMocks.sol       ENSv2, ERC-8004 and DelegationManager stand-ins
 test/JobMandates.t.sol              mandates: many runs, loss budget, per-run cap, interval, streamed fee, cancel; vault orders on any vault
-test/fork/JobFlowFork.t.sol         Sepolia fork: the whole v2 job and a three-run mandate on the real PoolManager, DelegationManager + caveat enforcers, Hybrid account (batch execution), ENSv2, ERC-8004
+test/fork/JobFlowFork.t.sol         Sepolia fork: the whole v2 job, a three-run mandate, a yield job into Compound
+test/fork/CompoundUSDCVaultFork.t.sol  Sepolia fork: CompoundUSDCVault on the real cUSDCv3 market (supply, interest, withdraw, caps) on the real PoolManager, DelegationManager + caveat enforcers, Hybrid account (batch execution), ENSv2, ERC-8004
 test/utils/V4PoolManager.sol        compiles the 0.8.26 PoolManager for tests
 test/fork/JobHookEnsFork.t.sol      Sepolia fork, end to end with a real Hybrid DeleGator
 test/fork/ffi/claim-userop.mts      runs the Smart Accounts Kit + web claim builder for the fork test

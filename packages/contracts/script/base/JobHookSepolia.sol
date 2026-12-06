@@ -37,4 +37,6 @@ library JobHookSepolia {
     address internal constant USDC = 0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238; // Circle, 6 decimals
     address internal constant WETH = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
     address internal constant CHAINLINK_ETH_USD = 0x694AA1769357215DE4FAC081bf1f309aDC325306; // 8 decimals
+    /// Compound III cUSDCv3 market: base token is Circle USDC (CompoundUSDCVault wraps it).
+    address internal constant COMPOUND_USDC_COMET = 0xAec1F48e02Cfb822Be958B68C7957156EB3F0b6e;
 }
