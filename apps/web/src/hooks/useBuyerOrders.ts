@@ -5,7 +5,7 @@ import type { Address, Hex } from "viem";
 import { usePublicClient } from "wagmi";
 import type { AgentLogEntry } from "@/lib/agent-logs/protocol";
 import { chain } from "@/lib/chain";
-import { readBuyerOrders } from "@/lib/jobhook/orders";
+import { readBuyerOrders, readClaimable } from "@/lib/jobhook/orders";
 
 export const buyerOrdersKey = (buyer: Address | undefined) => ["buyer-orders", buyer?.toLowerCase()] as const;
 
@@ -16,6 +16,19 @@ export function useBuyerOrders(buyer: Address | undefined) {
     queryKey: buyerOrdersKey(buyer),
     enabled: Boolean(publicClient && buyer),
     queryFn: () => readBuyerOrders(publicClient!, buyer!),
+    refetchInterval: 30_000,
+  });
+}
+
+export const claimableKey = (buyer: Address | undefined) => ["claimable", buyer?.toLowerCase()] as const;
+
+/** USDC JobMarket credited to the buyer (refunds of cancelled or expired orders), withdrawn with claim. */
+export function useClaimable(buyer: Address | undefined) {
+  const publicClient = usePublicClient({ chainId: chain.id });
+  return useQuery({
+    queryKey: claimableKey(buyer),
+    enabled: Boolean(publicClient && buyer),
+    queryFn: () => readClaimable(publicClient!, buyer!),
     refetchInterval: 30_000,
   });
 }

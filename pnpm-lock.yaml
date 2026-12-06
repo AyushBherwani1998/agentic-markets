@@ -24,6 +24,22 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  agents/yield-agent:
+    dependencies:
+      '@jobhook/seller-sdk':
+        specifier: workspace:*
+        version: link:../../packages/seller-sdk
+      viem:
+        specifier: 2.58.10
+        version: 2.58.10(typescript@5.9.3)(zod@4.6.7)
+    devDependencies:
+      '@types/node':
+        specifier: ^20
+        version: 20.19.43
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   apps/web:
     dependencies:
       '@metamask/smart-accounts-kit':

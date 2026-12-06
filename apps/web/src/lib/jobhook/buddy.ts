@@ -1,6 +1,7 @@
 // Agent List as an IM buddy list: each hired agent sits in one group, decided by
-// its orders with this buyer.
+// its orders and mandates with this buyer.
 
+import type { MandateView } from "./mandates.ts";
 import type { OrderView } from "./orders.ts";
 
 export type BuddyGroup = "working" | "hold" | "done";
@@ -11,9 +12,9 @@ export const BUDDY_GROUPS: { id: BuddyGroup; label: string; dot: string; legend:
   { id: "done", label: "Finished", dot: "#6cadf0", legend: "done" },
 ];
 
-/** Disputed orders count as "on hold": money is still waiting on an outcome. */
-export function buddyGroup(orders: OrderView[]): BuddyGroup {
-  if (orders.some((o) => o.status === "Open")) return "working";
+/** Disputed orders count as "on hold": money is still waiting on an outcome. An active mandate is working. */
+export function buddyGroup(orders: OrderView[], mandates: MandateView[] = []): BuddyGroup {
+  if (orders.some((o) => o.status === "Open") || mandates.some((m) => m.status === "Active")) return "working";
   if (orders.some((o) => o.status === "Filled" || o.status === "Disputed")) return "hold";
   return "done";
 }
@@ -39,7 +40,7 @@ export function timeLeft(unix: number, now = Math.floor(Date.now() / 1000)): str
 }
 
 /** Progress steps for one order, with the index of the current one (-1: stopped early). */
-export const PROGRESS = ["Hired · permission signed", "Watching the price", "Filled · checked by JobHook", "Fee on hold", "Settled · fee paid"];
+export const PROGRESS = ["Hired · permission signed", "Working on it", "Done · checked by your delegation", "Fee on hold", "Settled · fee bought the agent token"];
 
 export function progressIndex(status: OrderView["status"]): number {
   switch (status) {

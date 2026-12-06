@@ -2,27 +2,37 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Hex } from "viem";
-import type { HireStep } from "@/hooks/useHire";
+import type { HireStep, MandateHireStep, MandateSpawned, Spawned } from "@/hooks/useHire";
 import type { DraftTerms } from "@/lib/bazaar";
+import type { MandateDraft } from "@/lib/jobhook/mandates";
 
-/** A hire running in the background after the hire dialog closed. */
-export type HireJob = {
+/**
+ * What the hire dialog hands to the desktop: a one-off order, or a mandate (managing a position
+ * over time). The agent already set up the executor (`spawned`) before the permission page.
+ */
+export type HireRequest =
+  | { kind: "order"; seller: string; agentId: bigint; draft: DraftTerms; spawned: Spawned }
+  | { kind: "mandate"; seller: string; agentId: bigint; draft: DraftTerms; spawned: MandateSpawned; mandate: MandateDraft };
+
+/** A background hire's progress, reported by its runner. */
+export type HireJobState = {
   id: string;
-  seller: string;
-  agentId: bigint;
-  draft: DraftTerms;
   /** Bumped by Try again: remounts the runner, which starts the hire afresh. */
   attempt: number;
   status: "running" | "done" | "error";
-  step: HireStep | null;
+  step: HireStep | MandateHireStep | null;
   error?: string;
   orderId?: Hex;
+  mandateId?: Hex;
   executorName?: string;
   /** The buyer closed its balloon; the job keeps going. */
   hidden: boolean;
 };
 
-export type AgentTab = "chat" | "orders" | "profile" | "activity";
+/** A hire running in the background after the hire dialog closed. */
+export type HireJob = HireRequest & HireJobState;
+
+export type AgentTab = "chat" | "orders" | "mandates" | "profile" | "activity";
 
 /** One open agent window on the desktop. */
 export type AgentWin = {
@@ -32,6 +42,8 @@ export type AgentWin = {
   tab: AgentTab;
   /** The order the Chat tab shows; the agent's most relevant order when unset. */
   orderId?: Hex;
+  /** The mandate the Mandates tab shows; the most relevant one when unset. */
+  mandateId?: Hex;
   minimized: boolean;
 };
 
@@ -39,15 +51,15 @@ type Api = {
   windows: AgentWin[];
   /** Back to front: the last id is the focused window. */
   stack: string[];
-  openAgent: (seller: string, agentId: bigint, opts?: { tab?: AgentTab; orderId?: Hex }) => void;
-  update: (id: string, patch: Partial<Pick<AgentWin, "tab" | "orderId">>) => void;
+  openAgent: (seller: string, agentId: bigint, opts?: { tab?: AgentTab; orderId?: Hex; mandateId?: Hex }) => void;
+  update: (id: string, patch: Partial<Pick<AgentWin, "tab" | "orderId" | "mandateId">>) => void;
   focus: (id: string) => void;
   close: (id: string) => void;
   /** Taskbar click: restore and focus, or minimize when it's already in front. */
   toggle: (id: string) => void;
   jobs: HireJob[];
-  startHire: (seller: string, agentId: bigint, draft: DraftTerms) => void;
-  updateJob: (id: string, patch: Partial<HireJob>) => void;
+  startHire: (request: HireRequest) => void;
+  updateJob: (id: string, patch: Partial<HireJobState>) => void;
   retryJob: (id: string) => void;
   /** Forget a finished or failed job (a running one is only hidden). */
   dismissJob: (id: string) => void;
@@ -75,10 +87,21 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
         const existing = ws.find((w) => w.id === id);
         if (existing) {
           return ws.map((w) =>
-            w.id === id ? { ...w, minimized: false, tab: opts?.tab ?? w.tab, orderId: opts?.orderId ?? w.orderId } : w,
+            w.id === id
+              ? {
+                  ...w,
+                  minimized: false,
+                  tab: opts?.tab ?? w.tab,
+                  orderId: opts?.orderId ?? w.orderId,
+                  mandateId: opts?.mandateId ?? w.mandateId,
+                }
+              : w,
           );
         }
-        return [...ws, { id, seller, agentId, tab: opts?.tab ?? "chat", orderId: opts?.orderId, minimized: false }];
+        return [
+          ...ws,
+          { id, seller, agentId, tab: opts?.tab ?? "chat", orderId: opts?.orderId, mandateId: opts?.mandateId, minimized: false },
+        ];
       });
       toFront(id);
     },
@@ -88,14 +111,12 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
   // Job functions only use functional updates, so they keep one identity: runners list
   // updateJob in effect deps, and a changing identity would re-run those effects forever.
   const startHire = useCallback<Api["startHire"]>(
-    (seller, agentId, draft) =>
+    (request) =>
       setJobs((js) => [
         ...js,
         {
+          ...request,
           id: `hire:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
-          seller,
-          agentId,
-          draft,
           attempt: 0,
           status: "running",
           step: null,
@@ -108,8 +129,8 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
     (id, patch) =>
       setJobs((js) => {
         const j = js.find((x) => x.id === id);
-        if (!j || (Object.keys(patch) as (keyof HireJob)[]).every((k) => j[k] === patch[k])) return js;
-        return js.map((x) => (x.id === id ? { ...x, ...patch } : x));
+        if (!j || (Object.keys(patch) as (keyof HireJobState)[]).every((k) => j[k] === patch[k])) return js;
+        return js.map((x) => (x.id === id ? ({ ...x, ...patch } as HireJob) : x));
       }),
     [],
   );

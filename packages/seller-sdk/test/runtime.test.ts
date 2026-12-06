@@ -18,6 +18,7 @@ const BUYER: Address = "0x00000000000000000000000000000000000000b1";
 const EXEC: Address = "0x00000000000000000000000000000000000000e1";
 const ORDER: Hex = `0x${"aa".repeat(32)}`;
 const terms: OrderTerms = {
+  outcome: 0,
   tokenIn: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
   tokenOut: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
   amountIn: 5_000_000n,
@@ -73,7 +74,8 @@ async function fakeRuntime(opts: { withTerms?: boolean } = {}) {
   return { ctx, clock, writes, logs, store };
 }
 
-const always = (note?: string): Strategy => ({ name: "test", shouldFill: () => ({ fill: true, note }) });
+const CALLS = [{ target: "0x00000000000000000000000000000000000000ad" as Address, value: 0n, callData: "0x1234" as Hex }];
+const always = (note?: string): Strategy => ({ name: "test", decide: () => ({ fill: true, calls: CALLS, note }) });
 
 test("watcher: without a filler it logs the decision once and writes nothing", async () => {
   const { ctx, writes, logs } = await fakeRuntime();
@@ -109,7 +111,7 @@ test("watcher: past the deadline the order is marked expired, once", async () =>
 test("watcher: notes go to the log only when they change", async () => {
   const { ctx, logs } = await fakeRuntime();
   let note = "price is below the limit";
-  const w = new Watcher(ctx, { strategy: { name: "test", shouldFill: () => ({ fill: false, note }) } });
+  const w = new Watcher(ctx, { strategy: { name: "test", decide: () => ({ fill: false, note }) } });
   await w.tick();
   await w.tick();
   note = "holding out";
@@ -134,9 +136,9 @@ test("watcher: market.quote() uses the price feed, once per decision", async () 
   const seen: (bigint | null)[] = [];
   const strategy: Strategy = {
     name: "test",
-    async shouldFill(_o, m) {
+    async decide(_o, m) {
       seen.push(await m.quote(), await m.quote(), m.secondsLeft);
-      return false;
+      return false as const;
     },
   };
   await new Watcher(ctx, { strategy, priceFeed: async () => (feedCalls++, 777n) }).tick();
@@ -151,7 +153,7 @@ test("watcher: orders whose terms the agent never saw are skipped", async () => 
 
 test("server: /health reports the protocol and strategy; accept() refuses before any gas", async () => {
   const { ctx } = await fakeRuntime();
-  const strategy: Strategy = { name: "picky", accept: () => "only WETH orders", shouldFill: () => false };
+  const strategy: Strategy = { name: "picky", accept: () => "only WETH orders", decide: () => false };
   const server = createAgentServer(ctx, { strategy });
   await new Promise<void>((r) => server.listen(0, r));
   const { port } = server.address() as { port: number };
@@ -159,10 +161,20 @@ test("server: /health reports the protocol and strategy; accept() refuses before
     const health = (await (await fetch(`http://localhost:${port}/health`)).json()) as Record<string, unknown>;
     assert.equal(health.protocol, SELLER_PROTOCOL_VERSION);
     assert.equal(health.strategy, "picky");
+    assert.deepEqual(health.services, ["swap"]);
+    assert.deepEqual(health.outcomes, [0]);
     const body = { buyer: BUYER, terms: { ...terms, amountIn: "5000000", minAmountOut: "1000", deadline: "10000" } };
     const res = await fetch(`http://localhost:${port}/spawn`, { method: "POST", body: JSON.stringify(body) });
     assert.equal(res.status, 422);
     assert.match(((await res.json()) as { error: string }).error, /only WETH orders/);
+    // A vault order: refused for its outcome before accept() or any gas.
+    const vault = await fetch(`http://localhost:${port}/spawn`, { method: "POST", body: JSON.stringify({ buyer: BUYER, terms: { ...body.terms, outcome: 1, tokenOut: terms.tokenIn } }) });
+    assert.equal(vault.status, 422);
+    assert.match(((await vault.json()) as { error: string }).error, /doesn't take outcome 1/);
+    // outcome is required.
+    const { outcome: _o, ...noOutcome } = body.terms;
+    const missing = await fetch(`http://localhost:${port}/spawn`, { method: "POST", body: JSON.stringify({ buyer: BUYER, terms: noOutcome }) });
+    assert.equal(missing.status, 400);
   } finally {
     server.close();
   }
@@ -173,7 +185,7 @@ test("check: a compatible agent passes; an open /spawn is a warning", async () =
     (async (url: URL) => {
       const path = new URL(url).pathname;
       const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-      if (path === "/health") return json(200, { ok: true, protocol: SELLER_PROTOCOL_VERSION, seller: "x.eth", strategy: "s" });
+      if (path === "/health") return json(200, { ok: true, protocol: SELLER_PROTOCOL_VERSION, seller: "x.eth", strategy: "s", services: ["swap"] });
       if (path === "/executors") return json(200, []);
       return json(spawnStatus, { error: "nope" });
     }) as unknown as typeof fetch;
@@ -202,15 +214,15 @@ test("seller:new scaffolds an agent with its name and folder filled in", async (
   assert.equal((await readdir(join(root, "agents"))).length, 1);
 });
 
-test("server: attach stores the signed delegation only if it matches delegationHash", async () => {
+test("server: attach stores the signed delegation only if it is the buyer's, to the executor, and matches delegationHash", async () => {
   const { ctx, store } = await fakeRuntime();
   const { delegationHash } = await import("../src/agent/delegation.ts");
   type StoredDelegation = import("../src/agent/delegation.ts").StoredDelegation;
-  const server = createAgentServer(ctx, { strategy: { name: "s", shouldFill: () => false } });
+  const server = createAgentServer(ctx, { strategy: { name: "s", decide: () => false } });
   await new Promise<void>((r) => server.listen(0, r));
   const { port } = server.address() as { port: number };
   const delegation = {
-    delegate: "0xa270abC65439e2fE646f0d7fca2811c716384a48" as Address,
+    delegate: EXEC,
     delegator: BUYER,
     authority: `0x${"ff".repeat(32)}` as Hex,
     caveats: [{ enforcer: "0x04658B29F6b82ed55274221a06Fc97D318E25416" as Address, terms: `0x${"00".repeat(31)}01` as Hex, args: "0x" as Hex }],
@@ -227,6 +239,17 @@ test("server: attach stores the signed delegation only if it matches delegationH
 
     const unsigned = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: hash, delegation: { ...delegation, signature: "0x" } });
     assert.equal(unsigned.status, 400);
+
+    // v1 delegated to JobRouter: a delegation to anyone but the order's executor is refused.
+    const toRouter = { ...delegation, delegate: "0xa270abC65439e2fE646f0d7fca2811c716384a48" as Address };
+    const router = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: delegationHash(toRouter), delegation: toRouter });
+    assert.equal(router.status, 400);
+    assert.match(((await router.json()) as { error: string }).error, /delegate must be the order's executor/);
+
+    const fromOther = { ...delegation, delegator: EXEC };
+    const other = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: delegationHash(fromOther), delegation: fromOther });
+    assert.equal(other.status, 400);
+    assert.match(((await other.json()) as { error: string }).error, /delegator must be the buyer/);
 
     const ok = await post({ orderId: `0x${"bb".repeat(32)}`, delegationHash: hash, delegation });
     assert.equal(ok.status, 200);

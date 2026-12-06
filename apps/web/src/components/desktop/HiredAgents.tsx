@@ -2,28 +2,32 @@
 
 import { useState } from "react";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
+import { useBuyerMandates } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders } from "@/hooks/useBuyerOrders";
 import { formatAmount } from "@/lib/bazaar";
 import { BUDDY_GROUPS, buddyGroup, focusOrder, timeLeft, type BuddyGroup } from "@/lib/jobhook/buddy";
+import { focusMandate, mandatesBySeller, type MandateView } from "@/lib/jobhook/mandates";
 import { groupBySeller, type OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { useDesktopWindows } from "./windows";
 
 /** One line under the agent's name: what it's doing for you right now. */
 function buddyLine(o: OrderView): string {
-  const swap = `${formatAmount(o.amountIn, o.tokenIn)} → ${o.tokenOut.symbol}`;
+  const vault = o.outcome === 1;
+  const swap = vault ? `${formatAmount(o.amountIn, o.tokenIn)} → vault` : `${formatAmount(o.amountIn, o.tokenIn)} → ${o.tokenOut.symbol}`;
+  const got = `${vault ? "vault worth " : ""}${formatAmount(o.amountOut, o.tokenOut)}`;
   switch (o.status) {
     case "Open":
-      return `Watching · ${swap} · ${timeLeft(o.deadline)}`;
+      return `${vault ? "Finding a vault" : "Watching"} · ${swap} · ${timeLeft(o.deadline)}`;
     case "Filled": {
       const left = timeLeft(o.challengeEnds);
-      return `Filled ${formatAmount(o.amountOut, o.tokenOut)} · ${left === "passed" ? "fee ready to settle" : `fee settles in ${left.replace(" left", "")}`}`;
+      return `Done: ${got} · ${left === "passed" ? "fee ready to settle" : `fee settles in ${left.replace(" left", "")}`}`;
     }
     case "Disputed":
       return `Disputed · ${swap}`;
     case "Settled":
-      return `Settled · got ${formatAmount(o.amountOut, o.tokenOut)}`;
+      return `Settled · got ${got}`;
     case "Refunded":
       return `Refunded · ${swap}`;
     case "Cancelled":
@@ -35,6 +39,13 @@ function buddyLine(o: OrderView): string {
   }
 }
 
+/** The buddy line for a mandate: managing the position over time. */
+function mandateLine(m: MandateView): string {
+  const runs = `${m.runs} run${m.runs === 1 ? "" : "s"}`;
+  if (m.status === "Active") return `Managing ≤ ${formatAmount(m.cap, m.asset)} per run · ${runs} · ${timeLeft(m.ends)}`;
+  return `Mandate ${m.status === "Cancelled" ? "cancelled" : "ended"} · ${runs}`;
+}
+
 /**
  * The agents this buyer hired, as an IM buddy list: grouped into Working for you,
  * Fee on hold and Finished, each with a status dot. Clicking one opens its window.
@@ -42,6 +53,7 @@ function buddyLine(o: OrderView): string {
 export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount }) {
   const buyer = smartAccount?.address;
   const orders = useBuyerOrders(buyer);
+  const mandates = useBuyerMandates(buyer);
   const { openAgent } = useDesktopWindows();
   const [collapsed, setCollapsed] = useState<Record<BuddyGroup, boolean>>({ working: false, hold: false, done: true });
 
@@ -55,11 +67,12 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
   if (orders.isError) {
     return (
       <div role="alert" className="rt-inset p-3 text-sm text-ink">
-        Couldn&apos;t read your orders from JobMarket. It retries every 30 seconds.
+        Couldn&apos;t read your orders from JobMarket: {(orders.error as Error).message} It retries every 30 seconds.
       </div>
     );
   }
-  if (!orders.data.length) {
+  const mandateList = mandates.data ?? [];
+  if (!orders.data.length && !mandateList.length) {
     return (
       <div className="rt-inset flex min-h-[220px] flex-col items-center justify-center gap-3 p-4 text-center">
         <PixelIcon name="robot" size={48} className="text-[#a7a49a]" />
@@ -71,12 +84,20 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
     );
   }
 
-  const buddies = groupBySeller(orders.data).map(({ seller, orders: list }) => ({
-    seller,
-    list,
-    group: buddyGroup(list),
-    top: focusOrder(list)!,
-  }));
+  const byOrders = new Map(groupBySeller(orders.data).map((g) => [g.seller.toLowerCase(), g]));
+  const byMandates = mandatesBySeller(mandateList);
+  const names = new Map<string, string>();
+  for (const o of orders.data) names.set(o.seller.toLowerCase(), o.seller);
+  for (const m of mandateList) names.set(m.seller.toLowerCase(), m.seller);
+  const buddies = [...names.entries()].map(([key, seller]) => {
+    const list = byOrders.get(key)?.orders ?? [];
+    const ms = byMandates.get(key) ?? [];
+    const top = focusOrder(list);
+    const mandate = focusMandate(ms);
+    // An active mandate leads unless an order is open; with no orders, the mandate always does.
+    const showMandate = Boolean(mandate && (!top || (mandate.status === "Active" && top.status !== "Open")));
+    return { seller, list, ms, group: buddyGroup(list, ms), top, mandate, showMandate, agentId: (top?.agentId ?? mandate?.agentId)! };
+  });
 
   return (
     <div className="rt-inset flex flex-col pb-1">
@@ -101,7 +122,11 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
                   <li key={b.seller}>
                     <button
                       type="button"
-                      onClick={() => openAgent(b.seller, b.top.agentId, { tab: "chat", orderId: b.top.orderId })}
+                      onClick={() =>
+                        b.showMandate
+                          ? openAgent(b.seller, b.agentId, { tab: "mandates", mandateId: b.mandate!.mandateId })
+                          : openAgent(b.seller, b.agentId, { tab: "chat", orderId: b.top!.orderId })
+                      }
                       title={`Open ${b.seller}`}
                       className="rt-press flex min-h-[52px] w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-ink hover:bg-[#dbe6fb]"
                     >
@@ -116,8 +141,9 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
                       <span className="flex min-w-0 flex-col">
                         <span className="truncate text-[15px] font-semibold">{b.seller}</span>
                         <span className="text-sm leading-[17px] text-ink-soft">
-                          {buddyLine(b.top)}
+                          {b.showMandate ? mandateLine(b.mandate!) : buddyLine(b.top!)}
                           {b.list.length > 1 ? ` · ${b.list.length} orders` : ""}
+                          {b.ms.length > 1 || (b.ms.length === 1 && !b.showMandate) ? ` · ${b.ms.length} mandate${b.ms.length === 1 ? "" : "s"}` : ""}
                         </span>
                       </span>
                     </button>

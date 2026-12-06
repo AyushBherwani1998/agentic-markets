@@ -23,7 +23,8 @@ describe("parseIntent: limit orders become draft terms", () => {
     const { service, draft, missing } = parseIntent("Swap 1 ETH to USDC at 3,200 or better within 24 hours");
     assert.equal(service, "limit-order");
     assert.deepEqual(missing, []);
-    assert.equal(draft!.tokenIn, TOKENS.WETH);
+    assert.equal(draft!.outcome, 0);
+    assert.equal(draft!.tokenIn, TOKENS.WETH); // paid as WETH: the spend caveat caps an ERC-20
     assert.equal(draft!.tokenOut, TOKENS.USDC);
     assert.equal(draft!.amountIn, 1n * ETH);
     assert.equal(draft!.minAmountOut, 3_200n * USDC);
@@ -36,9 +37,12 @@ describe("parseIntent: limit orders become draft terms", () => {
     assert.equal(draft!.minAmountOut, 7_000n * USDC);
   });
 
-  it("buy N ETH: pay N × price USDC, get at least N ETH (orders are exact-input)", () => {
+  it("buy N ETH: pay N × price USDC, get at least N native ETH (orders are exact-input)", () => {
     const { draft } = parseIntent("Buy 0.5 ETH with USDC at 2,900 or better within 3 days");
+    assert.equal(draft!.outcome, 0);
     assert.equal(draft!.tokenIn, TOKENS.USDC);
+    assert.equal(draft!.tokenOut, TOKENS.ETH);
+    assert.equal(draft!.tokenOut.address, "0x0000000000000000000000000000000000000000");
     assert.equal(draft!.amountIn, 1_450n * USDC);
     assert.equal(draft!.minAmountOut, ETH / 2n);
     assert.equal(draft!.deadlineSeconds, 3 * 86_400);
@@ -47,6 +51,7 @@ describe("parseIntent: limit orders become draft terms", () => {
   it("buy ETH with N USDC: N USDC in, N / price ETH floor", () => {
     const { draft } = parseIntent("buy ETH with 1,000 USDC at 2,500");
     assert.equal(draft!.tokenIn, TOKENS.USDC);
+    assert.equal(draft!.tokenOut, TOKENS.ETH);
     assert.equal(draft!.amountIn, 1_000n * USDC);
     assert.equal(draft!.minAmountOut, (2n * ETH) / 5n);
   });
@@ -80,10 +85,40 @@ describe("parseIntent: limit orders become draft terms", () => {
   it("every example parses into a complete order", () => {
     for (const ex of EXAMPLES) {
       const i = parseIntent(ex);
-      assert.equal(i.service, "limit-order", ex);
+      assert.ok(i.service === "limit-order" || i.service === "yield", ex);
       assert.ok(i.draft, ex);
       assert.equal(i.draft!.defaultDeadline, false, ex);
     }
+  });
+});
+
+describe("parseIntent: yield", () => {
+  it("earn yield on 100 USDC: outcome 1, USDC in and out, floor = amount minus 0.1%", () => {
+    const { service, draft, missing } = parseIntent("earn yield on 100 USDC");
+    assert.equal(service, "yield");
+    assert.deepEqual(missing, []);
+    assert.equal(draft!.outcome, 1);
+    assert.equal(draft!.tokenIn, TOKENS.USDC);
+    assert.equal(draft!.tokenOut, TOKENS.USDC);
+    assert.equal(draft!.amountIn, 100n * USDC);
+    assert.equal(draft!.minAmountOut, 99_900_000n);
+    assert.equal(draft!.price, undefined);
+    assert.equal(draft!.defaultDeadline, true);
+  });
+
+  it("deposit $250 in the best vault within 2 hours", () => {
+    const { service, draft } = parseIntent("Deposit $250 in the best vault within 2 hours");
+    assert.equal(service, "yield");
+    assert.equal(draft!.amountIn, 250n * USDC);
+    assert.equal(draft!.minAmountOut, 249_750_000n);
+    assert.equal(draft!.deadlineSeconds, 7200);
+    assert.match(describeDraft(draft!), /^Deposit 250 USDC in the best vault, worth at least 249.75 USDC within 2 hours$/);
+  });
+
+  it("asks for a USDC amount", () => {
+    assert.deepEqual(parseIntent("earn yield").missing, ["an amount in USDC, like 100 USDC"]);
+    assert.match(parseIntent("earn yield on 1 eth").missing[0], /USDC/);
+    assert.equal(isSupported("yield"), true);
   });
 });
 
@@ -123,7 +158,9 @@ describe("agents", () => {
       online: true,
       strategy: "patient-limit",
       buyers: 2,
+      services: ["swap"], // missing services = ["swap"]
     });
+    assert.deepEqual(parseHealth("trader-agent.eth", 200, { ...ok, services: ["yield", "teleport"] }).services, ["yield"]);
     assert.equal(parseHealth("trader-agent.eth", 503, ok).online, false);
     assert.equal(parseHealth("trader-agent.eth", 200, { ...ok, seller: "mallory.eth" }).online, false);
     assert.equal(parseHealth("trader-agent.eth", 200, { ...ok, protocol: undefined }).online, false);
@@ -142,23 +179,27 @@ describe("agents", () => {
     name,
     online: true,
     agentId: "1",
-    services: ["limit-order"],
-    feeBps: 30,
+    services: ["swap"],
+    fee: "300000",
     bond: "10000000",
+    stake: "0",
+    token: null,
     settledJobs: 0,
     disputesLost: 0,
     active: true,
     hireable: true,
+    mandateFeePerDay: "0",
+    mandateRuns: 0,
     ...over,
   });
 
   it("rankAgents: online first, then settled jobs, buyers, disputes and fee; offline can't be best", () => {
     const ranked = rankAgents("limit-order", [
       agent("offline.eth", { online: false, settledJobs: 99 }),
-      agent("cheap.eth", { feeBps: 10 }),
+      agent("cheap.eth", { fee: "100000" }),
       agent("busy.eth", { buyers: 5 }),
       agent("proven.eth", { settledJobs: 3, buyers: 1 }),
-      agent("pricey.eth", { feeBps: 50 }),
+      agent("pricey.eth", { fee: "500000" }),
     ]);
     assert.deepEqual(ranked.map((r) => r.name), ["proven.eth", "busy.eth", "cheap.eth", "pricey.eth", "offline.eth"]);
     assert.deepEqual(ranked.map((r) => r.best), [true, false, false, false, false]);
@@ -174,5 +215,18 @@ describe("agents", () => {
     const offline = rankAgents("limit-order", [agent("a.eth", { online: false })]);
     assert.ok(offline.every((r) => !r.best));
     assert.deepEqual(rankAgents("dca", [agent("a.eth")]), []);
+  });
+
+  it("rankAgents: filters by the intent's service; null lists every active agent", () => {
+    const agents = [agent("swapper.eth"), agent("yielder.eth", { services: ["yield"] }), agent("both.eth", { services: ["swap", "yield"] })];
+    assert.deepEqual(rankAgents("yield", agents).map((r) => r.name), ["both.eth", "yielder.eth"]);
+    assert.deepEqual(rankAgents("limit-order", agents).map((r) => r.name), ["both.eth", "swapper.eth"]);
+    assert.equal(rankAgents(null, agents).length, 3);
+  });
+
+  it("rankAgents: verified revenue breaks a tie in settled jobs", () => {
+    const token = (revenueUsdc: string) => ({ revenueUsdc }) as BazaarAgent["token"];
+    const ranked = rankAgents("limit-order", [agent("poor.eth", { token: token("0") }), agent("earner.eth", { token: token("500000") })]);
+    assert.equal(ranked[0].name, "earner.eth");
   });
 });

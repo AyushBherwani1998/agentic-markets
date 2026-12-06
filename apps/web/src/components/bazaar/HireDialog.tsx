@@ -1,14 +1,25 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode } from "react";
+import { formatUnits } from "viem";
 import { useDesktopWindows, useFocusOnOpen } from "@/components/desktop/windows";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
-import { useHireQuote } from "@/hooks/useHire";
-import { formatAmount, formatDuration, type DraftTerms } from "@/lib/bazaar";
-import { shortAddress } from "@/lib/chain";
+import {
+  useHireQuote,
+  useMandateQuote,
+  useMandateSpawn,
+  useSpawn,
+  type Shortfall,
+  type Spawned,
+} from "@/hooks/useHire";
+import { formatAmount, formatDuration, formatUsdc, TOKENS, type DraftTerms } from "@/lib/bazaar";
+import { ensAppName, shortAddress } from "@/lib/chain";
+import { mandatesDeployed } from "@/lib/jobhook/contracts";
+import { DEFAULT_MANDATE_DURATION, DEFAULT_MANDATE_INTERVAL, defaultMaxLoss, parseMandateForm } from "@/lib/jobhook/mandates";
+import { MandateForm, MandatePermissionPage, ModeChooser, type HireMode, type MandateFormState } from "./MandateHire";
 
 type Page = "order" | "permission";
 const PAGES: { id: Page; label: string }[] = [
@@ -16,11 +27,16 @@ const PAGES: { id: Page; label: string }[] = [
   { id: "permission", label: "Permission" },
 ];
 
+const usdcInput = (units: bigint) => formatUnits(units, TOKENS.USDC.decimals);
+
 /**
- * Hire one seller for one order, as a two-page wizard so each page asks one thing:
- * 1 Order (terms + account status), 2 Permission (one sentence, Details… for the rest).
- * "Sign & hire" hands the hire to the desktop and closes: it runs in the background with a
- * balloon showing its progress and result. Funding opens its own small dialog.
+ * Hire one seller, as a two-page wizard so each page asks one thing:
+ * 1 Order (terms + account status), 2 Permission (what the signature allows, Details… for the rest).
+ * Leaving the order page, the agent sets up (or reuses) the buyer's executor so the permission page
+ * can name it. "Sign & hire" hands the hire to the desktop and closes: it runs in the background
+ * with a balloon showing its progress and result. Funding opens its own small dialog.
+ * For a yield request the buyer picks a one-time deposit (a JobMarket order) or managing the
+ * position over time (a JobMandates mandate, when the seller lists a price per day).
  */
 export function HireDialog({
   seller,
@@ -36,20 +52,69 @@ export function HireDialog({
   const titleId = useId();
   const ref = useFocusOnOpen<HTMLDivElement>();
   const { smartAccount } = useBuyerSmartAccount();
-  const { startHire } = useDesktopWindows();
+  const { startHire: hireInBackground } = useDesktopWindows();
   const buyer = smartAccount?.address;
+  const canManage = draft.outcome === 1 && mandatesDeployed();
+  const [mode, setMode] = useState<HireMode>("order");
+  const [form, setForm] = useState<MandateFormState>(() => ({
+    amount: usdcInput(draft.amountIn),
+    maxLoss: usdcInput(defaultMaxLoss(draft.amountIn)),
+    lossEdited: false,
+    durationSeconds: DEFAULT_MANDATE_DURATION,
+    intervalSeconds: DEFAULT_MANDATE_INTERVAL,
+  }));
+  const parsed = parseMandateForm(form);
+  const mandateDraft = parsed.draft;
+  const managing = canManage && mode === "mandate";
+
   const quote = useHireQuote(seller, draft, buyer);
+  const mandateQuote = useMandateQuote(seller, mandateDraft, buyer, canManage);
+  const spawn = useSpawn();
+  const mandateSpawn = useMandateSpawn();
   const [page, setPage] = useState<Page>("order");
   const [funding, setFunding] = useState(false);
   const token = draft.tokenIn;
   const q = quote.data;
-  const short = q ? q.balance < q.total : false;
-  const ready = Boolean(q && q.active && !short && smartAccount);
-  // The deadline as a clock time, fixed when the dialog opens.
-  const [deadlineAt] = useState(() => new Date(Date.now() + draft.deadlineSeconds * 1000));
+  const mq = mandateQuote.data;
+  const shortfalls = (managing ? mq?.shortfalls : q?.shortfalls) ?? [];
+  const short = shortfalls.length > 0;
+  const busy = spawn.isPending || mandateSpawn.isPending;
+  const activeQuote = managing ? mq : q;
+  const ready = managing
+    ? Boolean(mq && mq.active && mq.feePerDay > 0n && mandateDraft && !short && smartAccount)
+    : Boolean(q && q.active && !short && smartAccount);
+  const spawned = spawn.data;
+  const mSpawned = mandateSpawn.data;
+  const haveSpawned = managing ? Boolean(mSpawned) : Boolean(spawned);
+  const spawnState = managing ? mandateSpawn : spawn;
+  const quoteState = managing ? mandateQuote : quote;
 
-  const hireInBackground = () => {
-    startHire(seller, agentId, draft);
+  const updateForm = (patch: Partial<MandateFormState>) =>
+    setForm((f) => {
+      const next = { ...f, ...patch };
+      // The loss budget follows 0.5% of the amount until the buyer types their own.
+      if (patch.amount !== undefined && !next.lossEdited) {
+        const p = parseMandateForm({ ...next, maxLoss: "0" });
+        if (p.draft) next.maxLoss = usdcInput(defaultMaxLoss(p.draft.cap));
+      }
+      return next;
+    });
+
+  // Leaving the order page: the agent sets up (or reuses) the executor, so the permission page can name it.
+  const toPermission = () => {
+    if (!buyer) return;
+    if (managing) mandateSpawn.mutate({ seller, buyer }, { onSuccess: () => setPage("permission") });
+    else spawn.mutate({ seller, buyer, draft }, { onSuccess: () => setPage("permission") });
+  };
+  // Hands the hire to the desktop, which runs it in the background with a balloon.
+  const signAndHire = () => {
+    if (managing) {
+      if (!mSpawned || !mandateDraft) return;
+      hireInBackground({ kind: "mandate", seller, agentId, draft, spawned: mSpawned, mandate: mandateDraft });
+    } else {
+      if (!spawned) return;
+      hireInBackground({ kind: "order", seller, agentId, draft, spawned });
+    }
     onClose();
   };
 
@@ -62,7 +127,7 @@ export function HireDialog({
       aria-labelledby={titleId}
       className="fixed inset-0 z-[120] flex items-center justify-center bg-[rgba(10,20,60,.35)] p-3 outline-none"
       onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
+        if (e.key !== "Escape" || busy) return;
         e.stopPropagation();
         if (funding) setFunding(false);
         else onClose();
@@ -72,19 +137,29 @@ export function HireDialog({
         <div className="rt-titlebar">
           <PixelIcon name="robot" size={18} className="text-amber" />
           <h2 className="m-0 flex-1 truncate text-lg font-semibold">Hire {seller}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
-            <PixelIcon name="close" size={12} />
-          </button>
+          {!busy ? (
+            <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
+              <PixelIcon name="close" size={12} />
+            </button>
+          ) : null}
         </div>
 
         {/* wizard header: a title and one line */}
         <div className="flex items-center gap-4 border-b-2 border-[#c9c5b2] bg-white px-5 py-4">
           <div className="min-w-0 flex-1">
             <h3 id={titleId} className="m-0 text-xl text-ink">
-              {page === "order" ? "Your order" : "Permission"}
+              {page === "order"
+                ? managing
+                  ? "Your mandate"
+                  : "Your order"
+                : "Permission"}
             </h3>
             <p className="m-0 mt-1 pl-4 text-sm text-[#333]">
-              {page === "order" ? "Check what you pay and what you get." : "This is what your signature allows. Nothing more."}
+              {page === "order"
+                ? managing
+                  ? "Pick how much it manages, for how long, and the most it may lose."
+                  : "Check what you pay and what you get."
+                : "This is what your signature allows. Nothing more."}
             </p>
           </div>
           <span className="border-2 border-[#1d1d1d]">
@@ -95,41 +170,75 @@ export function HireDialog({
         <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-auto px-6 py-5 text-base text-ink">
           {page === "order" ? (
             <>
-              <dl className="m-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-3 leading-5">
-                <dt className="text-[#333]">You pay:</dt>
-                <dd className="m-0 font-bold">{formatAmount(draft.amountIn, token)}</dd>
-                <dt className="text-[#333]">You get at least:</dt>
-                <dd className="m-0 font-bold">{formatAmount(draft.minAmountOut, draft.tokenOut)}</dd>
-                <dt className="text-[#333]">Deadline:</dt>
-                <dd className="m-0">in {formatDuration(draft.deadlineSeconds)}</dd>
-                <dt className="text-[#333]">Agent fee:</dt>
-                <dd className="m-0">{q ? `${formatAmount(q.fee, token)}, only if it fills` : quote.isError ? "—" : "…"}</dd>
-              </dl>
+              {canManage ? (
+                <ModeChooser
+                  mode={mode}
+                  onChange={setMode}
+                  seller={seller}
+                  feePerDay={mq?.feePerDay}
+                  checking={mandateQuote.isPending && Boolean(buyer)}
+                />
+              ) : null}
+              {managing ? (
+                <MandateForm
+                  form={form}
+                  onChange={updateForm}
+                  draft={mandateDraft}
+                  error={parsed.error}
+                  fee={mq && mandateDraft ? mq.fee : undefined}
+                  feePerDay={mq?.feePerDay}
+                />
+              ) : (
+                <dl className="m-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-3 leading-5">
+                  <dt className="text-[#333]">You pay:</dt>
+                  <dd className="m-0 font-bold">{formatAmount(draft.amountIn, token)}</dd>
+                  <dt className="text-[#333]">{draft.outcome === 1 ? "Vault value at least:" : "You get at least:"}</dt>
+                  <dd className="m-0 font-bold">{formatAmount(draft.minAmountOut, draft.tokenOut)}</dd>
+                  <dt className="text-[#333]">Deadline:</dt>
+                  <dd className="m-0">in {formatDuration(draft.deadlineSeconds)}</dd>
+                  <dt className="text-[#333]">Agent fee:</dt>
+                  <dd className="m-0">
+                    {q ? `${formatUsdc(q.fee)} flat, held until the job settles; refunded if it never runs` : quote.isError ? "—" : "…"}
+                  </dd>
+                </dl>
+              )}
 
               <GroupBox label="Account status">
                 <div className="flex items-start gap-2.5 border-2 border-[#7f9db9] bg-white px-3 py-2.5 text-sm leading-5">
                   <PixelIcon
-                    name={quote.isError || (q && !q.active) || short ? "question" : "check"}
+                    name={quoteState.isError || (activeQuote && !activeQuote.active) || short ? "question" : "check"}
                     size={18}
-                    className={`mt-0.5 shrink-0 ${short || quote.isError || (q && !q.active) ? "text-[#8a6412]" : "text-ok-ink"}`}
+                    className={`mt-0.5 shrink-0 ${short || quoteState.isError || (activeQuote && !activeQuote.active) ? "text-[#8a6412]" : "text-ok-ink"}`}
                   />
                   <span>
-                    {quote.isError ? (
-                      <>Couldn&apos;t read {seller} on JobMarket. Try again in a moment.</>
-                    ) : !q ? (
+                    {quoteState.isError ? (
+                      <>Couldn&apos;t read {seller} on chain: {(quoteState.error as Error).message}</>
+                    ) : !activeQuote ? (
                       <>Checking your balance…</>
-                    ) : !q.active ? (
+                    ) : !activeQuote.active ? (
                       <>{seller} isn&apos;t taking orders right now.</>
                     ) : short ? (
+                      shortfalls.map((f) => (
+                        <span key={f.token.symbol} className="block">
+                          You have <b>{formatAmount(f.have, f.token)}</b>. Add <b>{formatAmount(f.need - f.have, f.token)}</b> to continue
+                          {managing
+                            ? " (the amount to manage plus the prepaid fee)"
+                            : f.token.symbol === "USDC" && f.token !== token
+                              ? " (the fee is paid in USDC)"
+                              : ""}
+                          .
+                        </span>
+                      ))
+                    ) : managing && mq ? (
                       <>
-                        You have <b>{formatAmount(q.balance, token)}</b>. Add <b>{formatAmount(q.total - q.balance, token)}</b> to
-                        continue.
+                        You have <b>{formatUsdc(mq.balance)}</b>. That&apos;s enough to manage the amount and prepay the fee.
                       </>
-                    ) : (
+                    ) : q ? (
                       <>
-                        You have <b>{formatAmount(q.balance, token)}</b>. That&apos;s enough.
+                        You have <b>{formatAmount(q.balance, token)}</b>
+                        {token.symbol !== "USDC" ? <> and <b>{formatUsdc(q.usdcBalance)}</b> for the fee</> : null}. That&apos;s enough.
                       </>
-                    )}
+                    ) : null}
                   </span>
                 </div>
                 {short ? (
@@ -138,10 +247,21 @@ export function HireDialog({
                   </div>
                 ) : null}
               </GroupBox>
+              {spawnState.isPending ? (
+                <p role="status" className="m-0 text-sm text-ink-soft">
+                  {seller} is setting up your executor (its own ENS name). This can take a few blocks…
+                </p>
+              ) : spawnState.isError ? (
+                <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
+                  {(spawnState.error as Error).message}
+                </p>
+              ) : null}
             </>
-          ) : (
-            <PermissionPage seller={seller} total={q ? formatAmount(q.total, token) : "the amount plus fee"} deadlineAt={deadlineAt} />
-          )}
+          ) : page === "permission" && managing && mSpawned && mandateDraft ? (
+            <MandatePermissionPage seller={seller} draft={mandateDraft} spawned={mSpawned} fee={mq?.fee} />
+          ) : page === "permission" && !managing && spawned ? (
+            <PermissionPage seller={seller} draft={draft} spawned={spawned} />
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t-2 border-[#c9c5b2] px-4 py-3">
@@ -153,35 +273,49 @@ export function HireDialog({
               </span>
             ))}
           </span>
-          <Button disabled={page === "order"} onClick={() => setPage("order")}>
+          <Button disabled={page === "order" || busy} onClick={() => setPage("order")}>
             &lt; Back
           </Button>
           {page === "order" ? (
-            <Button variant="go" disabled={!ready} title={ready ? undefined : "Add funds first"} onClick={() => setPage("permission")}>
-              Next &gt;
+            <Button
+              variant="go"
+              disabled={!ready || busy}
+              title={ready ? undefined : short ? "Add funds first" : undefined}
+              onClick={haveSpawned ? () => setPage("permission") : toPermission}
+            >
+              {spawnState.isPending ? "Setting up…" : "Next >"}
             </Button>
           ) : (
-            <Button variant="go" disabled={!ready} onClick={hireInBackground} title="Hires in the background; you can keep using the desktop">
+            <Button
+              variant="go"
+              disabled={!ready || !haveSpawned}
+              onClick={signAndHire}
+              title="Hires in the background; you can keep using the desktop"
+            >
               Sign &amp; hire
             </Button>
           )}
-          <Button onClick={onClose}>Cancel</Button>
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
         </div>
         <div className="flex border-t-2 border-[#c9c5b2] text-xs text-[#333]">
           <span className="border-r-2 border-[#c9c5b2] px-3 py-1">Ethereum Sepolia</span>
           <span className="border-r-2 border-[#c9c5b2] px-3 py-1">Gas: free</span>
-          <span className="truncate px-3 py-1">{q ? `${seller} · ${q.active ? "taking orders" : "not taking orders"}` : seller}</span>
+          <span className="truncate px-3 py-1">
+            {activeQuote ? `${seller} · ${activeQuote.active ? "taking orders" : "not taking orders"}` : seller}
+          </span>
         </div>
       </section>
 
-      {funding && buyer && q ? (
+      {funding && buyer && activeQuote ? (
         <AddFundsDialog
           buyer={buyer}
-          need={formatAmount(q.total - q.balance > 0n ? q.total - q.balance : 0n, token)}
-          tokenSymbol={token.symbol}
+          need={shortfalls.map((f: Shortfall) => formatAmount(f.need - f.have, f.token)).join(" and ") || "nothing more"}
+          tokenSymbol={shortfalls.some((f) => f.token.symbol === "USDC") ? "USDC" : token.symbol}
           funded={!short}
-          checking={quote.isFetching}
-          onCheck={quote.refetch}
+          checking={quoteState.isFetching}
+          onCheck={quoteState.refetch}
           onClose={() => setFunding(false)}
         />
       ) : null}
@@ -198,14 +332,46 @@ function GroupBox({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PermissionPage({ seller, total, deadlineAt }: { seller: string; total: string; deadlineAt: Date }) {
+function PermissionPage({ seller, draft, spawned }: { seller: string; draft: DraftTerms; spawned: Spawned }) {
   const [details, setDetails] = useState(false);
-  const when = deadlineAt.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const deadlineAt = new Date(Number(spawned.terms.deadline) * 1000);
+  const when = deadlineAt.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const spend = formatAmount(draft.amountIn, draft.tokenIn);
+  const floor = formatAmount(draft.minAmountOut, draft.tokenOut);
+  const executor = spawned.name;
   return (
     <>
-      <GroupBox label={`${seller} may`}>
+      <GroupBox label="Your executor">
         <p className="m-0 text-[17px] leading-6">
-          Take <b>{total}</b> from your account, <b>once</b>, only to fill this order, before <b>{when}</b>.
+          <a href={ensAppName(executor)} target="_blank" rel="noopener noreferrer" className="font-mono underline">
+            {executor}
+          </a>{" "}
+          works for you on behalf of {seller}. Your signature lets it:
+        </p>
+        <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-[17px] leading-6">
+          <Allow>
+            spend <b>at most {spend}</b> from your account
+          </Allow>
+          <Allow>
+            {draft.outcome === 1 ? (
+              <>
+                and must leave you vault shares worth <b>at least {floor}</b>
+              </>
+            ) : (
+              <>
+                and must deliver <b>at least {floor}</b> to you
+              </>
+            )}
+          </Allow>
+          <Allow>
+            before <b>{when}</b>, <b>once</b>
+          </Allow>
+          <Allow>
+            only by <b className="font-mono">{executor}</b>
+          </Allow>
+        </ul>
+        <p className="m-0 mt-2 text-sm text-[#444]">
+          The {formatUsdc(spawned.fee)} fee is held by JobMarket and paid only after the job is done and the challenge window ends.
         </p>
         <div className="mt-3 flex justify-end">
           <Button aria-expanded={details} onClick={() => setDetails((v) => !v)}>
@@ -216,19 +382,31 @@ function PermissionPage({ seller, total, deadlineAt }: { seller: string; total: 
       {details ? (
         <div className="rt-inset flex flex-col gap-2 p-3">
           <strong className="text-sm text-bad-ink">It can&apos;t</strong>
-          <Point>Send your money to its own wallet</Point>
-          <Point>Touch any other token or amount</Point>
-          <Point>Fill below your price: JobHook reverts it</Point>
+          <Point>Move more than {spend} out of your account, or touch any other token</Point>
+          <Point>{draft.outcome === 1 ? `Leave your vault value under ${floor}` : `Deliver less than ${floor}`}: the whole job reverts</Point>
+          <Point>Send your ETH. It may call any contract, but the result is checked before anything counts</Point>
+          <Point>Act after the deadline, a second time, or after you revoke the executor</Point>
           <span className="text-xs leading-4 text-ink-soft">
-            Technically: an ERC-7710 delegation to JobRouter, one transfer of the exact amount, expiring at the deadline.
+            Technically: a MetaMask delegation (ERC-7710) to {spawned.executor.slice(0, 10)}… with caveats JobMarketEnforcer,
+            ERC20BalanceChange (spend ≤ {spend}){draft.outcome === 0 ? `, ${draft.tokenOut.symbol === "ETH" ? "NativeBalanceChange" : "ERC20BalanceChange"} (receive ≥ ${floor})` : ""},
+            Timestamp, LimitedCalls(1) and Redeemer.
           </span>
         </div>
       ) : null}
       <p className="m-0 mt-auto flex items-center gap-2 text-sm text-[#444]">
         <PixelIcon name="power" size={16} className="shrink-0 text-danger" />
-        You can stop it any time with the Kill switch.
+        You can revoke it any time with the Kill switch.
       </p>
     </>
+  );
+}
+
+function Allow({ children }: { children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-2.5">
+      <PixelIcon name="check" size={16} className="mt-1 shrink-0 text-ok-ink" />
+      <span>{children}</span>
+    </li>
   );
 }
 

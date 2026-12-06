@@ -3,13 +3,16 @@
 //
 //   pnpm seller:onboard --name trader-agent --description "…" --mcp https://…/mcp
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
+//   pnpm seller:onboard --name yield-agent --description "…" --mandate-fee 2.40   # also offer mandates
 //   pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet   # MetaMask Agent Wallet
 //
-// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY,
-// and once deployed JOBHOOK_RECORDS_ADDRESS, JOB_MARKET_ADDRESS, DISPUTE_MODULE_ADDRESS.
+// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY, and the JobHook v2
+// contracts until their Sepolia defaults are filled in: JOBHOOK_MARKET, JOBHOOK_AGENT_TOKENS,
+// JOBHOOK_MANDATES with --mandate-fee (also JOBHOOK_RECORDS, DISPUTE_MODULE_ADDRESS).
 
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   createPublicClient,
@@ -21,9 +24,10 @@ import {
   type Hex,
 } from "viem";
 import { sepolia } from "viem/chains";
-import type { SellerContracts } from "./addresses.ts";
+import { v2ContractsFromEnv, type SellerContracts } from "./addresses.ts";
+import { describeAvatar, randomAvatarSeed, sellerAvatarSvg } from "./avatar.ts";
 import { onboardSeller, type OnboardEvent } from "./onboard.ts";
-import { planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
+import { parseUsdc, planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
 import { loadState, saveState, signerFromEnv } from "./node.ts";
 
 const USAGE = `Usage: jobhook-seller --name <label> --description <text> [options]
@@ -34,11 +38,19 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --logs <url>           activity-log feed (agent-endpoint[logs])
   --api <url>            the agent's HTTP API (agent-endpoint[api]): how the Bazaar finds and hires it
   --image <url>          image for the ERC-8004 registration file
+  --avatar <url>         your own ENS picture (avatar record); default: a random generated robot,
+                         previewed in .jobhook/seller-<label>-avatar.svg
+  --new-avatar           pick a different random robot (before the main resolver is deployed;
+                         the avatar record can't change after that)
   --agent-uri <uri>      use this agentURI instead of the generated data: URI
   --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
   --state <path>         state file (default .jobhook/seller-<label>.json)
   --version <n>          salt version for fresh resolvers/registry (default 0)
-  --fee-bps <n>          limit-order fee for JobMarket.listService (default 30 = 0.3%)
+  --fee <usdc>           flat fee per job for JobMarket.listService, in USDC (default 0.10)
+  --mandate-fee <usdc>   price per day for mandates (position management over time) for
+                         JobMandates.listMandates, in USDC; 0 stops offering them
+  --token-name <name>    agent token name for AgentTokens.launch (default <label>.eth)
+  --token-symbol <sym>   agent token symbol (default: the label, uppercase, at most 8 characters)
   --dev                  without JobHookRecords: give the seller all resolver roles
   --dry-run              print the plan and send nothing
   --address <0x…>        seller address for --dry-run without a key
@@ -84,11 +96,16 @@ async function main() {
       api: { type: "string" },
       logs: { type: "string" },
       image: { type: "string" },
+      avatar: { type: "string" },
+      "new-avatar": { type: "boolean", default: false },
       "agent-uri": { type: "string" },
       "agent-id": { type: "string" },
       state: { type: "string" },
       version: { type: "string" },
-      "fee-bps": { type: "string" },
+      fee: { type: "string" },
+      "mandate-fee": { type: "string" },
+      "token-name": { type: "string" },
+      "token-symbol": { type: "string" },
       dev: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       address: { type: "string" },
@@ -122,13 +139,30 @@ async function main() {
   if (a["agent-id"]) state.agentId = BigInt(a["agent-id"]);
 
   const contracts: Partial<SellerContracts> = {
-    jobHookRecords: optionalAddress("JOBHOOK_RECORDS_ADDRESS"),
-    jobMarket: optionalAddress("JOB_MARKET_ADDRESS"),
+    ...v2ContractsFromEnv(process.env),
     disputeModule: optionalAddress("DISPUTE_MODULE_ADDRESS"),
   };
+  const tokenSymbol = a["token-symbol"];
+  if (tokenSymbol !== undefined && !/^[A-Za-z0-9]{1,11}$/.test(tokenSymbol)) {
+    throw new Error("--token-symbol must be 1 to 11 letters or digits");
+  }
+
+  // The picture is written once, with the main resolver: pick a random robot now and keep its
+  // seed in the state file so an interrupted run writes the same one.
+  if (a["new-avatar"] || !state.avatarSeed) state.avatarSeed = randomAvatarSeed();
+  if (!a.avatar) {
+    const preview = resolve(dirname(statePath), `seller-${label}-avatar.svg`);
+    await mkdir(dirname(preview), { recursive: true });
+    await writeFile(preview, sellerAvatarSvg(state.avatarSeed));
+    console.log(`Picture: ${describeAvatar(state.avatarSeed)}
+  preview ${preview}`);
+    if (!dryRun) await saveState(statePath, state);
+  }
 
   const profile = {
     label,
+    avatar: a.avatar,
+    avatarSeed: state.avatarSeed,
     description,
     mcpEndpoint: a.mcp,
     apiEndpoint: a.api,
@@ -140,7 +174,10 @@ async function main() {
     profile,
     contracts,
     version: a.version ? BigInt(a.version) : undefined,
-    feeBps: a["fee-bps"] ? Number(a["fee-bps"]) : undefined,
+    fee: a.fee ? parseUsdc(a.fee) : undefined,
+    mandateFee: a["mandate-fee"] !== undefined ? parseUsdc(a["mandate-fee"]) : undefined,
+    tokenName: a["token-name"],
+    tokenSymbol,
     devMode: a.dev,
   };
 

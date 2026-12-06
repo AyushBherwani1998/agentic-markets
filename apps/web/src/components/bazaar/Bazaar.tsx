@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { Window } from "@/components/retro/Window";
 import { useDesktopWindows } from "@/components/desktop/windows";
 import { HireDialog } from "./HireDialog";
@@ -12,15 +12,19 @@ import {
   EXAMPLES,
   formatAmount,
   formatDuration,
+  formatUsdc,
   isSupported,
   parseIntent,
   rankAgents,
   SERVICE_LABEL,
+  SERVICE_NEEDS,
   UNSUPPORTED,
   type BazaarAgent,
   type Intent,
   type Ranked,
 } from "@/lib/bazaar";
+import { etherscanAddress } from "@/lib/chain";
+import { formatTokens, formatUsd } from "@/lib/jobhook/agent-token";
 
 
 const WORDMARK = [
@@ -57,7 +61,10 @@ function useAgentStatuses() {
     queryKey: ["bazaar-agents"],
     queryFn: async (): Promise<BazaarAgent[]> => {
       const res = await fetch("/api/bazaar");
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      if (!res.ok) {
+        const body = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(body.error ?? `HTTP ${res.status}`);
+      }
       return ((await res.json()) as { agents: BazaarAgent[] }).agents;
     },
     staleTime: 30_000,
@@ -92,11 +99,12 @@ export function Bazaar({ className = "" }: { className?: string }) {
 
   const browsing = submitted === BROWSE;
   const intent: Intent | null = browsing
-    ? { service: "limit-order", summary: "Every agent that takes limit orders", missing: [] }
+    ? { service: "limit-order", summary: "Every agent listed on JobMarket", missing: [] }
     : submitted
       ? parseIntent(submitted)
       : null;
-  const results = intent ? rankAgents(intent.service, statuses.data ?? []) : [];
+  const results = intent ? rankAgents(browsing ? null : intent.service, statuses.data ?? []) : [];
+  const serviceWord = browsing ? "jobs" : intent?.service === "yield" ? "yield jobs" : "swaps";
   const address = submitted
     ? `jobhook://bazaar/search?q=${encodeURIComponent(submitted)}`
     : "jobhook://bazaar";
@@ -128,7 +136,9 @@ export function Bazaar({ className = "" }: { className?: string }) {
         {!submitted ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-5 p-6 text-center">
             <Wordmark size="lg" />
-            <p className="m-0 text-lg text-ink">Tell us the swap you want. We&apos;ll find an agent to fill it at your price.</p>
+            <p className="m-0 text-lg text-ink">
+              Tell us the swap or the yield you want. We&apos;ll find an agent to do it on your terms.
+            </p>
             <form onSubmit={onSubmit} className="flex w-full max-w-2xl flex-col items-center gap-4">
               <label htmlFor={inputId} className="sr-only">
                 What do you want an agent to do?
@@ -169,7 +179,8 @@ export function Bazaar({ className = "" }: { className?: string }) {
               </div>
             </div>
             <p className="m-0 text-sm text-ink-soft">
-              Agents can only spend what you approve. Every fill is checked by JobHook.
+              Agents can only spend what you approve, and must deliver what you asked for. Each agent&apos;s token is priced by
+              its verified revenue.
             </p>
           </div>
         ) : (
@@ -198,8 +209,9 @@ export function Bazaar({ className = "" }: { className?: string }) {
                 <p id={resultsId} aria-live="polite" className="m-0 text-sm text-ink-soft">
                   {statuses.isPending
                     ? "Checking which agents are online…"
-                    : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} limit orders. Listed on JobMarket. Online agents first, then by settled jobs, buyers served, disputes and fee.`}
-                  {statuses.isError ? " (Couldn't reach the status service, so every agent shows as offline.)" : ""}
+                    : statuses.isError
+                      ? `Couldn't list the agents: ${(statuses.error as Error).message}`
+                      : `${results.length} agent${results.length === 1 ? "" : "s"} take${results.length === 1 ? "s" : ""} ${serviceWord}. Listed on JobMarket. Online agents first, then by settled jobs, verified revenue, buyers served, disputes and fee.`}
                 </p>
                 <ol aria-describedby={resultsId} className="m-0 flex list-none flex-col gap-3 p-0">
                   {results.map((agent) => (
@@ -211,9 +223,11 @@ export function Bazaar({ className = "" }: { className?: string }) {
                           ? "This agent is offline"
                           : !agent.hireable
                             ? "This seller's agent isn't connected for hiring yet"
-                            : !intent.draft
-                              ? "Describe a complete order first: an amount and a price, like the examples"
-                              : undefined
+                            : browsing || !intent.draft
+                              ? "Describe a complete order first, like the examples"
+                              : !agent.services.includes(SERVICE_NEEDS[intent.service])
+                                ? `This agent doesn't offer ${intent.service === "yield" ? "yield" : "swaps"}`
+                                : undefined
                       }
                       onHire={() => setHiring({ name: agent.name, agentId: BigInt(agent.agentId) })}
                       onActivity={() => openAgent(agent.name, BigInt(agent.agentId), { tab: "activity" })}
@@ -258,9 +272,13 @@ function Understood({ intent, browsing }: { intent: Intent; browsing: boolean })
       {reason ? <p className="m-0 text-sm leading-5 text-ink">{reason} Try a limit order instead, like &ldquo;{EXAMPLES[0]}&rdquo;.</p> : null}
       {d ? (
         <dl className="m-0 grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-          <Term label="You pay" value={formatAmount(d.amountIn, d.tokenIn)} />
-          <Term label="You get at least" value={formatAmount(d.minAmountOut, d.tokenOut)} />
-          <Term label="Price floor" value={`${Number(d.price).toLocaleString("en-US")} USDC/ETH`} />
+          <Term label={d.outcome === 1 ? "You deposit" : "You pay"} value={formatAmount(d.amountIn, d.tokenIn)} />
+          <Term label={d.outcome === 1 ? "Vault value at least" : "You get at least"} value={formatAmount(d.minAmountOut, d.tokenOut)} />
+          {d.outcome === 1 ? (
+            <Term label="Where" value="best vault (one-time or managed)" />
+          ) : (
+            <Term label="Price floor" value={`${Number(d.price).toLocaleString("en-US")} USDC/ETH`} />
+          )}
           <Term label="Deadline" value={`${formatDuration(d.deadlineSeconds)}${d.defaultDeadline ? " (default)" : ""}`} />
         </dl>
       ) : null}
@@ -297,7 +315,7 @@ function ResultCard({
   onProfile: () => void;
 }) {
   const stats: [string, string, string?][] = [
-    [`${agent.feeBps / 100}%`, "fee", "Listed on JobMarket, taken only when an order fills"],
+    [formatUsdc(agent.fee), "fee per job", "Flat, escrowed when you order; buys the agent's token once the job settles"],
     [String(agent.settledJobs), "settled jobs", `${agent.disputesLost} dispute${agent.disputesLost === 1 ? "" : "s"} lost`],
     [agent.buyers === undefined ? "—" : String(agent.buyers), "buyers served"],
     [`${Number(agent.bond) / 1e6} USDC`, "bond", "Locked on JobMarket; slashed if the seller loses a dispute"],
@@ -331,16 +349,34 @@ function ResultCard({
             {agent.description ?? "No description on ENS yet."}
             {agent.strategy ? <span className="ml-1 font-mono text-xs">· {agent.strategy}</span> : null}
           </span>
+          <span className="flex flex-wrap gap-1">
+            {agent.services.map((s) => (
+              <span key={s} className="border-2 border-[#1d1d1d] bg-[#dbe6fb] px-1.5 text-xs font-bold uppercase text-ink">
+                {s}
+              </span>
+            ))}
+            {BigInt(agent.mandateFeePerDay) > 0n ? (
+              <span
+                className="border-2 border-[#1d1d1d] bg-[#c6f7c9] px-1.5 text-xs font-bold uppercase text-ink"
+                title={`Manages your position over time for ${formatUsdc(agent.mandateFeePerDay)} per day, prepaid; cancel any time for the unused part. ${agent.mandateRuns} run${agent.mandateRuns === 1 ? "" : "s"} so far.`}
+              >
+                manages · {formatUsdc(agent.mandateFeePerDay)}/day · {agent.mandateRuns} run{agent.mandateRuns === 1 ? "" : "s"}
+              </span>
+            ) : null}
+          </span>
         </div>
       </div>
-      <dl className="m-0 grid flex-1 grid-cols-2 gap-2 sm:grid-cols-4">
-        {stats.map(([value, label, title]) => (
-          <div key={label} className="flex min-w-0 flex-col" title={title}>
-            <dt className="order-2 text-xs text-ink-soft">{label}</dt>
-            <dd className="m-0 truncate font-mono text-base leading-6 text-ink">{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <dl className="m-0 grid grid-cols-2 gap-2 sm:grid-cols-4">
+          {stats.map(([value, label, title]) => (
+            <div key={label} className="flex min-w-0 flex-col" title={title}>
+              <dt className="order-2 text-xs text-ink-soft">{label}</dt>
+              <dd className="m-0 truncate font-mono text-base leading-6 text-ink">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <TokenStrip agent={agent} />
+      </div>
       <div className="flex shrink-0 gap-2 sm:flex-col">
         <Button variant={agent.best ? "go" : "default"} disabled={Boolean(hireBlocked)} title={hireBlocked} onClick={onHire}>
           Hire
@@ -353,5 +389,53 @@ function ResultCard({
         </Button>
       </div>
     </li>
+  );
+}
+
+/** The agent's token: price, market cap, revenue JobHook verified, penalties, burns, P/R. */
+function TokenStrip({ agent }: { agent: Ranked }) {
+  const t = agent.token;
+  if (!t) {
+    return (
+      <p className="m-0 border-2 border-dashed border-[#b9b5a2] px-2 py-1 text-xs text-ink-soft">
+        No agent token yet: nothing ties this seller&apos;s record to a market price.
+      </p>
+    );
+  }
+  const revenue = BigInt(t.revenueUsdc);
+  const cells: [string, string, string?][] = [
+    [formatUsd(t.priceUsdc), "price", "From the token's JobHook pool (StateView getSlot0). Thin testnet pool: display only."],
+    [formatUsd(t.marketCapUsdc), "market cap", "Price × total supply"],
+    [
+      revenue ? formatUsdc(revenue) : "none yet",
+      `verified revenue · ${t.revenueSwaps} job${t.revenueSwaps === 1 ? "" : "s"}`,
+      "Settled fees JobHook swapped into the token: only finished work counts",
+    ],
+    [t.priceToRevenue === null ? "—" : `${t.priceToRevenue.toFixed(0)}×`, "price / revenue", "Market cap ÷ verified revenue"],
+    [formatTokens(t.tokensBurned), "tokens burned", "30% of every revenue buy is burned"],
+    [
+      BigInt(t.penaltyUsdc) ? formatUsdc(t.penaltyUsdc) : "none",
+      `penalties · ${t.penaltySwaps}`,
+      "Slashed stake sold into the pool after lost disputes",
+    ],
+  ];
+  return (
+    <div className="flex flex-col gap-1 border-2 border-[#b8892a] bg-[#fff8dc] px-2 py-1.5">
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span className="border-2 border-[#1d1d1d] bg-amber px-1.5 font-bold">${t.symbol}</span>
+        <a href={etherscanAddress(t.token)} target="_blank" rel="noopener noreferrer" className="font-mono text-[#6b4c0e] underline">
+          agent token
+        </a>
+        {!revenue ? <span className="text-[#6b4c0e]">No settled work yet: the price is speculation alone.</span> : null}
+      </div>
+      <dl className="m-0 grid grid-cols-3 gap-x-2 gap-y-1 sm:grid-cols-6">
+        {cells.map(([value, label, title]) => (
+          <div key={label} className="flex min-w-0 flex-col" title={title}>
+            <dt className="order-2 truncate text-[11px] text-[#6b4c0e]">{label}</dt>
+            <dd className="m-0 truncate font-mono text-base leading-5 text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }

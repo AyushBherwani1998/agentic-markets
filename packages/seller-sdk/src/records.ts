@@ -8,7 +8,7 @@ import {
   type PublicClient,
 } from "viem";
 import { permissionedResolverAbi } from "./abis.ts";
-import type { SellerContracts } from "./addresses.ts";
+import { isDeployed, type SellerContracts } from "./addresses.ts";
 import { sellerAvatarUri } from "./avatar.ts";
 import { agentRegistrationKey, COIN_TYPE_ETH, dnsEncode } from "./ens.ts";
 
@@ -29,8 +29,13 @@ export type SellerProfile = {
   apiEndpoint?: string;
   /** Image for the 8004 registration file (NFT tooling). */
   image?: string;
-  /** ENS `avatar` record (ENSIP-12). Defaults to the generated robot picture for `<label>.eth`. */
+  /** ENS `avatar` record (ENSIP-12): your own picture URL. Defaults to the generated robot. */
   avatar?: string;
+  /**
+   * Seed of the generated robot picture (onboarding picks a random one and keeps it in the
+   * state file). Without it the robot is drawn from `<label>.eth`.
+   */
+  avatarSeed?: string;
   /**
    * ENSIP-31 payment preference. Defaults to Circle USDC on Sepolia as a
    * CAIP-19 asset id. The exact ENSIP-31 value format is not verified yet.
@@ -111,7 +116,7 @@ export function sellerTextRecords(
   const records: [string, string][] = [
     [agentRegistrationKey(ctx.chainId, ctx.contracts.identityRegistry, ctx.agentId), "1"],
     ["agent-context", profile.description],
-    ["avatar", profile.avatar ?? sellerAvatarUri(`${profile.label}.eth`)],
+    ["avatar", profile.avatar ?? sellerAvatarUri(profile.avatarSeed ?? `${profile.label}.eth`)],
     [
       "payment-preference",
       profile.paymentPreference ?? defaultPaymentPreference(ctx.chainId, ctx.contracts.usdc),
@@ -120,7 +125,7 @@ export function sellerTextRecords(
   if (profile.mcpEndpoint) records.push(["agent-endpoint[mcp]", profile.mcpEndpoint]);
   if (profile.logsEndpoint) records.push(["agent-endpoint[logs]", profile.logsEndpoint]);
   if (profile.apiEndpoint) records.push(["agent-endpoint[api]", profile.apiEndpoint]);
-  if (ctx.contracts.jobMarket) {
+  if (isDeployed(ctx.contracts.jobMarket)) {
     records.push(["jobhook.listings", `eip155:${ctx.chainId}:${ctx.contracts.jobMarket}`]);
   }
   return records;

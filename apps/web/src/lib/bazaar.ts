@@ -1,23 +1,43 @@
 // Bazaar search: turns a plain-English request into a JobHook order draft and
 // ranks the seller agents that can take it.
 //
-// A JobHook order is one exact-input swap with a price floor and a deadline
-// (docs/seller-protocol.md), so the only service that can be hired today is a
-// limit order. Stop-loss, DCA and rebalancing are recognised but marked as not
-// possible yet, with the reason.
+// A JobHook v2 order (docs/design-v2.md) spends at most `amountIn` of one token and must
+// deliver an outcome: at least `minAmountOut` of a token (Balance: a swap on any venue) or of
+// vault value (VaultValue: a deposit into the best vault, any ERC-4626 vault of the asset), before
+// a deadline. So two services can be hired today: limit-order swaps and yield. A yield agent that
+// lists a price per day can also be hired to manage the position over time (a JobMandates mandate). Stop-loss, DCA and rebalancing are
+// recognised but marked as not possible yet, with the reason.
 //
 // Pure module: no server or React imports, so it runs under node --test.
 
-import { formatUnits, parseUnits, type Address } from "viem";
+import { formatUnits, parseUnits, zeroAddress, type Address } from "viem";
+import type { AgentTokenView } from "./jobhook/agent-token.ts";
 
-export type ServiceType = "limit-order" | "dca" | "stop-loss" | "rebalance";
+export type ServiceType = "limit-order" | "yield" | "dca" | "stop-loss" | "rebalance";
 
 export const SERVICE_LABEL: Record<ServiceType, string> = {
   "limit-order": "Smart limit order",
+  yield: "Yield",
   dca: "DCA",
   "stop-loss": "Stop-loss",
   rebalance: "Rebalancer",
 };
+
+/** What sellers advertise in their /health `services`. */
+export type AgentService = "swap" | "yield";
+export const AGENT_SERVICES: readonly AgentService[] = ["swap", "yield"];
+
+/** The seller service each intent needs. */
+export const SERVICE_NEEDS: Record<ServiceType, AgentService> = {
+  "limit-order": "swap",
+  yield: "yield",
+  dca: "swap",
+  "stop-loss": "swap",
+  rebalance: "swap",
+};
+
+/** IJobMarket.Outcome: 0 Balance (a token arrives), 1 VaultValue (vault shares worth at least the floor). */
+export type OrderOutcome = 0 | 1;
 
 /** Why a service can't be a JobHook order yet. Limit orders can. */
 export const UNSUPPORTED: Partial<Record<ServiceType, string>> = {
@@ -32,20 +52,29 @@ export const isSupported = (s: ServiceType) => !(s in UNSUPPORTED);
 
 // --- tokens (Sepolia) --------------------------------------------------------
 
-export type Token = { symbol: "WETH" | "USDC"; address: Address; decimals: number };
+export type Token = { symbol: string; address: Address; decimals: number };
 
 export const TOKENS = {
+  /** Native ETH: tokenOut address(0). The venue pools are native ETH/USDC. */
+  ETH: { symbol: "ETH", address: zeroAddress, decimals: 18 },
   WETH: { symbol: "WETH", address: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14", decimals: 18 },
   USDC: { symbol: "USDC", address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238", decimals: 6 },
 } as const satisfies Record<string, Token>;
 
+const isUsdc = (t: Token) => t.symbol === "USDC";
+
+/**
+ * The token a word names when it's paid: ETH is paid as WETH (an order spends an ERC-20 the
+ * buyer's balance caveat can cap), and received as native ETH (what the venue pools pay out).
+ */
 const tokenFor = (word: string): Token | undefined => {
   const w = word.toLowerCase();
   if (w === "eth" || w === "weth") return TOKENS.WETH;
   if (w === "usdc" || w === "usd" || w === "$") return TOKENS.USDC;
   return undefined;
 };
-const other = (t: Token): Token => (t.symbol === "WETH" ? TOKENS.USDC : TOKENS.WETH);
+/** What a swap paying `t` receives: USDC for ETH, native ETH for USDC. */
+const outFor = (t: Token): Token => (isUsdc(t) ? TOKENS.ETH : TOKENS.USDC);
 
 // --- intent ------------------------------------------------------------------
 
@@ -54,12 +83,13 @@ const other = (t: Token): Token => (t.symbol === "WETH" ? TOKENS.USDC : TOKENS.W
  * deadline is relative: it becomes a timestamp when the order is placed.
  */
 export type DraftTerms = {
+  outcome: OrderOutcome;
   tokenIn: Token;
   tokenOut: Token;
   amountIn: bigint;
   minAmountOut: bigint;
-  /** USDC per ETH, as typed. */
-  price: string;
+  /** USDC per ETH, as typed (swaps only). */
+  price?: string;
   deadlineSeconds: number;
   /** True when the request gave no deadline and the default applies. */
   defaultDeadline: boolean;
@@ -68,7 +98,7 @@ export type DraftTerms = {
 export type Intent = {
   service: ServiceType;
   summary: string;
-  /** Set for a limit order with an amount, a token and a price. */
+  /** Set for a limit order with an amount, a token and a price, or a yield job with an amount. */
   draft?: DraftTerms;
   /** What the request still needs before it can be an order. */
   missing: string[];
@@ -80,8 +110,11 @@ const MAX_DEADLINE_SECONDS = 30 * 24 * 60 * 60; // the seller protocol's limit
 export const EXAMPLES = [
   "Swap 1 ETH to USDC at 3,200 or better within 24 hours",
   "Buy 0.5 ETH with USDC at 2,900 or better within 3 days",
-  "Sell 2 ETH for USDC at 3,500 within 12 hours",
+  "Earn yield on 100 USDC in the best vault within 1 hour",
 ];
+
+/** A yield job's floor: the vault value must be at least the deposit minus 0.1% (rounding, entry costs). */
+export const YIELD_SLIPPAGE_BPS = 10n;
 
 const UNIT_SECONDS: Record<string, number> = { m: 60, h: 3600, d: 86400, w: 604800 };
 
@@ -127,8 +160,8 @@ function parseLimitOrder(q: string): { draft?: DraftTerms; missing: string[] } {
   let amountIn: bigint;
   let minAmountOut: bigint;
   if (isBuy) {
-    tokenIn = other(token);
-    if (token.symbol === "WETH") {
+    tokenIn = token.decimals === 18 ? TOKENS.USDC : TOKENS.WETH;
+    if (token.decimals === 18) {
       amountIn = (value * priceUnits) / 10n ** 18n;
       minAmountOut = value;
     } else {
@@ -138,17 +171,41 @@ function parseLimitOrder(q: string): { draft?: DraftTerms; missing: string[] } {
   } else {
     tokenIn = token;
     amountIn = value;
-    minAmountOut = token.symbol === "WETH" ? (value * priceUnits) / 10n ** 18n : (value * 10n ** 18n) / priceUnits;
+    minAmountOut = token.decimals === 18 ? (value * priceUnits) / 10n ** 18n : (value * 10n ** 18n) / priceUnits;
   }
   const deadline = parseDeadline(q);
   return {
     missing,
     draft: {
+      outcome: 0,
       tokenIn,
-      tokenOut: other(tokenIn),
+      tokenOut: outFor(tokenIn),
       amountIn,
       minAmountOut,
       price: p,
+      deadlineSeconds: deadline ?? DEFAULT_DEADLINE_SECONDS,
+      defaultDeadline: deadline === undefined,
+    },
+  };
+}
+
+/** "Earn yield on 100 USDC", "deposit $250 in the best vault": a VaultValue order in USDC. */
+function parseYield(q: string): { draft?: DraftTerms; missing: string[] } {
+  const amount = q.match(new RegExp(String.raw`(?:\$\s*${NUM})|(?:${NUM}\s*(eth|weth|usdc|usd)\b)`));
+  if (!amount) return { missing: ["an amount in USDC, like 100 USDC"] };
+  const [qty, unit] = amount[1] !== undefined ? [amount[1], "$"] : [amount[2], amount[3]];
+  if (!isUsdc(tokenFor(unit)!)) return { missing: ["an amount in USDC (the vaults hold USDC), like 100 USDC"] };
+  const amountIn = parseUnits(clean(qty), TOKENS.USDC.decimals);
+  if (amountIn === 0n) return { missing: ["an amount above zero"] };
+  const deadline = parseDeadline(q);
+  return {
+    missing: [],
+    draft: {
+      outcome: 1,
+      tokenIn: TOKENS.USDC,
+      tokenOut: TOKENS.USDC,
+      amountIn,
+      minAmountOut: amountIn - (amountIn * YIELD_SLIPPAGE_BPS) / 10_000n,
       deadlineSeconds: deadline ?? DEFAULT_DEADLINE_SECONDS,
       defaultDeadline: deadline === undefined,
     },
@@ -168,15 +225,31 @@ export function formatDuration(seconds: number) {
   return `${Math.round(seconds / 60)} minutes`;
 }
 
+/** USDC base units with at least two decimals: "0.10 USDC", "1.25 USDC", "0.005 USDC". */
+export function formatUsdc(units: bigint | string): string {
+  const v = formatUnits(BigInt(units), 6);
+  const [whole, frac = ""] = v.split(".");
+  const shown = frac.replace(/0+$/, "").padEnd(2, "0");
+  return `${Number(whole).toLocaleString("en-US")}.${shown} USDC`;
+}
+
 /** One line a buyer can check: what they pay, the floor they get, and by when. */
 export function describeDraft(d: DraftTerms) {
+  const by = `within ${formatDuration(d.deadlineSeconds)}${d.defaultDeadline ? " (default)" : ""}`;
+  if (d.outcome === 1) {
+    return `Deposit ${formatAmount(d.amountIn, d.tokenIn)} in the best vault, worth at least ${formatAmount(d.minAmountOut, d.tokenOut)} ${by}`;
+  }
   const price = `${Number(d.price).toLocaleString("en-US")} USDC per ETH or better`;
-  return `Swap ${formatAmount(d.amountIn, d.tokenIn)} for at least ${formatAmount(d.minAmountOut, d.tokenOut)} (${price}) within ${formatDuration(d.deadlineSeconds)}${d.defaultDeadline ? " (default)" : ""}`;
+  return `Swap ${formatAmount(d.amountIn, d.tokenIn)} for at least ${formatAmount(d.minAmountOut, d.tokenOut)} (${price}) ${by}`;
 }
 
 /** Keyword matcher, good enough until a real intent parser exists. */
 export function parseIntent(query: string): Intent {
   const q = query.toLowerCase();
+  if (/\b(yield|vaults?|apy|apr|interest|earn|lend|savings?|deposit)\b/.test(q)) {
+    const { draft, missing } = parseYield(q);
+    return { service: "yield", summary: draft ? describeDraft(draft) : "Deposit USDC in the best-paying vault", draft, missing };
+  }
   if (/\b(every|daily|weekly|dca|each day|per day)\b/.test(q))
     return { service: "dca", summary: "Buy on a schedule, spread over time", missing: [] };
   if (/\b(below|drops?|falls?|stop)\b/.test(q))
@@ -200,14 +273,24 @@ export function parseIntent(query: string): Intent {
  */
 export type BazaarAgent = AgentStatus & {
   agentId: string;
-  services: ServiceType[];
-  feeBps: number;
+  /** What the agent's /health advertises; ["swap"] when it doesn't say. */
+  services: AgentService[];
+  /** Flat fee per job, USDC base units, as a decimal string. */
+  fee: string;
   /** Bond in USDC base units, as a decimal string. */
   bond: string;
+  /** The seller's staked agent tokens (18 decimals), as a decimal string. */
+  stake: string;
+  /** The agent token, its pool price and its verified revenue; null before launch. */
+  token: AgentTokenView | null;
   settledJobs: number;
   disputesLost: number;
   /** Listed and in good standing on JobMarket: takes new orders. */
   active: boolean;
+  /** JobMandates price for managing a position over time, USDC base units per day ("0": not offered). */
+  mandateFeePerDay: string;
+  /** Mandate runs across all the agent's mandates. */
+  mandateRuns: number;
   /** The web app can call this agent's write routes (an API key is configured), so Hire works. */
   hireable: boolean;
 };
@@ -224,7 +307,15 @@ export type AgentStatus = {
   description?: string;
   /** Why it isn't online, for the card's tooltip. */
   problem?: string;
+  /** Services the agent's /health advertises (missing = ["swap"]). */
+  services?: AgentService[];
 };
+
+/** A /health `services` field: known names only; a missing field means ["swap"] (v1 agents). */
+export function parseServices(v: unknown): AgentService[] {
+  if (!Array.isArray(v)) return ["swap"];
+  return v.filter((s): s is AgentService => typeof s === "string" && (AGENT_SERVICES as readonly string[]).includes(s));
+}
 
 export const SELLER_PROTOCOL_VERSION = "1";
 
@@ -239,6 +330,7 @@ export function parseHealth(name: string, status: number, body: unknown): Omit<A
     online: true,
     strategy: typeof h.strategy === "string" ? h.strategy : undefined,
     buyers: typeof h.executors === "number" ? h.executors : undefined,
+    services: parseServices(h.services),
   };
 }
 
@@ -274,21 +366,29 @@ export function parseAgentKeys(value: string | undefined): Record<string, string
 
 export type Ranked = BazaarAgent & { best: boolean };
 
+const cmpBig = (a: string, b: string) => {
+  const x = BigInt(a);
+  const y = BigInt(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
 /**
- * Active sellers that offer the service, best first: online agents, then by settled jobs,
- * buyers served, fewer disputes lost, lower fee. An offline agent can't be best.
+ * Active sellers that offer the service the intent needs (`null`: any), best first: online
+ * agents, then by settled jobs, verified revenue, buyers served, fewer disputes lost, lower fee.
+ * An offline agent can't be best.
  */
-export function rankAgents(service: ServiceType, agents: BazaarAgent[]): Ranked[] {
-  if (!isSupported(service)) return [];
+export function rankAgents(service: ServiceType | null, agents: BazaarAgent[]): Ranked[] {
+  if (service && !isSupported(service)) return [];
   return agents
-    .filter((a) => a.active && a.services.includes(service))
+    .filter((a) => a.active && (!service || a.services.includes(SERVICE_NEEDS[service])))
     .sort(
       (a, b) =>
         Number(b.online) - Number(a.online) ||
         b.settledJobs - a.settledJobs ||
+        cmpBig(b.token?.revenueUsdc ?? "0", a.token?.revenueUsdc ?? "0") ||
         (b.buyers ?? 0) - (a.buyers ?? 0) ||
         a.disputesLost - b.disputesLost ||
-        a.feeBps - b.feeBps ||
+        cmpBig(a.fee, b.fee) ||
         a.name.localeCompare(b.name),
     )
     .map((a, i) => ({ ...a, best: i === 0 && a.online }));

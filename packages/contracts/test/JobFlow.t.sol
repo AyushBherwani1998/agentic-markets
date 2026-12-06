@@ -1,24 +1,35 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IHooks} from "v4-core/interfaces/IHooks.sol";
-import {CustomRevert} from "v4-core/libraries/CustomRevert.sol";
+import {IPoolManager} from "v4-core/interfaces/IPoolManager.sol";
+import {LPFeeLibrary} from "v4-core/libraries/LPFeeLibrary.sol";
+import {Currency} from "v4-core/types/Currency.sol";
 import {PoolKey} from "v4-core/types/PoolKey.sol";
+import {MockERC20} from "solmate/src/test/utils/mocks/MockERC20.sol";
 
+import {AgentTokens} from "../src/AgentTokens.sol";
+import {DemoVault} from "../src/DemoVault.sol";
 import {JobHook} from "../src/JobHook.sol";
 import {JobMarket} from "../src/JobMarket.sol";
-import {JobRouter} from "../src/JobRouter.sol";
-import {Caveat, Delegation} from "../src/interfaces/IDelegationManager.sol";
+import {JobMarketEnforcer, Execution} from "../src/JobMarketEnforcer.sol";
+import {JobSwapAdapter} from "../src/JobSwapAdapter.sol";
+import {Delegation} from "../src/interfaces/IDelegationManager.sol";
 import {IJobMarket} from "../src/interfaces/IJobMarket.sol";
-import {MockDelegationManager} from "./mocks/JobMarketMocks.sol";
+import {MockSmartAccount} from "./mocks/JobMarketMocks.sol";
 import {JobStack} from "./utils/JobStack.sol";
 
-/// @notice End to end on a real v4 PoolManager: order → JobRouter.fill (delegation redeemed,
-///         fee escrowed, swap checked by JobHook, output to the buyer) → settle → claim.
+/// @notice End to end on a real v4 PoolManager: hire → execute (any calls the enforcer allows,
+///         outcome measured) → settle (the fee buys the agent token through JobHook) → disputes
+///         (the stake is sold), plus the hook's price guard and surge fee.
 contract JobFlowTest is JobStack {
     uint128 constant AMOUNT_IN = 100e18;
-    uint128 constant MIN_OUT = 90e18; // 1:1 pool, 0.3% LP fee and some price impact
-    uint128 constant FEE = 0.3e18; // 30 bps of 100
+    uint128 constant MIN_OUT = 90e18;
+
+    /// @dev The liquidity helper refunds unused ETH to its caller.
+    receive() external payable {}
 
     function setUp() public override {
         super.setUp();
@@ -26,267 +37,443 @@ contract JobFlowTest is JobStack {
     }
 
     // ---------------------------------------------------------------------------------------
-    // Happy path
+    // Execution through the enforcer
     // ---------------------------------------------------------------------------------------
 
-    function test_fillSettleClaim() public {
+    function test_swapJobOnAnyPool() public {
         (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        uint256 buyerUsdc = usdc.balanceOf(address(buyer));
-
-        vm.expectEmit(true, true, true, false, address(router));
-        emit JobRouter.JobFilled(orderId, executor, address(buyer), AMOUNT_IN, 0, FEE);
-        uint256 out = _fill(orderId, ctx);
-
-        // The buyer paid exactly amountIn + fee and received the output directly.
-        assertEq(usdc.balanceOf(address(buyer)), buyerUsdc - AMOUNT_IN - FEE);
-        assertEq(weth.balanceOf(address(buyer)), out);
-        assertGe(out, MIN_OUT);
-        // The fee sits in escrow; the router keeps nothing.
-        assertEq(usdc.balanceOf(address(market)), MIN_BOND + FEE);
-        assertEq(usdc.balanceOf(address(router)), 0);
-        assertEq(weth.balanceOf(address(router)), 0);
+        uint256 wethBefore = weth.balanceOf(address(buyer));
+        uint256 usdcBefore = usdc.balanceOf(address(buyer));
+        _fill(orderId, ctx);
 
         JobMarket.Order memory o = market.getOrder(orderId);
         assertEq(uint8(o.status), uint8(IJobMarket.OrderStatus.Filled));
-        assertEq(o.amountOut, out);
+        uint256 gained = weth.balanceOf(address(buyer)) - wethBefore;
+        assertGe(gained, MIN_OUT);
+        assertEq(o.amountOut, gained); // measured by the enforcer, on the buyer's account
+        assertEq(usdcBefore - usdc.balanceOf(address(buyer)), AMOUNT_IN);
         assertEq(o.challengeEnds, block.timestamp + WINDOW_NEW);
-
-        vm.expectRevert(abi.encodeWithSelector(JobMarket.WindowOpen.selector, o.challengeEnds));
-        market.settle(orderId);
-
-        vm.warp(o.challengeEnds);
-        vm.prank(stranger); // anyone can settle
-        market.settle(orderId);
-        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
-        assertEq(market.claimable(address(usdc), seller), FEE);
-        assertEq(market.getSeller(AGENT_ID).settledJobs, 1);
-        assertEq(market.getSeller(AGENT_ID).activeOrders, 0);
-        assertEq(resolver.textOf(sellerNode(), "jobhook.fills"), "1");
-        assertEq(resolver.textOf(sellerNode(), "jobhook.score"), "100");
-
-        uint256 before = usdc.balanceOf(seller);
-        vm.prank(seller);
-        market.claim(address(usdc));
-        assertEq(usdc.balanceOf(seller), before + FEE);
+        // The fee is still in escrow; nothing went to the seller yet.
+        assertEq(usdc.balanceOf(address(market)), MIN_BOND + FEE);
     }
 
-    function test_twoHopChainBuyerToExecutorToRouter() public {
-        // Root: buyer -> executor (recorded at createOrder). Leaf: executor -> router.
-        Delegation memory root = _rootDelegation(executor, 77);
-        Delegation memory leaf;
-        leaf.delegate = address(router);
-        leaf.delegator = executor;
-        leaf.authority = dm.getDelegationHash(root);
-        leaf.caveats = new Caveat[](0);
-        Delegation[] memory chain = new Delegation[](2);
-        chain[0] = leaf;
-        chain[1] = root;
-
+    function test_vaultJobDepositsForTheBuyer() public {
+        Delegation memory d = _rootDelegation(executor, ++saltNonce);
         JobMarket.CreateOrderParams memory p =
-            _params(AMOUNT_IN, MIN_OUT, dm.getDelegationHash(root));
-        vm.prank(address(buyer));
-        bytes32 orderId = market.createOrder(p);
-        uint256 out = _fill(orderId, abi.encode(chain));
-        assertEq(weth.balanceOf(address(buyer)), out);
-    }
+            _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
+        p.outcome = IJobMarket.Outcome.VaultValue;
+        p.tokenOut = address(usdc);
+        bytes32 orderId = _create(p);
 
-    function test_trustedSellerGetsShorterWindow() public {
-        for (uint256 i; i < TRUSTED_AFTER; ++i) {
-            (bytes32 id, bytes memory c) = _order(1e18, 0.9e18);
-            _fill(id, c);
-            vm.warp(block.timestamp + WINDOW_NEW);
-            market.settle(id);
-        }
-        (bytes32 orderId, bytes memory ctx) = _order(1e18, 0.9e18);
-        _fill(orderId, ctx);
-        assertEq(market.getOrder(orderId).challengeEnds, block.timestamp + WINDOW_TRUSTED);
-    }
-
-    // ---------------------------------------------------------------------------------------
-    // Router guards
-    // ---------------------------------------------------------------------------------------
-
-    function test_onlyTheOrdersExecutorCanFill() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(JobRouter.NotExecutor.selector, stranger));
-        router.fill(orderId, key, ctx);
-    }
-
-    function test_poolWithoutTheHookIsRefused() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        PoolKey memory bare = _poolKey(address(0));
-        _initPool(bare);
-        vm.prank(executor);
-        vm.expectRevert(abi.encodeWithSelector(JobRouter.WrongHook.selector, address(0)));
-        router.fill(orderId, bare, ctx);
-    }
-
-    function test_poolForOtherTokensIsRefused() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        PoolKey memory other = key;
-        other.currency1 = other.currency0;
-        other.currency0 = key.currency0;
-        other.currency1 = key.currency0; // both sides the same token: not the order's pair
-        vm.prank(executor);
-        vm.expectRevert(JobRouter.WrongPool.selector);
-        router.fill(orderId, other, ctx);
-    }
-
-    function test_delegationMustBeTheRecordedOne() public {
-        (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
-        Delegation memory other = _rootDelegation(address(router), 999);
-        bytes32 otherHash = dm.getDelegationHash(other);
-        vm.prank(executor);
-        vm.expectRevert(abi.encodeWithSelector(JobRouter.WrongDelegation.selector, otherHash));
-        router.fill(orderId, key, _context(other));
-    }
-
-    function test_delegationMustComeFromTheBuyer() public {
-        (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
-        Delegation memory forged = _rootDelegation(address(router), 1);
-        forged.delegator = stranger;
-        vm.prank(executor);
-        vm.expectRevert(abi.encodeWithSelector(JobRouter.WrongDelegator.selector, stranger));
-        router.fill(orderId, key, _context(forged));
-    }
-
-    function test_emptyChainIsRefused() public {
-        (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
-        vm.prank(executor);
-        vm.expectRevert(JobRouter.EmptyDelegationChain.selector);
-        router.fill(orderId, key, abi.encode(new Delegation[](0)));
-    }
-
-    function test_delegationCapBelowTheOrderReverts() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        Delegation[] memory chain = abi.decode(ctx, (Delegation[]));
-        dm.setMaxTransfer(dm.getDelegationHash(chain[0]), AMOUNT_IN); // fee not covered
-        vm.prank(executor);
-        vm.expectRevert(MockDelegationManager.AmountTooHigh.selector);
-        router.fill(orderId, key, ctx);
-    }
-
-    function test_disabledDelegationReverts() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        Delegation[] memory chain = abi.decode(ctx, (Delegation[]));
-        dm.disable(dm.getDelegationHash(chain[0]));
-        vm.prank(executor);
-        vm.expectRevert(MockDelegationManager.Disabled.selector);
-        router.fill(orderId, key, ctx);
-    }
-
-    function test_cannotFillTwice() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        _fill(orderId, ctx);
-        vm.prank(executor);
-        vm.expectRevert(
-            abi.encodeWithSelector(JobRouter.OrderNotOpen.selector, IJobMarket.OrderStatus.Filled)
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(
+            address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN))
         );
-        router.fill(orderId, key, ctx);
+        calls[1] = Execution(
+            address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, address(buyer)))
+        );
+        _redeem(_context(d), BATCH, abi.encode(calls));
+
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
+        assertGe(vault.convertToAssets(vault.balanceOf(address(buyer))), AMOUNT_IN - 1);
     }
 
-    function test_cancelledOrderCannotFill() public {
+    function test_vaultJobFailsIfSharesGoElsewhere() public {
+        Delegation memory d = _rootDelegation(executor, ++saltNonce);
+        JobMarket.CreateOrderParams memory p =
+            _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
+        p.outcome = IJobMarket.Outcome.VaultValue;
+        p.tokenOut = address(usdc);
+        _create(p);
+
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(
+            address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN))
+        );
+        // The seller tries to deposit the buyer's USDC for itself.
+        calls[1] = Execution(address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, seller)));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.ReceivedTooLittle.selector, 0, AMOUNT_IN - 1)
+        );
+        _redeem(_context(d), BATCH, abi.encode(calls));
+    }
+
+    function test_nativeEthOut() public {
+        // A hookless ETH/USDC pool at 1:1 (both 18 decimals in this test).
+        PoolKey memory ethKey = PoolKey({
+            currency0: Currency.wrap(address(0)),
+            currency1: Currency.wrap(address(usdc)),
+            fee: 500,
+            tickSpacing: 10,
+            hooks: IHooks(address(0))
+        });
+        manager.initialize(ethKey, SQRT_PRICE_1_1);
+        vm.deal(address(this), 1_000e18);
+        liquidityRouter.modifyLiquidity{value: 500e18}(
+            ethKey,
+            IPoolManager.ModifyLiquidityParams({
+                tickLower: -600, tickUpper: 600, liquidityDelta: 1e22, salt: 0
+            }),
+            ""
+        );
+
+        Delegation memory d = _rootDelegation(executor, ++saltNonce);
+        JobMarket.CreateOrderParams memory p = _params(10e18, 9e18, dm.getDelegationHash(d));
+        p.tokenOut = address(0);
+        bytes32 orderId = _create(p);
+
+        Execution[] memory calls = new Execution[](2);
+        calls[0] =
+            Execution(address(usdc), 0, abi.encodeCall(IERC20.approve, (address(adapter), 10e18)));
+        calls[1] = Execution(
+            address(adapter),
+            0,
+            abi.encodeCall(JobSwapAdapter.swapExactIn, (ethKey, false, 10e18, 0, ""))
+        );
+        uint256 before = address(buyer).balance;
+        _redeem(_context(d), BATCH, abi.encode(calls));
+        assertGe(address(buyer).balance - before, 9e18);
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
+    }
+
+    /// @dev No venue allowlist: any call runs, and the result check stops what would hurt the
+    ///      buyer.
+    function test_resultCheckStopsTheftOnAnyCall() public {
+        (, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        // Straight transfer of the buyer's USDC to the seller: spent, nothing received.
+        bytes memory steal = abi.encodePacked(
+            address(usdc), uint256(0), abi.encodeCall(IERC20.transfer, (seller, AMOUNT_IN))
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.ReceivedTooLittle.selector, 0, MIN_OUT)
+        );
+        _redeem(ctx, SINGLE, steal);
+
+        // Taking more than amountIn, even while delivering the outcome.
+        bytes memory overspend = abi.encodePacked(
+            address(usdc), uint256(0), abi.encodeCall(IERC20.transfer, (seller, AMOUNT_IN + 1))
+        );
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.SpentTooMuch.selector, AMOUNT_IN + 1, AMOUNT_IN
+            )
+        );
+        _redeem(ctx, SINGLE, overspend);
+
+        // Sending ETH from the buyer's account.
+        bytes memory withValue = abi.encodePacked(
+            address(adapter),
+            uint256(1),
+            abi.encodeCall(JobSwapAdapter.swapExactIn, (jobKey, true, 1, 0, ""))
+        );
+        vm.expectRevert(JobMarketEnforcer.ValueNotAllowed.selector);
+        _redeem(ctx, SINGLE, withValue);
+
+        // Try-mode executions (failures swallowed) are refused.
+        bytes32 tryBatch = bytes32(uint256(0x0101) << 240);
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.UnsupportedMode.selector, tryBatch)
+        );
+        _redeem(ctx, tryBatch, _swapCalls(AMOUNT_IN));
+    }
+
+    function test_rejectsOverspendAndUnderdelivery() public {
+        // The order allows 50 USDC; the seller swaps 100.
+        (, bytes memory ctx) = _order(50e18, 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.SpentTooMuch.selector, 100e18, 50e18)
+        );
+        _redeem(ctx, BATCH, _swapCalls(100e18));
+
+        // The buyer asked for more WETH than the pool gives.
+        (, ctx) = _order(AMOUNT_IN, AMOUNT_IN * 2);
+        vm.expectRevert(); // ReceivedTooLittle(received, 200e18)
+        _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
+    }
+
+    function test_orderChecks() public {
+        // Redeemed by someone other than the order's executor.
+        Delegation memory d = _rootDelegation(stranger, ++saltNonce);
+        bytes32 orderId = _create(_params(AMOUNT_IN, MIN_OUT, dm.getDelegationHash(d)));
+        bytes[] memory ctxs = new bytes[](1);
+        ctxs[0] = _context(d);
+        bytes32[] memory modes = new bytes32[](1);
+        modes[0] = BATCH;
+        bytes[] memory execs = new bytes[](1);
+        execs[0] = _swapCalls(AMOUNT_IN);
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.Redeemer
+            )
+        );
+        dm.redeemDelegations(ctxs, modes, execs);
+
+        // Someone else records an order for the buyer's delegation hash (e.g. copied from a
+        // pending createOrder). It doesn't block the buyer, and it never matches the delegation.
+        MockSmartAccount other = new MockSmartAccount(address(dm));
+        usdc.mint(address(other), FEE);
+        d = _rootDelegation(executor, ++saltNonce); // delegator: buyer
+        JobMarket.CreateOrderParams memory p = _params(AMOUNT_IN, MIN_OUT, dm.getDelegationHash(d));
+        vm.startPrank(address(other));
+        usdc.approve(address(market), FEE);
+        market.createOrder(p);
+        vm.stopPrank();
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector, bytes32(0), JobMarketEnforcer.Check.Order
+            )
+        );
+        _redeem(_context(d), BATCH, _swapCalls(AMOUNT_IN));
+        bytes32 own = _create(p); // the buyer can still record its own order for it
+        _redeem(_context(d), BATCH, _swapCalls(AMOUNT_IN));
+        assertEq(uint8(market.getOrder(own).status), uint8(IJobMarket.OrderStatus.Filled));
+
+        // A delegation with no order.
+        d = _rootDelegation(executor, ++saltNonce);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector, bytes32(0), JobMarketEnforcer.Check.Order
+            )
+        );
+        _redeem(_context(d), BATCH, _swapCalls(AMOUNT_IN));
+    }
+
+    function test_cancelExpireAndKillSwitchStopExecution() public {
         (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
         vm.prank(address(buyer));
         market.cancelOrder(orderId);
-        vm.prank(executor);
         vm.expectRevert(
             abi.encodeWithSelector(
-                JobRouter.OrderNotOpen.selector, IJobMarket.OrderStatus.Cancelled
+                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.Order
             )
         );
-        router.fill(orderId, key, ctx);
-    }
+        _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
 
-    function test_routerCannotBeCalledBackByAnyoneButThePoolManager() public {
-        vm.expectRevert(JobRouter.NotPoolManager.selector);
-        router.unlockCallback("");
-    }
-
-    function test_onlyRouterDepositsFeesAndOnlyHookReportsFills() public {
-        (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
-        vm.expectRevert(JobMarket.NotRouter.selector);
-        market.depositFee(orderId);
-        vm.expectRevert(JobMarket.NotHook.selector);
-        market.onFill(orderId, AMOUNT_IN, MIN_OUT);
-    }
-
-    // ---------------------------------------------------------------------------------------
-    // Hook guarantees, through the router: a failed check reverts everything, no funds move
-    // ---------------------------------------------------------------------------------------
-
-    function test_limitPriceBreachRevertsAndNoFundsMove() public {
-        // Asks for more out than the pool can give.
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, AMOUNT_IN);
-        uint256 buyerUsdc = usdc.balanceOf(address(buyer));
-        vm.prank(executor);
-        vm.expectRevert(); // wrapped by the PoolManager
-        router.fill(orderId, key, ctx);
-        assertEq(usdc.balanceOf(address(buyer)), buyerUsdc);
-        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Open));
-        assertFalse(market.getOrder(orderId).feeFunded);
-    }
-
-    function test_expiredOrderReverts() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        (orderId, ctx) = _order(AMOUNT_IN, MIN_OUT);
+        uint256 snap = vm.snapshotState();
         vm.warp(block.timestamp + 1 days + 1);
-        vm.prank(executor);
-        vm.expectRevert();
-        router.fill(orderId, key, ctx);
-    }
-
-    function test_killSwitchRevokedExecutorNameReverts() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        executorRegistry.setOwner(EXECUTOR_TOKEN_ID, address(0)); // buyer unregistered it
-        vm.prank(executor);
         vm.expectRevert(
-            _wrapped(
-                abi.encodeWithSelector(
-                    JobHook.EnsCheckFailed.selector, orderId, JobHook.EnsCheck.ExecutorName
-                )
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.Expired
             )
         );
-        router.fill(orderId, key, ctx);
-    }
+        _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
+        vm.revertToState(snap);
 
-    function test_delistedSellerCannotFill() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        // The buyer revokes the executor's subname: every execution stops.
+        executorRegistry.setOwner(EXECUTOR_TOKEN_ID, address(0));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector,
+                orderId,
+                JobMarketEnforcer.Check.ExecutorName
+            )
+        );
+        _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
+        executorRegistry.setOwner(EXECUTOR_TOKEN_ID, executor);
+
+        // Governance delists the seller.
         vm.prank(owner);
         market.delistSeller(AGENT_ID, "test");
-        vm.prank(executor);
-        vm.expectRevert(_wrapped(abi.encodeWithSelector(JobHook.SellerInactive.selector, orderId)));
-        router.fill(orderId, key, ctx);
-    }
-
-    function test_pausedMarketBlocksFills() public {
-        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        vm.prank(owner);
-        market.pause();
-        vm.prank(executor);
-        vm.expectRevert();
-        router.fill(orderId, key, ctx);
-    }
-
-    function testFuzz_fillPaysExactlyAmountPlusFee(uint128 amountIn) public {
-        amountIn = uint128(bound(amountIn, 1e6, 500e18));
-        (bytes32 orderId, bytes memory ctx) = _order(amountIn, 1);
-        uint256 fee = market.quoteFee(AGENT_ID, amountIn);
-        uint256 before = usdc.balanceOf(address(buyer));
-        uint256 out = _fill(orderId, ctx);
-        assertEq(before - usdc.balanceOf(address(buyer)), amountIn + fee);
-        assertEq(weth.balanceOf(address(buyer)), out);
-        assertEq(usdc.balanceOf(address(router)), 0);
-    }
-
-    /// @dev PoolManager wraps hook reverts in WrappedError(hook, selector, reason, details).
-    function _wrapped(bytes memory reason) internal view returns (bytes memory) {
-        return abi.encodeWithSelector(
-            CustomRevert.WrappedError.selector,
-            address(hook),
-            IHooks.beforeSwap.selector,
-            reason,
-            abi.encodeWithSelector(bytes4(keccak256("HookCallFailed()")))
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                JobMarketEnforcer.CheckFailed.selector,
+                orderId,
+                JobMarketEnforcer.Check.SellerInactive
+            )
         );
+        _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
+    }
+
+    function test_enforcerHooksAreDelegationManagerOnly() public {
+        vm.expectRevert(JobMarketEnforcer.NotDelegationManager.selector);
+        enforcer.beforeHook("", "", BATCH, "", bytes32(0), address(buyer), executor);
+        vm.expectRevert(JobMarketEnforcer.NotDelegationManager.selector);
+        enforcer.afterHook("", "", BATCH, "", bytes32(0), address(buyer), executor);
+        // An afterHook without its beforeHook (same transaction) is refused.
+        vm.prank(address(dm));
+        vm.expectRevert(JobMarketEnforcer.NotMeasured.selector);
+        enforcer.afterHook("", "", BATCH, "", bytes32(uint256(1)), address(buyer), executor);
+    }
+
+    function test_setMandatesIsOwnerOnlyAndOnce() public {
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
+        enforcer.setMandates(mandates);
+        vm.prank(owner);
+        vm.expectRevert(JobMarketEnforcer.AlreadySet.selector);
+        enforcer.setMandates(mandates);
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Agent token launch
+    // ---------------------------------------------------------------------------------------
+
+    function test_launchGivesTheSellerTheRestAndLocksThePool() public view {
+        MockERC20 token = _agentToken();
+        assertEq(token.totalSupply(), agentTokens.SUPPLY());
+        // 10% to the seller (minus the stake), ~90% locked in the pool.
+        assertApproxEqRel(token.balanceOf(seller) + MIN_STAKE, agentTokens.SUPPLY() / 10, 1e15);
+        assertApproxEqRel(token.balanceOf(address(manager)), (agentTokens.SUPPLY() * 9) / 10, 1e15);
+        PoolKey memory k = _agentKey();
+        assertEq(k.fee, LPFeeLibrary.DYNAMIC_FEE_FLAG);
+        assertEq(address(k.hooks), address(hook));
+    }
+
+    function test_launchIsForTheRegisteredSellerOnce() public {
+        vm.prank(stranger);
+        vm.expectRevert(AgentTokens.NotSeller.selector);
+        agentTokens.launch(AGENT_ID, "X", "X");
+        vm.prank(seller);
+        vm.expectRevert(AgentTokens.AlreadyLaunched.selector);
+        agentTokens.launch(AGENT_ID, "X", "X");
+    }
+
+    function test_onlyAgentTokensCreatesHookPools() public {
+        PoolKey memory k = PoolKey({
+            currency0: Currency.wrap(address(usdc) < address(weth) ? address(usdc) : address(weth)),
+            currency1: Currency.wrap(address(usdc) < address(weth) ? address(weth) : address(usdc)),
+            fee: LPFeeLibrary.DYNAMIC_FEE_FLAG,
+            tickSpacing: 60,
+            hooks: IHooks(address(hook))
+        });
+        vm.expectRevert(); // NotAgentTokens, wrapped by the PoolManager
+        manager.initialize(k, SQRT_PRICE_1_1);
+        vm.expectRevert(JobHook.NotAgentTokens.selector);
+        hook.registerPool(k, 1, address(weth), stranger);
+    }
+
+    function test_anyoneTradesTheAgentPool() public {
+        usdc.mint(stranger, 10e18);
+        uint256 bought = _trade(stranger, true, 10e18);
+        assertGt(bought, 0);
+        uint256 sold = _trade(stranger, false, uint128(bought / 2));
+        assertGt(sold, 0);
+        // LP fees on the locked launch liquidity go to the seller.
+        uint256 usdcBefore = usdc.balanceOf(seller);
+        uint256 tokensBefore = _agentToken().balanceOf(seller);
+        agentTokens.collectFees(AGENT_ID);
+        assertGt(
+            usdc.balanceOf(seller) + _agentToken().balanceOf(seller), usdcBefore + tokensBefore
+        );
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // Settlement: the revenue swap
+    // ---------------------------------------------------------------------------------------
+
+    function test_settleBuysTheAgentTokenBurnsAndPaysTheSeller() public {
+        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        _fill(orderId, ctx);
+        vm.warp(block.timestamp + WINDOW_NEW);
+
+        MockERC20 token = _agentToken();
+        uint256 supplyBefore = token.totalSupply();
+        uint256 sellerBefore = token.balanceOf(seller);
+        market.settle(orderId);
+
+        (uint128 revenueUsdc,, uint128 burned, uint64 revenueSwaps,) = hook.stats(AGENT_ID);
+        assertEq(revenueUsdc, FEE);
+        assertEq(revenueSwaps, 1);
+        assertGt(burned, 0);
+        assertEq(supplyBefore - token.totalSupply(), burned);
+        uint256 toSeller = token.balanceOf(seller) - sellerBefore;
+        uint256 toTreasury = token.balanceOf(treasury);
+        uint256 out = burned + toSeller + toTreasury;
+        assertApproxEqAbs(burned, (out * 3_000) / 10_000, 1);
+        assertApproxEqAbs(toTreasury, (out * 500) / 10_000, 1);
+        // All the fee was spent; nothing left for the market to credit.
+        assertEq(market.claimable(address(usdc), seller), 0);
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
+        assertEq(resolver.textOf(sellerNode(), "jobhook.fills"), "1");
+    }
+
+    function test_frontRunRevertsSettlementUntilTheGracePeriod() public {
+        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        _fill(orderId, ctx);
+        // Normal trading records the price.
+        usdc.mint(stranger, 1e18);
+        _trade(stranger, true, 1e18);
+        vm.warp(block.timestamp + WINDOW_NEW);
+        vm.roll(block.number + 1);
+
+        // An attacker buys ahead of the known revenue buy.
+        address attacker = makeAddr("attacker");
+        usdc.mint(attacker, 1_000e18);
+        _trade(attacker, true, 1_000e18);
+        vm.expectRevert(); // JobHook.PriceOffAverage, wrapped by the PoolManager
+        market.settle(orderId);
+
+        // After the grace period settlement buys up to the limit (here: none, the price is past
+        // it) and pays the rest in USDC, so it can't be blocked.
+        vm.warp(block.timestamp + SETTLE_GRACE);
+        market.settle(orderId);
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Settled));
+        assertEq(market.claimable(address(usdc), seller), FEE);
+    }
+
+    function test_sellingRightAfterARevenueSwapPaysTheSurgeFee() public {
+        (bytes32 orderId, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
+        _fill(orderId, ctx);
+        vm.warp(block.timestamp + WINDOW_NEW);
+        address trader = makeAddr("trader");
+        MockERC20 token = _agentToken();
+        vm.prank(seller);
+        token.transfer(trader, 1_000_000e18);
+
+        uint256 snap = vm.snapshotState();
+        market.settle(orderId);
+        uint256 sameBlock = _trade(trader, false, 10_000e18);
+        vm.revertToState(snap);
+
+        market.settle(orderId);
+        vm.roll(block.number + 1);
+        uint256 nextBlock = _trade(trader, false, 10_000e18);
+        // 10% surge fee vs 1% base fee on the same sale.
+        assertLt(sameBlock, (nextBlock * 92) / 100);
+    }
+
+    function test_hookParamsAreBoundedAndOwnerOnly() public {
+        JobHook.Params memory p = defaultHookParams();
+        vm.prank(stranger);
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
+        hook.setParams(p);
+        p.burnBps = 5_000;
+        p.protocolBps = 1;
+        vm.prank(owner);
+        vm.expectRevert(JobHook.InvalidParams.selector);
+        hook.setParams(p);
+        p = defaultHookParams();
+        p.surgeFee = p.baseFee - 1;
+        vm.prank(owner);
+        vm.expectRevert(JobHook.InvalidParams.selector);
+        hook.setParams(p);
+    }
+}
+
+/// @dev The same flow with USDC as currency0 of every agent pool (the agent token is currency1).
+contract JobFlowUsdcLowTest is JobFlowTest {
+    function _usdcAt() internal pure override returns (address) {
+        return 0x0000000000000000000000000000000000100000;
+    }
+
+    function test_usdcIsCurrency0() public view {
+        assertEq(Currency.unwrap(_agentKey().currency0), address(usdc));
+    }
+}
+
+/// @dev The same flow with USDC as currency1 of every agent pool (the agent token is currency0).
+contract JobFlowUsdcHighTest is JobFlowTest {
+    function _usdcAt() internal pure override returns (address) {
+        return 0xfFfffFFFfffFFfFFFFffFFFFffffFfFFFFff0000;
+    }
+
+    function test_usdcIsCurrency1() public view {
+        assertEq(Currency.unwrap(_agentKey().currency1), address(usdc));
     }
 }

@@ -3,17 +3,18 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
-import { HIRE_STEPS, useHire } from "@/hooks/useHire";
-import { formatAmount } from "@/lib/bazaar";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
+import { HIRE_STEPS, MANDATE_HIRE_STEPS, useHire, useHireMandate } from "@/hooks/useHire";
+import { formatAmount, formatDuration } from "@/lib/bazaar";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
-import { useDesktopWindows, type HireJob } from "./windows";
+import { useDesktopWindows, type HireJob, type HireJobState } from "./windows";
 
 /** What the balloon says for each hire step while it runs. */
 const NOW: Record<NonNullable<HireJob["step"]>, (seller: string) => string> = {
   spawn: (s) => `${s} is setting up your executor`,
   sign: () => "Signing your spending permission",
   order: () => "Placing your order on JobMarket",
+  mandate: () => "Creating your mandate on JobMandates",
   attach: (s) => `Handing the order to ${s}`,
 };
 
@@ -35,30 +36,51 @@ export function HireRunners({ smartAccount }: { smartAccount?: BuyerSmartAccount
 }
 
 function HireRunner({ job, smartAccount }: { job: HireJob; smartAccount?: BuyerSmartAccount }) {
+  return job.kind === "mandate" ? <MandateRunner job={job} smartAccount={smartAccount} /> : <OrderRunner job={job} smartAccount={smartAccount} />;
+}
+
+type Progress = { step: HireJob["step"]; isSuccess: boolean; isError: boolean; error: unknown };
+
+/** Reports a runner's progress into its job, which outlives the closed dialog. */
+function useReport(job: HireJob, p: Progress, result: Partial<HireJobState> | null) {
   const { updateJob } = useDesktopWindows();
-  const hire = useHire(smartAccount);
-  const started = useRef(false);
-  const { mutate } = hire;
-
-  // Start once per attempt (the ref also guards React's dev double-mount).
+  const { step, isError, error } = p;
+  const resultKey = p.isSuccess && result ? JSON.stringify(result) : "";
   useEffect(() => {
-    if (started.current || job.status !== "running") return;
-    started.current = true;
-    mutate({ seller: job.seller, draft: job.draft });
-  }, [mutate, job.status, job.seller, job.draft]);
-
-  // Report progress into the job, which outlives this dialog-free runner's own state.
-  const { step, isSuccess, isError, error, data } = hire;
-  useEffect(() => {
-    if (isSuccess && data) {
-      updateJob(job.id, { status: "done", step: "attach", orderId: data.orderId, executorName: data.executorName, hidden: false });
+    if (resultKey) {
+      updateJob(job.id, { status: "done", step: "attach", hidden: false, ...(JSON.parse(resultKey) as Partial<HireJobState>) });
     } else if (isError) {
       updateJob(job.id, { status: "error", error: (error as Error | null)?.message ?? "Unknown error", hidden: false });
     } else if (step) {
       updateJob(job.id, { step });
     }
-  }, [step, isSuccess, isError, error, data, job.id, updateJob]);
+  }, [step, resultKey, isError, error, job.id, updateJob]);
+}
 
+function OrderRunner({ job, smartAccount }: { job: Extract<HireJob, { kind: "order" }>; smartAccount?: BuyerSmartAccount }) {
+  const hire = useHire(smartAccount);
+  const started = useRef(false);
+  const { mutate } = hire;
+  // Start once per attempt (the ref also guards React's dev double-mount).
+  useEffect(() => {
+    if (started.current || job.status !== "running") return;
+    started.current = true;
+    mutate({ seller: job.seller, spawned: job.spawned });
+  }, [mutate, job.status, job.seller, job.spawned]);
+  useReport(job, hire, hire.data ? { orderId: hire.data.orderId, executorName: hire.data.executorName } : null);
+  return null;
+}
+
+function MandateRunner({ job, smartAccount }: { job: Extract<HireJob, { kind: "mandate" }>; smartAccount?: BuyerSmartAccount }) {
+  const hire = useHireMandate(smartAccount);
+  const started = useRef(false);
+  const { mutate } = hire;
+  useEffect(() => {
+    if (started.current || job.status !== "running") return;
+    started.current = true;
+    mutate({ seller: job.seller, spawned: job.spawned, draft: job.mandate });
+  }, [mutate, job.status, job.seller, job.spawned, job.mandate]);
+  useReport(job, hire, hire.data ? { mandateId: hire.data.mandateId, executorName: hire.data.executorName } : null);
   return null;
 }
 
@@ -96,10 +118,16 @@ export function HireBalloon({ job }: { job: HireJob }) {
     const t = setTimeout(() => dismissJob(job.id), DONE_BALLOON_MS);
     return () => clearTimeout(t);
   }, [job.status, job.id, dismissJob]);
-  const at = job.step ? HIRE_STEPS.findIndex((s) => s.id === job.step) : -1;
+  const steps: { id: string }[] = job.kind === "mandate" ? MANDATE_HIRE_STEPS : HIRE_STEPS;
+  const at = job.step ? steps.findIndex((s) => s.id === job.step) : -1;
   const blocks = 16;
-  const filled = job.status === "done" ? blocks : at < 0 ? 1 : Math.round((blocks * (at + 0.5)) / HIRE_STEPS.length);
-  const swap = `${formatAmount(job.draft.amountIn, job.draft.tokenIn)} → ${job.draft.tokenOut.symbol}`;
+  const filled = job.status === "done" ? blocks : at < 0 ? 1 : Math.round((blocks * (at + 0.5)) / steps.length);
+  const working =
+    job.kind === "mandate"
+      ? `Managing up to ${formatAmount(job.mandate.cap, job.mandate.asset)} for ${formatDuration(job.mandate.durationSeconds)}: it keeps your USDC in the best vault.`
+      : job.draft.outcome === 1
+        ? `Picking the best vault for your ${formatAmount(job.draft.amountIn, job.draft.tokenIn)} deposit.`
+        : `Watching the venues for your ${formatAmount(job.draft.amountIn, job.draft.tokenIn)} → ${job.draft.tokenOut.symbol} order.`;
 
   return (
     <div
@@ -119,7 +147,7 @@ export function HireBalloon({ job }: { job: HireJob }) {
               role="progressbar"
               aria-label={`Hiring ${job.seller}`}
               aria-valuemin={0}
-              aria-valuemax={HIRE_STEPS.length}
+              aria-valuemax={steps.length}
               aria-valuenow={Math.max(0, at)}
               className="flex h-4 gap-[2px] border-2 border-[#7f9db9] bg-white p-[2px]"
             >
@@ -135,11 +163,15 @@ export function HireBalloon({ job }: { job: HireJob }) {
               <PixelIcon name="check" size={14} className="shrink-0 text-ok-ink" />
               {job.seller} is working for you
             </strong>
-            <span className="text-sm">Watching the pool for your {swap} order.</span>
+            <span className="text-sm">{working}</span>
             <button
               type="button"
               onClick={() => {
-                openAgent(job.seller, job.agentId, { tab: "chat", orderId: job.orderId });
+                openAgent(
+                  job.seller,
+                  job.agentId,
+                  job.kind === "mandate" ? { tab: "mandates", mandateId: job.mandateId } : { tab: "chat", orderId: job.orderId },
+                );
                 dismissJob(job.id);
               }}
               className="min-h-11 self-start text-sm text-[#0b3fb5] underline"

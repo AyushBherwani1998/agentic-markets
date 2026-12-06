@@ -3,9 +3,9 @@ import { getAddress, isAddress, isHex, type Address, type Hex } from "viem";
 import { HttpError } from "./terms.ts";
 
 /**
- * The buyer's signed ERC-7710 delegation for one order, as the web app sends it
- * at attach time. The executor passes it to `JobRouter.fill` as the permission
- * context (docs/seller-protocol.md section 6). JSON-safe: salt is hex.
+ * The buyer's signed ERC-7710 delegation to their executor for one order, as the web
+ * app sends it at attach time. The executor redeems it through the DelegationManager
+ * (docs/seller-protocol.md section 6). JSON-safe: salt is hex.
  */
 export type StoredDelegation = {
   delegate: Address;

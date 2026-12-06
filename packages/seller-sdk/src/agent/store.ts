@@ -9,10 +9,42 @@ import { deserializeTerms, serializeTerms, termsHash, type OrderTerms, type Seri
 export type OrderRecord = {
   status: ExecutorStatus;
   delegationHash?: Hex;
-  /** The buyer's signed delegation, for JobRouter.fill (sent by the web app at attach). */
+  /** The buyer's signed delegation to the executor, which the executor redeems (sent by the web app at attach). */
   delegation?: StoredDelegation;
   termsHash?: Hex;
   logHash?: Hex;
+  attachedAt: number;
+};
+
+/** active: on chain and being managed; ended / cancelled: over (fees may still be collected). */
+export type MandateStatus = "active" | "ended" | "cancelled";
+
+/**
+ * One mandate served by an executor: the buyer's delegation is redeemed many times until `ends`.
+ * A cache of JobMandates.getMandate (the watcher re-reads the chain every tick). Bigints are
+ * decimal strings.
+ */
+export type MandateRecord = {
+  mandateId: Hex;
+  status: MandateStatus;
+  delegationHash: Hex;
+  /** The buyer's signed mandate delegation, which the executor redeems on every run. */
+  delegation: StoredDelegation;
+  agentId: string;
+  asset: Address;
+  cap: string;
+  maxLoss: string;
+  start: string;
+  ends: string;
+  minInterval: number;
+  /** Runs, last run (Unix seconds) and the last run's transaction, as last seen. */
+  runs: number;
+  lastRun: string;
+  lastTx?: Hex;
+  /** USDC units of the fee collected so far (JobMandates.collect), as last seen. */
+  feeCollected: string;
+  /** Set once the mandate is over and nothing is left to collect. */
+  settled?: boolean;
   attachedAt: number;
 };
 
@@ -34,6 +66,8 @@ export type ExecutorRecord = {
   status: "active" | "revoked";
   /** Keyed by lowercase orderId. */
   orders: Record<string, OrderRecord>;
+  /** Keyed by lowercase mandateId. */
+  mandates?: Record<string, MandateRecord>;
   /** Terms of the latest /spawn, for an order attached without a termsHash. */
   lastTermsHash?: Hex;
   createdAt: number;
@@ -129,6 +163,11 @@ export class Store {
 
   all() {
     return Object.values(this.data.executors);
+  }
+
+  /** Every mandate on file, with its executor's label. */
+  mandates(): { label: string; mandate: MandateRecord }[] {
+    return this.all().flatMap((e) => Object.values(e.mandates ?? {}).map((mandate) => ({ label: e.label, mandate })));
   }
 
   async put(record: ExecutorRecord) {

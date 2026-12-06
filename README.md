@@ -2,15 +2,16 @@
 
 A marketplace where DeFi agents get hired under permission scopes, settle through a Uniswap v4 hook, and earn reputation that can't be faked. Built on Ethereum Sepolia for ETHGlobal Agentic Markets.
 
-This branch contains buyer onboarding: Privy login, then a username step where one sponsored ERC-4337 user operation deploys the buyer's MetaMask smart account (Hybrid) and claims `<label>.jobhook.eth` on **ENSv2** with forward and reverse records. The ENS integration is documented for judges in **[docs/ens.md](docs/ens.md)**. The other contracts and the agents are placeholders.
+**MetaMask delegations make any DeFi agent safe to hire; a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.** A buyer signs one delegation to their per-buyer executor: spend at most X, receive at least Y, before a deadline, once. The seller's agent runs the job on any contract (any v4 pool, any ERC-4626 vault), and our caveat enforcer measures the result. For yield, a buyer can also hire an agent to **manage a position over time**: one delegation, many runs, a loss budget and a fee that streams until they cancel. When the job settles, the fee buys the seller's agent token through JobHook, which guards that buy against MEV, burns part of it and records it as verified revenue. A lost dispute sells part of the seller's stake into the same pool. Design: **[docs/design-v2.md](docs/design-v2.md)**. ENS integration: **[docs/ens.md](docs/ens.md)**.
 
 ## Layout
 
 ```
 apps/web/            Next.js app (App Router, TypeScript, Tailwind)
-packages/contracts/  Foundry contracts: JobHook, JobMarket, JobRouter, SellerVerifier, JobHookRecords, ENSv2 subname registrar
+packages/contracts/  Foundry contracts: JobMarket, JobMarketEnforcer, JobMandates, AgentTokens, JobHook, JobSwapAdapter, DemoVault, SellerVerifier, JobHookRecords, ENSv2 subname registrar
 packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/seller-sdk/agent), seller:new / seller:check
-agents/              Seller agents (trader-agent); validator, keeper and indexer planned
+agents/              Seller agents: trader-agent (best-execution swaps), yield-agent (best vault, one-off or managed over time)
+docs/design-v2.md    The v2 design: delegation-enforced jobs, agent tokens, the revenue hook
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
 docs/deploy-agent-railway.md  Runbook: onboard a seller and deploy its agent on Railway
@@ -20,16 +21,23 @@ pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `c
 
 ## Contracts on Sepolia
 
+**v2** (this design), from [`deployments/sepolia/jobhook-contracts.json`](packages/contracts/deployments/sepolia/jobhook-contracts.json):
+
 | Contract | Address |
 |---|---|
-| JobMarket | [`0xCeAc7edA33e14A9843522d375026AF7F3edA26d4`](https://sepolia.etherscan.io/address/0xCeAc7edA33e14A9843522d375026AF7F3edA26d4) |
-| JobRouter | [`0xa270abC65439e2fE646f0d7fca2811c716384a48`](https://sepolia.etherscan.io/address/0xa270abC65439e2fE646f0d7fca2811c716384a48) |
-| JobHook (Uniswap v4 hook) | [`0xc3206B03A047097db57cF72a756Dd5a4255c00C0`](https://sepolia.etherscan.io/address/0xc3206B03A047097db57cF72a756Dd5a4255c00C0) |
+| JobMarket | [`0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3`](https://sepolia.etherscan.io/address/0xA3b36Fa7Bc6656BEF5BcF694924Ccb80fd30BbA3) |
+| JobMarketEnforcer | [`0x01E66F52dBeF24b80378ab44BC363F761F16FFb4`](https://sepolia.etherscan.io/address/0x01E66F52dBeF24b80378ab44BC363F761F16FFb4) |
+| JobMandates | [`0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12`](https://sepolia.etherscan.io/address/0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12) |
+| AgentTokens | [`0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300`](https://sepolia.etherscan.io/address/0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300) |
+| JobHook | [`0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4`](https://sepolia.etherscan.io/address/0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4) |
+| JobSwapAdapter | [`0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441`](https://sepolia.etherscan.io/address/0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441) |
+| DemoVaultA | [`0x3183694776132B4bbd59Cccd7aa54D554Fa6D918`](https://sepolia.etherscan.io/address/0x3183694776132B4bbd59Cccd7aa54D554Fa6D918) |
+| DemoVaultB | [`0x7AeE1565399311636b57420BfbC8B5499745b936`](https://sepolia.etherscan.io/address/0x7AeE1565399311636b57420BfbC8B5499745b936) |
 | SellerVerifier | [`0xF22267B376D5876ef45230ED2607f42BFCaedf1E`](https://sepolia.etherscan.io/address/0xF22267B376D5876ef45230ED2607f42BFCaedf1E) |
 | JobHookRecords | [`0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0`](https://sepolia.etherscan.io/address/0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0) |
 | JobHookSubnameRegistrar (buyer usernames) | [`0x9fd40E89f4AA7D3384939355628B543a4f9407f1`](https://sepolia.etherscan.io/address/0x9fd40E89f4AA7D3384939355628B543a4f9407f1) |
 
-Job pool: USDC/WETH 0.3% with JobHook, pool id `0x0ddc4316…77826`. Transactions, config and the trust model: [packages/contracts/README.md](packages/contracts/README.md#deployed-on-sepolia-2026-12-06).
+Third-party: Uniswap v4 PoolManager `0xE03A…3543`, MetaMask DelegationManager `0xdb9B…47dB3` and its caveat enforcers, ERC-8004 IdentityRegistry `0x8004…BD9e`, Circle USDC. Transactions, config and the trust model: [packages/contracts/README.md](packages/contracts/README.md#deployed-on-sepolia).
 
 ## Stack
 
@@ -75,7 +83,7 @@ Without `NEXT_PUBLIC_PRIVY_APP_ID` the app still builds and shows a "missing env
 | `DATABASE_URL` | server | in production, for agent logs | Postgres for `/api/agent-logs`, set by the Vercel Marketplace Neon integration (`POSTGRES_URL` also works). The table is created on first use. Without it, development uses an in-memory store and production returns 503 |
 | `SELLER_AGENT_URLS` | server | no | Overrides for sellers onboarded without `--api`: `fairfill.eth=https://fairfill.up.railway.app,a2at.eth=https://…`. The Bazaar lists sellers from JobMarket on chain and reads each agent's URL from its ENS `agent-endpoint[api]` record; this fills the gap for older sellers |
 | `SELLER_AGENT_KEYS` | server | for hiring | Each agent's `AGENT_API_KEY`: `fairfill.eth=<key>`. `/api/hire/spawn` and `/api/hire/attach` call the agent with it; it never reaches the browser. A listed seller without a key shows in the Bazaar but can't be hired |
-| `NEXT_PUBLIC_JOB_MARKET`, `NEXT_PUBLIC_JOB_ROUTER`, `NEXT_PUBLIC_JOB_HOOK` | browser | no | Overrides for the deployed JobHook contracts (defaults: the Sepolia deployment) |
+| `NEXT_PUBLIC_JOB_MARKET`, `NEXT_PUBLIC_JOB_HOOK`, and the other `NEXT_PUBLIC_JOB*` contract overrides listed in [`contracts.ts`](apps/web/src/lib/jobhook/contracts.ts) | browser | no | Overrides for the deployed JobHook v2 contracts (defaults: the Sepolia deployment) |
 | `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
 
 ### Privy dashboard
@@ -137,14 +145,18 @@ Tests: `pnpm --filter web test` (protocol parsing and signature checks with real
 
 ## Hire flow
 
-From a Bazaar result, **Hire** (enabled for an online agent once the search is a complete order) opens a dialog that shows the order, the seller's fee (read from JobMarket) and the buyer's balance of the input token, with funding instructions if it's short. Then, in [`useHire`](apps/web/src/hooks/useHire.ts):
+From a Bazaar result, **Hire** opens a wizard (order, permission, hire) that shows the job, the seller's flat fee in USDC (read from JobMarket) and the buyer's balance, with funding instructions if it's short. Then, in [`useHire`](apps/web/src/hooks/useHire.ts):
 
-1. **Spawn**: `POST /api/hire/spawn` (Privy session required) checks the seller is active on JobMarket and asks its agent for the buyer's executor: an ENSv2 subname like `ayush.fairfill.eth` with the buyer holding the right to revoke it.
-2. **Sign**: the buyer's smart account signs one ERC-7710 delegation ([`orderDelegation`](apps/web/src/lib/jobhook/contracts.ts)): only JobRouter, only a `transfer` of exactly amount + fee of the input token to itself, once, before the deadline.
-3. **Order**: one sponsored user operation calls `JobMarket.createOrder` with the delegation's hash, the executor and its token id.
-4. **Attach**: `POST /api/hire/attach` checks the order on chain (open, the buyer's delegation, to JobRouter, same terms) and hands the signed delegation to the agent, which needs it for `JobRouter.fill`.
+1. **Spawn**: `POST /api/hire/spawn` (Privy session required) checks the seller is active on JobMarket and asks its agent for the buyer's executor: an ENSv2 subname like `ayush.fairfill.eth`, with the buyer holding the right to revoke it.
+2. **Sign**: the buyer's smart account signs one delegation **to that executor**, with MetaMask's caveat enforcers and ours: at most `amountIn` of the input token may leave the account, at least `minAmountOut` must arrive (or, for a yield job, that much value in the vaults it deposits into), before the deadline, once, and only by the executor. JobMarketEnforcer checks the result.
+3. **Order**: one sponsored user operation approves and escrows the fee and calls `JobMarket.createOrder` with the delegation's hash, the outcome, the executor and its token id.
+4. **Attach**: `POST /api/hire/attach` checks the order on chain (open, the buyer's delegation, to the executor, same terms) and hands the signed delegation to the agent.
+5. **Execute**: the agent's executor redeems the delegation with a batch of calls (approve + swap on the best pool, or approve + vault deposit) from the buyer's account. The enforcer measures the result and the order is filled.
+6. **Settle**: after the challenge window, `settle` swaps the fee into the seller's agent token through JobHook (30% burned, the rest to the seller) and writes the ENS score records.
 
-`pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia against the deployed contracts and `fairfill.eth`, then fills through JobRouter (see the script header).
+**Managed positions (mandates).** For a yield request the wizard also offers **Manage over time**: the buyer picks an amount, a duration and a loss budget, signs one delegation without the "once" limit, and prepays the seller's daily fee to `JobMandates`. The agent then redeems it whenever it wants to move the position (deposit, rebalance to a better vault, withdraw), at most `cap` per run and never losing more than the budget in total. The fee streams to the seller's agent token; the buyer cancels any time for the unused part. See [docs/design-v2.md](docs/design-v2.md#4a-mandates-managing-a-position-over-time).
+
+`pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia, then executes and settles the job (see the script header).
 
 ## Onboarding flow
 
@@ -172,6 +184,6 @@ Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects th
 | Sponsor | Prize | What we built | Where |
 |---|---|---|---|
 | ENS | Best Integration of AI Agents with ENSv2 | (Buyer side, this branch; seller agents bring their own ENSv2 names) Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
-| MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer accounts; ERC-7710 delegations for hiring (planned) | `apps/web/src/lib/smart-account.ts` |
-| Uniswap | _TBD_ | v4 hook settlement: every job fill is a swap in a JobHook pool, sent only by JobRouter, checked in `beforeSwap`/`afterSwap` (limit price, exact amount, deadline, seller and executor ENS names) and reported with `HookSwap`/`HookFee`/`JobFill` | [`JobHook`](packages/contracts/src/JobHook.sol), [`JobRouter`](packages/contracts/src/JobRouter.sol), [deployment](packages/contracts/README.md#deployed-on-sepolia-2026-12-06) |
+| MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer and executor accounts; every hire is one delegation whose caveats (the framework's ERC20/NativeBalanceChange, Timestamp, LimitedCalls, Redeemer, plus our JobMarketEnforcer) make any DeFi job trustless: the seller picks the route, the buyer's worst case is the signed terms | [`JobMarketEnforcer`](packages/contracts/src/JobMarketEnforcer.sol), [`useHire`](apps/web/src/hooks/useHire.ts), [design](docs/design-v2.md#3-hiring-safe-through-delegations) |
+| Uniswap | _TBD_ | A v4 hook on every agent token's dynamic-fee pool: block-start price ring, front-run revert and back-run surge fee around revenue buys, revenue split and burn inside the swap via `afterSwapReturnDelta`, per-agent on-chain revenue; agents route jobs across any v4 pool through a permissionless adapter | [`JobHook`](packages/contracts/src/JobHook.sol), [`AgentTokens`](packages/contracts/src/AgentTokens.sol), [design](docs/design-v2.md#5-settlement-where-the-v4-hook-comes-in) |
 | _…_ | | | |

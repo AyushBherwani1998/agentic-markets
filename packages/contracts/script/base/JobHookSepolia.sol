@@ -20,6 +20,16 @@ library JobHookSepolia {
     address internal constant LIMITED_CALLS_ENFORCER = 0x04658B29F6b82ed55274221a06Fc97D318E25416;
     address internal constant REDEEMER_ENFORCER = 0xE144b0b2618071B4E56f746313528a669c7E65c5;
 
+    // ERC-20 caveat enforcers used in hire delegations (delegation-framework Deployments.md)
+    address internal constant ERC20_BALANCE_CHANGE_ENFORCER =
+        0xcdF6aB796408598Cea671d79506d7D48E97a5437;
+    address internal constant NATIVE_BALANCE_CHANGE_ENFORCER =
+        0xbD7B277507723490Cd50b12EaaFe87C616be6880;
+
+    // JobHook v1 contracts reused by v2 (sellers' resolvers fix the records writer's address)
+    address internal constant JOBHOOK_RECORDS = 0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0;
+    address internal constant SELLER_VERIFIER = 0xF22267B376D5876ef45230ED2607f42BFCaedf1E;
+
     // ERC-8004 v2.0.0 (erc-8004/erc-8004-contracts)
     address internal constant IDENTITY_REGISTRY = 0x8004A818BFB912233c491871b3d84c89A494BD9e;
 
