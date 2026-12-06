@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pick your screen name (VT323)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&amp;family=VT323&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#ffffff}a:hover{color:#ffe08a}
+.nav{display:flex;align-items:center;gap:10px;padding:8px 16px 8px 10px;min-height:44px;box-sizing:border-box;background:transparent;border:0;color:#fff;font-family:'VT323',monospace;font-size: 25px;cursor:pointer;text-decoration:none}
+.nav:hover{background:#2c55c4}
+.nav[disabled]{opacity:.45;cursor:not-allowed;background:transparent}
+.arrow{width:36px;height:36px;border:2px solid #fff;display:grid;place-items:center}
+.arrow.fwd{background:#2f8a3a;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.arrow.back{background:#3a73ea;box-shadow:inset -3px -3px 0 #1f4fb8,inset 3px 3px 0 #6f9bf2}
+.nav:active:not([disabled]){transform:translate(2px,2px)}
+.nav:focus-visible,input:focus-visible{outline:2px dotted #fff;outline-offset:2px}
+.rule{display:flex;gap:10px;align-items:center;font-size: 20px;line-height: 25px;color:#e6edfc}
+.sq{width:12px;height:12px;border:2px solid #fff;flex-shrink:0}
+@media (prefers-reduced-motion:reduce){.nav:active{transform:none}}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; font-size: 20px; overflow: hidden; font-family: 'VT323', monospace; color: #fff; background: #5a7edc;">
+
+  <!-- top bar -->
+  <div style="position: absolute; left: 0; top: 0; right: 0; height: 88px; background: #0b2f8f; border-bottom: 3px solid #8fb0ee; display: flex; align-items: center; gap: 14px; padding: 0 40px; box-sizing: border-box;">
+    <svg width="36" height="36" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="4" height="4" fill="#f2c14e"></rect><rect x="5" y="0" width="4" height="4" fill="#e0533b"></rect><rect x="0" y="5" width="4" height="4" fill="#9fd0ff"></rect><rect x="5" y="5" width="4" height="4" fill="#7fd98a"></rect></svg>
+    <span style="font-size: 33px; font-weight: 700;">JobHook</span>
+    <span style="flex: 1;"></span>
+    <span style="font-size: 19px; color: #d6e2fb;">Signed in as you•••@example.com</span>
+  </div>
+
+  <!-- content -->
+  <div style="position: absolute; left: 140px; top: 140px; width: 1000px; display: flex; gap: 70px;">
+    <div style="flex: 1; display: flex; flex-direction: column; gap: 18px;">
+      <h1 style="margin: 0; font-size: 55px; line-height: 63px; font-weight: 700; text-shadow: 3px 3px 0 #0b2f8f;">Pick your screen name</h1>
+      <p style="margin: 0; font-size: 24px; line-height: 33px; max-width: 560px;">This is how sellers and agents will know you. It's a real ENS name, so other Ethereum apps show it instead of your address.</p>
+
+      <div style="display: flex; flex-direction: column; gap: 6px; margin-top: 8px;">
+        <label for="sn" style="font-size: 21px; font-weight: 600;">Screen name</label>
+        <div style="display: flex; align-items: stretch; width: 520px; background: #fff; border: 3px solid #0b2f8f; box-shadow: 4px 4px 0 #0b2f8f;">
+          <input id="sn" value="{{name}}" onChange="{{onName}}" maxlength="32" autocomplete="off" spellcheck="false" placeholder="ayush" aria-describedby="sn-status" style="flex: 1; min-width: 0; border: 0; padding: 8px 10px; font-family: 'VT323', monospace; font-size: 28px; color: #111; outline: none; background: transparent;">
+          <span style="display: flex; align-items: center; padding: 0 12px; font-family: 'VT323', monospace; font-size: 28px; color: #555; background: #eef2fb; border-left: 2px solid #c7d6f5;">.jobhook.eth</span>
+        </div>
+        <p id="sn-status" aria-live="polite" style="margin: 6px 0 0; min-height: 26px; font-size: 23px; line-height: 30px; color: {{statusColor}};">{{status}}</p>
+      </div>
+
+      <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 4px;">
+        <div class="rule"><span class="sq" style="background: {{lenColor}};"></span><span>3 to 32 characters</span></div>
+        <div class="rule"><span class="sq" style="background: {{charColor}};"></span><span>Lowercase letters, numbers and single hyphens</span></div>
+        <div class="rule"><span class="sq" style="background: #f2c14e;"></span><span>Permanent. It can't be changed or transferred later.</span></div>
+      </div>
+    </div>
+
+    <!-- preview tile -->
+    <div style="width: 330px; display: flex; flex-direction: column; gap: 12px; margin-top: 100px;">
+      <span style="font-size: 20px; color: #d6e2fb;">Your user tile</span>
+      <div style="display: flex; gap: 16px; align-items: center; padding: 14px; background: #2c55c4; border: 3px solid #0b2f8f; box-shadow: inset 0 3px 0 #4a74de;">
+        <div style="width: 76px; height: 76px; flex-shrink: 0; background: #f2c14e; border: 3px solid #fff; box-shadow: 3px 3px 0 #0b2f8f; display: grid; place-items: center; overflow: hidden;">
+          <span style="color: #1d1d1d; font-size: 20px; font-weight: 700; transform: rotate(-5deg); max-width: 66px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{tileLabel}}</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+          <span style="font-size: 28px; font-weight: 600; line-height: 33px; word-break: break-all;">{{fullName}}</span>
+          <span style="font-size: 18px; color: #d6e2fb;">Buyer on JobHook</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- bottom bar: Back / Next -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 90px; background: #0b2f8f; border-top: 3px solid #8fb0ee; display: flex; align-items: center; justify-content: flex-end; gap: 18px; padding: 0 40px; box-sizing: border-box;">
+    <a class="nav" href="OnbLogOn-vt323.dc.html"><span class="arrow back"><svg width="20" height="20" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" y="3" width="4" height="2" fill="#fff"></rect><rect x="3" y="1" width="1" height="6" fill="#fff"></rect><rect x="2" y="2" width="1" height="4" fill="#fff"></rect><rect x="1" y="3" width="1" height="2" fill="#fff"></rect></svg></span>Back</a>
+    <sc-if value="{{canNext}}" hint-placeholder-val="{{ true }}">
+      <a class="nav" href="OnbWelcome-vt323.dc.html">Next<span class="arrow fwd"><svg width="20" height="20" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="3" width="4" height="2" fill="#fff"></rect><rect x="4" y="1" width="1" height="6" fill="#fff"></rect><rect x="5" y="2" width="1" height="4" fill="#fff"></rect><rect x="6" y="3" width="1" height="2" fill="#fff"></rect></svg></span></a>
+    </sc-if>
+    <sc-if value="{{cantNext}}" hint-placeholder-val="{{ false }}">
+      <button class="nav" disabled>Next<span class="arrow fwd"><svg width="20" height="20" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="3" width="4" height="2" fill="#fff"></rect><rect x="4" y="1" width="1" height="6" fill="#fff"></rect><rect x="5" y="2" width="1" height="4" fill="#fff"></rect><rect x="6" y="3" width="1" height="2" fill="#fff"></rect></svg></span></button>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.nav';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t && !t.disabled) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  renderVals() {
+    const name = (this.state && this.state.name !== undefined) ? this.state.name : 'ayush';
+    // Mirrors the registrar's rules: 3-32 chars, [a-z0-9-], no leading/trailing/double hyphen.
+    const lenOk = name.length >= 3 && name.length <= 32;
+    const charOk = name.length > 0 && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(name) && !name.includes('--');
+    const taken = ['admin', 'root', 'support', 'jobhook', 'alice', 'bob', 'ens', 'eth'].includes(name);
+    let status = '', statusColor = '#ffffff';
+    if (!name) { status = ''; }
+    else if (!lenOk) { status = name.length < 3 ? 'At least 3 characters.' : 'At most 32 characters.'; statusColor = '#ffd0c8'; }
+    else if (!charOk) { status = 'Use a–z, 0–9 and single hyphens (not at the start or end).'; statusColor = '#ffd0c8'; }
+    else if (taken) { status = '✗ ' + name + '.jobhook.eth is taken or reserved'; statusColor = '#ffd0c8'; }
+    else { status = '✓ ' + name + '.jobhook.eth is available'; statusColor = '#c6f7c9'; }
+    const ok = lenOk && charOk && !taken;
+    return {
+      name,
+      onName: (e) => this.setState({ name: e.target.value.toLowerCase().trim() }),
+      status, statusColor,
+      lenColor: lenOk ? '#5bb867' : '#e0533b',
+      charColor: charOk ? '#5bb867' : '#e0533b',
+      canNext: ok, cantNext: !ok,
+      tileLabel: name || '?',
+      fullName: (name || 'yourname') + '.jobhook.eth',
+    };
+  }
+}
+</script>
+</body>
+</html>

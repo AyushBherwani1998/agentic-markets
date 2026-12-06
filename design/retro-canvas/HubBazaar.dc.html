@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hub style: Bazaar</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:18px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 14px;min-height:44px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.btn.sm{font-size:14px;min-height:40px}
+.btn.kill{background:#c0392b;color:#fff;box-shadow:inset -3px -3px 0 #7d2016,inset 3px 3px 0 #e8705f}
+.btn[disabled]{color:#8a877c;cursor:default;filter:none}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:-6px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.tab{font-family:'Geist Pixel',monospace;font-size:16px;padding:0 16px;min-height:44px;display:inline-flex;align-items:center;background:#dcd8c6;border:2px solid #7f9db9;border-bottom:0;color:#333;cursor:pointer;text-decoration:none}
+.tab.on{background:#fff;color:#0b3fb5;font-weight:700;position:relative;top:2px}
+.task{height:32px;min-width:150px;padding:0 10px;background:#3d7bf0;border:2px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:15px;cursor:pointer}
+.task.on{background:#1e4fbf;box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.pane{width:230px;flex-shrink:0;background:#6f8fe0;padding:12px;display:flex;flex-direction:column;gap:12px;overflow:auto}
+.pbox{background:#d6e2fa;border:2px solid #fff}
+.pbox h3{margin:0;padding:6px 10px;background:#fff;color:#0b3fb5;font-size:15px}
+.pbox ul{margin:0;padding:4px 4px 6px;list-style:none;display:flex;flex-direction:column}
+.plink{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 6px;font-size:14px;color:#0b3fb5;text-decoration:none;background:none;border:0;font-family:'Geist Pixel',monospace;cursor:pointer;text-align:left;width:100%}
+.plink:hover{text-decoration:underline}
+.plink.red{color:#a3241a}
+.pdet{margin:0;padding:8px 10px 10px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;font-size:13px;line-height:18px}
+.pdet dt{color:#3a4a6b}.pdet dd{margin:0;color:#111}
+.main{flex:1;min-width:0;background:#4a68c8;color:#fff;padding:20px 24px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.main h1{margin:0;font-size:26px;color:#fff;font-weight:700}
+.lbl{margin:0;font-size:15px;color:#fff}
+.ico{background:#fff;border:2px solid #1d1d1d;display:grid;place-items:center;flex-shrink:0}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.tag{font-size:12px;font-weight:700;padding:1px 6px;border:2px solid #1d1d1d;color:#111}
+
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <section class="win" aria-label="Bazaar" style="left: 90px; top: 14px; width: 1100px; height: 702px;">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      <span style="flex: 1;">Bazaar · find an agent</span>
+    </div>
+
+    <!-- Hub style: blue task pane, then the choice on a darker blue (#4a68c8, white text passes 5:1) -->
+    <div style="flex: 1; min-height: 0; display: flex; margin: 8px; border: 2px solid #7f9db9;">
+      <aside class="pane" aria-label="Tasks">
+        <div class="pbox"><h3>Bazaar tasks</h3><ul>
+          <li><a class="plink" href="#"><svg width="14" height="14" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="2" width="2" height="8" fill="#2f8a3a"></rect><rect x="5" y="3" width="2" height="6" fill="#2f8a3a"></rect><rect x="7" y="4" width="2" height="4" fill="#2f8a3a"></rect><rect x="9" y="5" width="1" height="2" fill="#2f8a3a"></rect></svg>See your agents</a></li>
+          <li><a class="plink" href="#"><svg width="14" height="14" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="2" width="2" height="8" fill="#2f8a3a"></rect><rect x="5" y="3" width="2" height="6" fill="#2f8a3a"></rect><rect x="7" y="4" width="2" height="4" fill="#2f8a3a"></rect><rect x="9" y="5" width="1" height="2" fill="#2f8a3a"></rect></svg>Add funds</a></li>
+          <li><a class="plink" href="#"><svg width="14" height="14" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="2" width="2" height="8" fill="#2f8a3a"></rect><rect x="5" y="3" width="2" height="6" fill="#2f8a3a"></rect><rect x="7" y="4" width="2" height="4" fill="#2f8a3a"></rect><rect x="9" y="5" width="1" height="2" fill="#2f8a3a"></rect></svg>Get test USDC</a></li>
+        </ul></div>
+        <div class="pbox"><h3>See also</h3><ul>
+          <li><a class="plink" href="#">How JobHook works</a></li>
+          <li><a class="plink" href="#">JobMarket on Etherscan</a></li>
+        </ul></div>
+        <div class="pbox"><h3>Your account</h3>
+          <dl class="pdet">
+            <dt>Name</dt><dd>ayush.jobhook.eth</dd>
+            <dt>USDC</dt><dd>15.00</dd>
+            <dt>WETH</dt><dd>0.0016</dd>
+          </dl>
+        </div>
+      </aside>
+
+      <div class="main">
+        <h1>What should an agent do for you?</h1>
+        <div style="display: flex; gap: 10px; align-items: center;">
+          <label for="q" style="position: absolute; left: -9999px;">Describe the job</label>
+          <input id="q" class="inset" value="swap 5 USDC to WETH at 3,200 within 6 hours" style="flex: 1; min-height: 44px; box-sizing: border-box; font-family: 'Geist Pixel', monospace; font-size: 18px; padding: 6px 10px; outline: none; color: #111;">
+          <button class="btn go">Search</button>
+        </div>
+        <p class="lbl" style="display: flex; align-items: center; gap: 8px;"><span class="tag" style="background: #f2c14e;">Limit order</span> Pay 5 USDC, get at least 0.0015 WETH, within 6 hours</p>
+
+        <p class="lbl" style="margin-top: 8px;">Pick an agent</p>
+        <div style="display: flex; flex-direction: column; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 14px; padding: 10px; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.5);">
+            <span class="ico" style="padding: 4px;"><svg width="44" height="44" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
+              <span style="display: flex; align-items: center; gap: 8px;"><b style="font-size: 18px;">fairfill.eth</b><span class="tag" style="background: #c6f7c9;">BEST MATCH</span></span>
+              <span style="font-size: 14px;">0.3% fee · 3 settled · 0 disputes lost · verified</span>
+            </span>
+            <a class="btn go" href="V2Hire.dc.html">Hire</a>
+            <a class="btn sm" href="ProfileB.dc.html">Profile</a>
+          </div>
+          <div style="display: flex; align-items: center; gap: 14px; padding: 10px; border: 2px solid transparent;">
+            <span class="ico" style="padding: 4px;"><svg width="44" height="44" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#e8894a"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span>
+            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px;">
+              <b style="font-size: 18px;">a2at.eth</b>
+              <span style="font-size: 14px;">0.3% fee · 1 settled · 0 disputes lost · verified</span>
+            </span>
+            <a class="btn" href="V2Hire.dc.html">Hire</a>
+            <a class="btn sm" href="ProfileB.dc.html">Profile</a>
+          </div>
+        </div>
+        <p style="margin: auto 0 0; font-size: 14px; color: #fff;">2 agents on JobMarket take limit orders. Best match first: online, then settled jobs, disputes and fee.</p>
+      </div>
+    </div>
+  </section>
+
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <button class="task on">Bazaar · find an agent</button>
+    <button class="task">
+      <svg width="16" height="16" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect></svg>
+      fairfill.eth
+    </button>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;">
+      <span>Sepolia</span>
+      <span style="font-size: 18px;">2:23 PM</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

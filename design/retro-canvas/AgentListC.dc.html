@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent List C: one order list + agent picker</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:18px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 14px;min-height:44px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.btn.sm{font-size:14px;min-height:40px}
+.btn.kill{background:#c0392b;color:#fff;box-shadow:inset -3px -3px 0 #7d2016,inset 3px 3px 0 #e8705f}
+.btn[disabled]{color:#8a877c;cursor:default;filter:none}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:-6px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.tab{font-family:'Geist Pixel',monospace;font-size:16px;padding:0 16px;min-height:44px;display:inline-flex;align-items:center;background:#dcd8c6;border:2px solid #7f9db9;border-bottom:0;color:#333;cursor:pointer;text-decoration:none}
+.tab.on{background:#fff;color:#0b3fb5;font-weight:700;position:relative;top:2px}
+.task{height:32px;min-width:150px;padding:0 10px;background:#3d7bf0;border:2px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:15px;cursor:pointer}
+.task.on{background:#1e4fbf;box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.pane{width:210px;flex-shrink:0;background:#ece9d8;padding:10px;display:flex;flex-direction:column;gap:10px;overflow:auto;border-right:2px solid #7f9db9}
+.pbox{background:#fff;border:2px solid #7f9db9}
+.pbox h3{margin:0;padding:5px 10px;background:#2358d8;box-shadow:inset 0 2px 0 #4f82ee;color:#fff;font-size:14px;font-weight:600}
+.pbox ul{margin:0;padding:4px;list-style:none;display:flex;flex-direction:column}
+.plink{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 8px;font-size:14px;color:#0b3fb5;text-decoration:none;background:none;border:0;font-family:'Geist Pixel',monospace;cursor:pointer;text-align:left;width:100%;box-sizing:border-box}
+.plink:hover{background:#dbe6fb;text-decoration:underline}
+.plink.red{color:#a3241a}
+.plink.on{background:#316ac5;color:#fff;text-decoration:none}
+.pdet{margin:0;padding:8px 10px 10px;display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 10px;font-size:13px;line-height:18px}
+.pdet dt{color:#555}.pdet dd{margin:0;color:#111}
+.prog{display:flex;flex-direction:column;gap:6px;padding:8px 10px 10px;font-size:13px;line-height:17px}
+.step{display:flex;gap:8px;align-items:flex-start}
+.dot{width:12px;height:12px;border:2px solid #1d1d1d;flex-shrink:0;margin-top:1px}
+.content{flex:1;min-width:0;background:#fff;display:flex;flex-direction:column;overflow:auto}
+.colhead{display:flex;gap:12px;padding:6px 12px;background:#ece9d8;border-bottom:2px solid #c9c5b2;font-size:13px;color:#333}
+.chip{font-size:13px;font-weight:700;padding:2px 8px;border:2px solid #1d1d1d;color:#111;text-align:center}
+.line{font-size:16px;line-height:22px}
+.t{color:#6a6a6a}.ag{color:#0f7d70;font-weight:700}.chain{color:#6a4fa0}
+.signed{font-size:12px;color:#6a6a6a}
+.lvl{font-size:12px;font-weight:700;padding:0 6px;border:2px solid #1d1d1d;text-transform:uppercase;width:56px;text-align:center}
+.arow{display:flex;gap:10px;align-items:center;padding:8px 12px;border-bottom:1px solid #e3e0d2;font-size:14px}
+.ord{display:flex;align-items:center;gap:12px;width:100%;padding:10px 12px;min-height:52px;border:0;border-bottom:2px solid #e3e0d2;background:#fff;font-family:'Geist Pixel',monospace;font-size:15px;color:#111;text-align:left;cursor:pointer}
+.ord:hover{background:#eef3fc}
+.ord.on{background:#316ac5;color:#fff}
+.ord.on .when{color:#fff}
+.when{color:#444}
+.more{display:flex;align-items:center;gap:6px;width:100%;min-height:36px;padding:0 10px;background:#f4f3ee;border:0;border-top:2px solid #e3e0d2;font-family:'Geist Pixel',monospace;font-size:13px;color:#0b3fb5;cursor:pointer;text-align:left}
+.more:hover{background:#dbe6fb;text-decoration:underline}
+.prog{border-top:2px solid #e3e0d2}
+
+.line{font-size:18px;line-height:24px}
+.grp{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:#0b3fb5;padding:8px 10px 4px}
+.row{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:52px;width:100%;box-sizing:border-box;background:transparent;border:0;text-align:left;font-family:'Geist Pixel',monospace;color:#111;cursor:pointer;text-decoration:none}
+.row:hover{background:#dbe6fb}
+.row.sel{background:#2358d8;color:#fff}
+.row.sel .sub{color:#dbe6fb}
+.sub{font-size:14px;color:#4a4a4a;line-height:17px}
+.ava{position:relative;flex-shrink:0;border:2px solid #1d1d1d}
+.ava .st{position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;border:2px solid #1d1d1d}
+.side-right{flex-direction:row-reverse}
+.side-right .pane{border-right:0;border-left:2px solid #7f9db9}
+.sq{display:inline-block;width:12px;height:12px;border:2px solid #1d1d1d;flex-shrink:0}
+.cnt{font-size:13px;color:#4a4a4a}
+.tw{display:flex;align-items:stretch}
+.pm{width:30px;flex-shrink:0;display:grid;place-items:center;background:transparent;border:0;padding:0;cursor:pointer}
+.pm span{width:13px;height:13px;border:1px solid #7f9db9;background:#fff;color:#1d1d1d;font-size:12px;line-height:11px;text-align:center;font-family:monospace;font-weight:700}
+.pm:hover span{border-color:#0b3fb5}
+.tw .row{flex:1;min-width:0;padding-left:2px}
+.kids{list-style:none;margin:0 0 4px 24px;padding:0;border-left:1px dotted #6a6a6a}
+.kid{position:relative;display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 8px 4px 18px;background:transparent;border:0;text-align:left;font-family:'Geist Pixel',monospace;font-size:14px;line-height:17px;color:#111;cursor:pointer}
+.kid::before{content:"";position:absolute;left:0;top:50%;width:12px;border-top:1px dotted #6a6a6a}
+.kid:hover{background:#dbe6fb}
+.kid.on{background:#316ac5;color:#fff}
+.kid.on .ks{color:#dbe6fb}
+.kt{display:flex;flex-direction:column;min-width:0}
+.ks{font-size:13px;color:#555}
+.mand{font-size:11px;font-weight:700;padding:0 4px;border:1px solid currentColor;margin-right:4px}
+/* B: Outlook split */
+.ftree{list-style:none;margin:0;padding:4px 0}
+.fnode{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 8px;background:transparent;border:0;text-align:left;font-family:'Geist Pixel',monospace;font-size:15px;color:#111;cursor:pointer}
+.fnode:hover{background:#dbe6fb}
+.fnode.on{background:#316ac5;color:#fff}
+.fnode.on .fc{color:#fff}
+.fnode b{font-weight:700}
+.fc{color:#0b3fb5;font-weight:700}
+.fkids{list-style:none;margin:0 0 0 22px;padding:0;border-left:1px dotted #6a6a6a}
+.fkids>li{position:relative}
+.fkids>li::before{content:"";position:absolute;left:0;top:22px;width:10px;border-top:1px dotted #6a6a6a}
+.fkids .fnode{padding-left:16px}
+.fgrp{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 8px;font-size:14px;font-weight:700;color:#0b3fb5}
+.subhd{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 4px 0 10px;background:#ece9d8;border-top:2px solid #7f9db9;border-bottom:1px solid #c9c5b2;font-size:14px;font-weight:700;color:#111}
+.subhd .x{margin-left:auto;width:30px;height:30px;border:0;background:transparent;cursor:pointer;font-family:'Geist Pixel',monospace;font-size:14px}
+.olist{list-style:none;margin:0;padding:0}
+.oitem{display:flex;align-items:center;gap:8px;width:100%;min-height:48px;padding:4px 10px;background:#fff;border:0;border-bottom:1px solid #e3e0d2;text-align:left;font-family:'Geist Pixel',monospace;font-size:14px;line-height:17px;color:#111;cursor:pointer}
+.oitem:hover{background:#dbe6fb}
+.oitem.on{background:#316ac5;color:#fff}
+.oitem.on .ks{color:#dbe6fb}
+.openlink{display:flex;align-items:center;gap:6px;min-height:40px;padding:0 10px;font-size:14px;color:#0b3fb5;text-decoration:underline;background:transparent;border:0;font-family:'Geist Pixel',monospace;cursor:pointer;width:100%;text-align:left}
+/* C: Sounds list + combo */
+.lbl{font-size:14px;color:#111;margin:0 0 4px}
+.slist{list-style:none;margin:0;padding:2px 0}
+.srow{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:2px 8px;background:transparent;border:0;text-align:left;font-family:'Geist Pixel',monospace;font-size:14px;line-height:17px;color:#111;cursor:pointer}
+.srow:hover{background:#dbe6fb}
+.srow.on{background:#316ac5;color:#fff}
+.srow.on .ks{color:#dbe6fb}
+.shead{display:flex;align-items:center;gap:6px;min-height:28px;padding:6px 8px 0;font-size:12px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.04em}
+.combo{display:flex;align-items:stretch;height:40px;border:2px solid #7f9db9;background:#fff}
+.combo button.cv{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:0 8px;background:transparent;border:0;font-family:'Geist Pixel',monospace;font-size:14px;color:#111;cursor:pointer;text-align:left}
+.combo button.dd{width:30px;border:0;background:#c8d8f8;border-left:2px solid #7f9db9;cursor:pointer;display:grid;place-items:center;font-size:12px;color:#0b3fb5}
+.dlist{list-style:none;margin:0;padding:2px;background:#fff;border:2px solid #1d1d1d;box-shadow:3px 3px 0 rgba(0,0,0,.3);position:absolute;left:0;right:0;bottom:44px;z-index:5}
+.dlist button{display:flex;align-items:center;gap:8px;width:100%;min-height:40px;padding:0 8px;background:transparent;border:0;font-family:'Geist Pixel',monospace;font-size:14px;color:#111;cursor:pointer;text-align:left}
+.dlist button:hover,.dlist button.on{background:#316ac5;color:#fff}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <!-- ============ Agent List: agents and their orders ============ -->
+  <section class="win" style="left: 14px; top: 16px; width: 300px; height: 728px;" aria-label="Agent List">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#f2c14e"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">Agent List</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+    </div>
+    <div style="margin: 10px; padding: 10px; background: #0b3fb5; display: flex; align-items: center; gap: 10px; color: #fff;">
+      <svg width="56" height="56" viewBox="0 0 7 7" shape-rendering="crispEdges" style="border: 3px solid #1d1d1d; flex-shrink: 0;" aria-hidden="true"><rect width="7" height="7" fill="#3fb8a8"></rect><rect x="2" y="1" width="3" height="1" fill="#1d1d1d"></rect><rect x="1" y="2" width="5" height="1" fill="#1d1d1d"></rect><rect x="3" y="3" width="1" height="1" fill="#1d1d1d"></rect><rect x="1" y="5" width="2" height="1" fill="#1d1d1d"></rect><rect x="4" y="5" width="2" height="1" fill="#1d1d1d"></rect></svg>
+      <div style="display: flex; flex-direction: column; gap: 4px; min-width: 0;">
+        <strong style="font-size: 16px;">obi.jobhook.eth</strong>
+        <span style="font-size: 14px; color: #a8f0b0;">● Online</span>
+      </div>
+    </div>
+    <div style="margin: 0 10px; flex: 1; min-height: 0; display: flex; flex-direction: column;">
+      <p class="lbl">Orders your agents are running:</p>
+      <div class="inset" style="flex: 1; min-height: 0; overflow-y: auto;">
+        <ul class="slist">
+          <sc-if value="{{show_working}}" hint-placeholder-val="{{ true }}"><li class="shead"><span class="sq" style="width: 9px; height: 9px; border-width: 1px; background: #5bb867;"></span> Working</li></sc-if>
+          <sc-if value="{{show_o12}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_o12}}" onClick="{{pick_o12}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span>Watching · 5 USDC → WETH</span><span class="ks">fairfill.eth · 2h 40m left</span></span></button></li></sc-if>
+          <sc-if value="{{show_o11}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_o11}}" onClick="{{pick_o11}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#6c8cff"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span>Finding a vault · 10 USDC</span><span class="ks">vaultr.eth · 5h left</span></span></button></li></sc-if>
+          <sc-if value="{{show_m3}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_m3}}" onClick="{{pick_m3}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#6c8cff"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span><span class="mand">MANDATE</span>≤ 20 USDC a run</span><span class="ks">vaultr.eth · 4 runs · 6 d left</span></span></button></li></sc-if>
+          <sc-if value="{{show_o14}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_o14}}" onClick="{{pick_o14}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span>Watching · 1 USDC → WETH</span><span class="ks">fairfill.eth · 22h 25m left</span></span></button></li></sc-if>
+          <sc-if value="{{show_hold}}" hint-placeholder-val="{{ true }}"><li class="shead"><span class="sq" style="width: 9px; height: 9px; border-width: 1px; background: #f2c14e;"></span> Fee on hold</li></sc-if>
+          <sc-if value="{{show_o9}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_o9}}" onClick="{{pick_o9}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span>Done · got 0.0016 WETH</span><span class="ks">fairfill.eth · fee ready to settle</span></span></button></li></sc-if>
+          <sc-if value="{{show_o8}}" hint-placeholder-val="{{ true }}"><li><button class="srow {{cls_o8}}" onClick="{{pick_o8}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span><span class="kt"><span>Done · got 0.0016 WETH</span><span class="ks">a2at.eth · fee settles in 1h 48m</span></span></button></li></sc-if>
+        </ul>
+      </div>
+
+      <p class="lbl" style="margin-top: 10px;">Agent:</p>
+      <div style="position: relative;">
+        <sc-if value="{{ddOpen}}" hint-placeholder-val="{{ false }}">
+          <ul class="dlist" role="listbox" aria-label="Show orders from">
+            <li><button class="{{cls_all}}" onClick="{{f_all}}">All agents (3)</button></li>
+            <li><button class="{{cls_ffair}}" onClick="{{f_fair}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span>fairfill.eth · 3 orders</button></li>
+            <li><button class="{{cls_fvault}}" onClick="{{f_vault}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#6c8cff"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span>vaultr.eth · 2</button></li>
+            <li><button class="{{cls_fa2at}}" onClick="{{f_a2at}}"><span class="ava" style="width: 24px; height: 24px; display: inline-grid; place-items: center;"><svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg></span>a2at.eth · 1 order</button></li>
+          </ul>
+        </sc-if>
+        <div class="combo">
+          <button class="cv" onClick="{{togDD}}" aria-haspopup="listbox" aria-expanded="{{ddExp}}">{{filterLabel}}</button>
+          <button class="dd" onClick="{{togDD}}" aria-label="Pick an agent" tabindex="-1">▼</button>
+        </div>
+      </div>
+      <div style="display: flex; gap: 8px; margin-top: 8px;">
+        <a class="btn sm" href="PaneChatFull.dc.html" style="flex: 1;" aria-label="Open the picked order">▶ Open</a>
+        <button class="btn sm" style="flex: 1;">Bazaar…</button>
+      </div>
+    </div>
+    <p style="margin: 8px 12px 10px; font-size: 13px; line-height: 17px; color: #333;">Every running order in one list. Pick an agent to see only its orders.</p>
+  </section>
+
+  <section class="win" role="dialog" aria-label="fairfill.eth agent window" style="left: 330px; top: 16px; width: 934px; height: 728px;">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">fairfill.eth</span>
+      <button class="tbbtn" aria-label="Minimize fairfill.eth"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+      <button class="tbbtn x" aria-label="Close fairfill.eth"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 12px 12px 8px;">
+      <svg width="56" height="56" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; box-shadow: 3px 3px 0 #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0;">
+        <strong style="font-size: 20px;">fairfill.eth</strong>
+        <span style="font-size: 14px; color: #555;">Your executor <span style="font-size: 16px; color: #111;">ayush.fairfill.eth</span> · live</span>
+      </div>
+    </div>
+
+    <div role="tablist" aria-label="fairfill.eth views" style="display: flex; gap: 4px; padding: 0 12px;">
+      <button role="tab" class="tab on" aria-selected="true">Chat</button>
+      <a role="tab" class="tab" href="PaneOrdersFull.dc.html">Orders (2)</a>
+      <a role="tab" class="tab" href="ProfileB2Full.dc.html">Profile</a>
+      <a role="tab" class="tab" href="PaneActivityFull.dc.html">Activity</a>
+    </div>
+
+    <!-- Side pane on every agent tab: beige pane, white boxes with a titlebar header. The pane replaces the footer bar. -->
+    <div role="tabpanel" class="{{paneSideClass}}" style="margin: 0 12px 12px; flex: 1; min-height: 0; display: flex; border: 2px solid #7f9db9; box-shadow: inset 2px 2px 0 #c9d6e3;">
+      <aside class="pane" aria-label="Order tasks">
+        <div class="pbox"><h3>Order tasks</h3><ul>
+          <li><button class="plink"><svg width="14" height="14" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="2" width="2" height="8" fill="#2f8a3a"></rect><rect x="5" y="3" width="2" height="6" fill="#2f8a3a"></rect><rect x="7" y="4" width="2" height="4" fill="#2f8a3a"></rect><rect x="9" y="5" width="1" height="2" fill="#2f8a3a"></rect></svg>Cancel this order</button></li>
+          <li><a class="plink" href="V2Hire.dc.html"><svg width="14" height="14" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="2" width="2" height="8" fill="#2f8a3a"></rect><rect x="5" y="3" width="2" height="6" fill="#2f8a3a"></rect><rect x="7" y="4" width="2" height="4" fill="#2f8a3a"></rect><rect x="9" y="5" width="1" height="2" fill="#2f8a3a"></rect></svg>Nea></li>
+        </ul></div>
+        <div class="pbox"><h3>This order</h3>
+          <dl class="pdet">
+            <dt>Status</dt><dd><b>Watching the price</b><br>2h 40m left</dd>
+            <dt>You pay</dt><dd>5 USDC</dd>
+            <dt>You get</dt><dd>≥ 0.0015 WETH</dd>
+            <dt>Fee</dt><dd>0.015 USDC</dd>
+          </dl>
+          <button class="more" onClick="{{toggleProg}}" aria-expanded="{{progExpanded}}"><span aria-hidden="true">{{progArrow}}</span> {{progLabel}}</button>
+          <sc-if value="{{progOpen}}" hint-placeholder-val="{{ false }}">
+            <div class="prog">
+              <div class="step"><span class="dot" style="background: #5bb867;"></span><span>Hired · permission signed</span></div>
+              <div class="step"><span class="dot" style="background: #f2c14e;"></span><span><b>Watching the price</b><br>deadline today 17:02</span></div>
+              <div class="step" style="color: #555;"><span class="dot" style="background: #fff;"></span><span>Filled · checked by JobHook</span></div>
+              <div class="step" style="color: #555;"><span class="dot" style="background: #fff;"></span><span>Fee on hold 2h</span></div>
+              <div class="step" style="color: #555;"><span class="dot" style="background: #fff;"></span><span>Settled · fee paid</span></div>
+              <a href="#" style="font-size: 13px;">Order tx on Etherscan</a>
+            </div>
+          </sc-if>
+        </div>
+        <div class="pbox"><h3>Stop this agent</h3><ul><li><a class="plink red" href="V2KillSwitch.dc.html"><svg width="14" height="14" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="0" width="2" height="4" fill="#a3241a"></rect><rect x="1" y="2" width="1" height="4" fill="#a3241a"></rect><rect x="6" y="2" width="1" height="4" fill="#a3241a"></rect><rect x="2" y="6" width="4" height="1" fill="#a3241a"></rect></svg>Kill switch</a></li></ul></div>
+
+      </aside>
+
+      <div class="content">
+        <div style="padding: 8px 12px; border-bottom: 2px solid #e3e0d2; font-size: 14px; color: #333; display: flex; align-items: center; gap: 8px;">
+          Order 0x9c1e…41ab · 5 USDC → at least 0.0015 WETH
+          <span class="chip" style="background: #fff1b8; margin-left: auto;">Watching</span>
+        </div>
+        <div style="flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;">
+          <div class="line chain">*** You hired fairfill.eth: 5 USDC → at least 0.0015 WETH, within 6 hours ***</div>
+          <div class="line"><span class="t">[11:02]</span> <span class="chain">on-chain:</span> Order created on JobMarket. Fee 0.015 USDC reserved. <a href="#">tx</a></div>
+          <div class="line"><span class="t">[11:02]</span> <span class="ag">fairfill:</span> set up your executor ayush.fairfill.eth. watching the USDC/WETH job pool. <span class="signed">✓ signed</span></div>
+          <div class="line"><span class="t">[11:40]</span> <span class="ag">fairfill:</span> price is below your limit. waiting. <span class="signed">✓ signed</span></div>
+          <div class="line"><span class="t">[12:15]</span> <span class="ag">fairfill:</span> price meets the limit; holding out for 0.3% better <span class="signed">✓ signed</span></div>
+          <div class="line"><span class="t">[13:50]</span> <span class="ag">fairfill:</span> still holding out. fills at your limit in the last 10 minutes. <span class="signed">✓ signed</span></div>
+        </div>
+        <div style="padding: 6px 12px; border-top: 2px solid #e3e0d2; font-size: 12px; color: #555;">Agent lines are signed by fairfill.eth and checked against its ENS name. On-chain lines are JobMarket events.</div>
+      </div>
+    </div>
+  </section>
+
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <button class="task">Bazaar · find an agent</button>
+    <button class="task on">
+      <svg width="16" height="16" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect></svg>
+      fairfill.eth
+    </button>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;">
+      <span>Sepolia</span>
+      <span style="font-size: 18px;">2:23 PM</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"paneSide":{"editor":"enum","options":["right","left"],"default":"right"},"progressOpen":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const open = st.prog !== undefined ? st.prog : Boolean(this.props.progressOpen);
+    const sel = st.sel || 'o12';
+    const v = {
+      paneSideClass: (this.props.paneSide ?? 'right') === 'left' ? '' : 'side-right',
+      progOpen: open, progExpanded: String(open), progArrow: open ? '▾' : '▸',
+      progLabel: open ? 'Hide progress' : 'See progress',
+      toggleProg: () => this.setState({ prog: !open }),
+    };
+    for (const id of ['o12', 'o14', 'o9', 'm3', 'o11', 'o8']) {
+      v['cls_' + id] = sel === id ? 'on' : '';
+      v['pick_' + id] = () => this.setState({ sel: id });
+    }
+    const f = st.f || 'all';
+    const owner = { o12: 'fair', o14: 'fair', o9: 'fair', m3: 'vault', o11: 'vault', o8: 'a2at' };
+    for (const id of Object.keys(owner)) v['show_' + id] = f === 'all' || owner[id] === f;
+    v.show_working = ['o12', 'o11', 'm3', 'o14'].some((id) => v['show_' + id]);
+    v.show_hold = v.show_o9 || v.show_o8;
+    const dd = Boolean(st.dd);
+    v.ddOpen = dd; v.ddExp = String(dd);
+    v.togDD = () => this.setState({ dd: !dd });
+    const labels = { all: 'All agents (3)', fair: 'fairfill.eth · 3 orders', vault: 'vaultr.eth · 2', a2at: 'a2at.eth · 1 order' };
+    v.filterLabel = labels[f];
+    for (const k of Object.keys(labels)) {
+      v['cls_' + (k === 'all' ? 'all' : 'f' + k)] = f === k ? 'on' : '';
+      v['f_' + k] = () => this.setState({ f: k, dd: false });
+    }
+    return v;
+  }
+}
+</script>
+</body>
+</html>

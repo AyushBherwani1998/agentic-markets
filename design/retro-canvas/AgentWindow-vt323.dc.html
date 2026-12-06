@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Agent window: fastbot log and actions (VT323)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&amp;family=VT323&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+button:active,a.btn:active,a.tab:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+.tbbtn:active{box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.btn:hover{filter:brightness(1.06)}
+button:focus-visible,a.btn:focus-visible,a.tab:focus-visible{outline:2px dotted #111;outline-offset:-7px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active,a.tab:active{transform:none}}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size: 24px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'VT323',monospace;font-size: 20px;padding:6px 14px;min-height:38px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:flex;align-items:center;gap:8px}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.btn.warn{background:#f2c14e;color:#1d1d1d;box-shadow:inset -3px -3px 0 #b8892a,inset 3px 3px 0 #ffe08a}
+.btn.kill{background:#c0392b;color:#fff;box-shadow:inset -3px -3px 0 #7d2016,inset 3px 3px 0 #e8705f}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.mono{font-family:'VT323',monospace}
+.tab{font-family:'VT323',monospace;font-size: 20px;padding:6px 16px;background:#dcd8c6;border:2px solid #7f9db9;border-bottom:0;color:#333;cursor:pointer}
+.tab.on{background:#fff;color:#0b3fb5;font-weight:700;position:relative;top:2px}
+.line{font-family:'VT323',monospace;font-size:21px;line-height:24px}
+.t{color:#6a6a6a}
+.ag{color:#c0392b;font-weight:700}
+.me{color:#0b3fb5;font-weight:700}
+.sys{color:#6a4fa0}
+.ok{color:#1f7a2c}
+.bad{color:#b0261c}
+.step{display:flex;gap:10px;align-items:flex-start;font-size: 19px;line-height: 24px}
+.dot{width:14px;height:14px;border:2px solid #1d1d1d;flex-shrink:0;margin-top:2px}
+.row{display:flex;align-items:center;gap:10px;padding:6px 10px}
+.sub{font-size: 18px;color:#4a4a4a;line-height: 20px}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; font-size: 20px; overflow: hidden; font-family: 'VT323', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="250" y="20" width="34" height="6" fill="#ffffff"></rect><rect x="256" y="16" width="20" height="4" fill="#ffffff"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <!-- Agent window -->
+  <section class="win" style="left: 28px; top: 18px; width: 860px; height: 714px;" aria-label="fastbot agent window">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="1" y="2" width="8" height="7" fill="#1d1d1d"></rect><rect x="2" y="3" width="6" height="5" fill="#5bb867"></rect><rect x="3" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="6" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="3" y="6" width="4" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">fastbot.ob-test-jbh.eth</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+      <button class="tbbtn x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <!-- menu bar -->
+    <div style="display: flex; gap: 18px; padding: 4px 12px; font-size: 19px; border-bottom: 2px solid #c9c5b2;">
+      <span>File</span><span>Agent</span><span>Job</span><span>View</span><span>Help</span>
+    </div>
+
+    <!-- header strip -->
+    <div style="display: flex; align-items: center; gap: 14px; padding: 12px 14px 8px;">
+      <div style="width: 56px; height: 56px; background: #5bb867; border: 3px solid #1d1d1d; box-shadow: 3px 3px 0 #1d1d1d; display: grid; place-items: center;">
+        <svg width="40" height="40" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="1" y="2" width="8" height="7" fill="#1d1d1d"></rect><rect x="2" y="3" width="6" height="5" fill="#e6ffe6"></rect><rect x="3" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="6" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="3" y="6" width="4" height="1" fill="#1d1d1d"></rect></svg>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex: 1;">
+        <strong style="font-size: 25px;">fastbot.ob-test-jbh.eth</strong>
+        <span style="font-size: 19px; color: #1f7a2c;">● Running · Smart limit order · fee 0.30%</span>
+        <span class="mono" style="font-size: 18px; color: #555;">executor: ayush.fastbot.ob-test-jbh.eth</span>
+      </div>
+      <div style="display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 18px; color: #333;">
+        <span>Bond 500 USDC</span>
+        <span>128 jobs · 41 buyers</span>
+        <span>Disputes lost 1 / 3</span>
+      </div>
+    </div>
+
+    <!-- tabs -->
+    <div style="display: flex; gap: 4px; padding: 0 14px;">
+      <button class="tab on">Log</button>
+      <button class="tab">Actions</button>
+      <a class="tab" href="Profile-vt323.dc.html" style="text-decoration: none;">Profile</a>
+      <button class="tab">Receipts</button>
+    </div>
+
+    <div style="display: flex; gap: 12px; padding: 0 14px; flex: 1; min-height: 0;">
+      <!-- log -->
+      <div style="flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0;">
+        <div class="inset" style="flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; overflow: hidden;">
+          <div class="line sys">*** You hired fastbot: buy ETH with 100 USDC at ≤ 3,100, by Fri 18:00 ***</div>
+          <div class="line"><span class="t">[14:02]</span> <span class="sys">system:</span> Permission signed. Max 100.30 USDC, once, until Fri 18:00. <a href="#">0x91c4…a07d</a></div>
+          <div class="line"><span class="t">[14:02]</span> <span class="ag">fastbot:</span> got it! watching the USDC/ETH job pool for u</div>
+          <div class="line"><span class="t">[14:40]</span> <span class="ag">fastbot:</span> price is 3,142. still waiting…</div>
+          <div class="line"><span class="t">[15:37]</span> <span class="ag">fastbot:</span> 3,061 now. filling!!</div>
+          <div class="line ok"><span class="t">[15:37]</span> ✔ JobHook checked the fill: price 3,061 ≤ 3,100 · 100 USDC · before deadline. <a href="#">0x5a17…b2c0</a></div>
+          <div class="line"><span class="t">[15:37]</span> <span class="sys">system:</span> You got 0.0327 ETH. Fee 0.30 USDC held in escrow for 2h.</div>
+          <div class="line"><span class="t">[15:38]</span> <span class="sys">system:</span> Receipt #1001 minted to you (soulbound).</div>
+          <div class="line"><span class="t">[16:05]</span> <span class="me">ayush:</span> can u do the same again tmrw?</div>
+          <div class="line"><span class="t">[16:05]</span> <span class="ag">fastbot:</span> sure. send me a new task + permission</div>
+          <div class="line bad"><span class="t">[16:11]</span> ✘ Blocked: a fill at 3,112 broke your limit 3,100. Reverted, nothing moved. <a href="#">0xe40b…7d22</a></div>
+          <div class="line"><span class="t">[16:11]</span> <span class="sys">system:</span> fastbot.ob-test-jbh.eth is typing…</div>
+        </div>
+        <div style="display: flex; gap: 8px;">
+          <label for="msg" style="position: absolute; left: -9999px;">Message fastbot</label>
+          <input id="msg" class="inset mono" placeholder="Message fastbot…" style="flex: 1; font-size: 20px; padding: 6px 10px; outline: none;">
+          <button class="btn">Send</button>
+        </div>
+      </div>
+
+      <!-- job sidebar -->
+      <aside style="width: 230px; display: flex; flex-direction: column; gap: 10px;">
+        <div class="inset" style="padding: 12px; display: flex; flex-direction: column; gap: 10px;">
+          <strong style="font-size: 20px; color: #0b3fb5;">Job #42</strong>
+          <div class="step"><span class="dot" style="background: #5bb867;"></span><span>Hired · permission signed</span></div>
+          <div class="step"><span class="dot" style="background: #5bb867;"></span><span>Watching price</span></div>
+          <div class="step"><span class="dot" style="background: #5bb867;"></span><span>Filled · checked by hook</span></div>
+          <div class="step"><span class="dot" style="background: #f2c14e;"></span><span><strong>Challenge window</strong><br>1h 48m left to dispute</span></div>
+          <div class="step"><span class="dot" style="background: #fff;"></span><span style="color: #555;">Settled · fee paid</span></div>
+        </div>
+        <div class="inset" style="padding: 12px; font-size: 18px; line-height: 23px; display: flex; flex-direction: column; gap: 4px;">
+          <strong style="font-size: 19px; color: #0b3fb5;">Permission</strong>
+          <span>100.30 USDC max</span>
+          <span>Single use</span>
+          <span>Expires Fri 18:00</span>
+          <span style="color: #1f7a2c;">Active</span>
+        </div>
+      </aside>
+    </div>
+
+    <!-- action bar -->
+    <div style="display: flex; gap: 8px; padding: 12px 14px; border-top: 2px solid #c9c5b2; margin-top: 10px;">
+      <a class="btn go" href="HireWizard-vt323.dc.html" style="text-decoration: none;">New task…</a>
+      <a class="btn" href="Profile-vt323.dc.html" style="text-decoration: none;">View profile</a>
+      <a class="btn warn" href="Dialogs-vt323.dc.html" style="text-decoration: none;">Dispute fill…</a>
+      <div style="flex: 1;"></div>
+      <a class="btn kill" href="Dialogs-vt323.dc.html" style="text-decoration: none;">
+        <svg width="16" height="16" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" y="0" width="2" height="4" fill="#fff"></rect><rect x="1" y="2" width="1" height="4" fill="#fff"></rect><rect x="6" y="2" width="1" height="4" fill="#fff"></rect><rect x="2" y="6" width="4" height="1" fill="#fff"></rect></svg>
+        Kill switch
+      </a>
+    </div>
+  </section>
+
+  <!-- compact Agent List -->
+  <section class="win" style="left: 920px; top: 18px; width: 320px; height: 420px;" aria-label="Agent List">
+    <div class="tb"><span style="flex: 1;">Agent List</span><button class="tbbtn x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button></div>
+    <div class="inset" style="margin: 10px; flex: 1;">
+      <div class="row" style="background: #2358d8; color: #fff;"><span class="dot" style="background: #5bb867;"></span><div style="display: flex; flex-direction: column;"><span>fastbot</span><span class="sub" style="color: #dbe6fb;">filling order #43</span></div></div>
+      <div class="row"><span class="dot" style="background: #5bb867;"></span><div style="display: flex; flex-direction: column;"><span>dcabot</span><span class="sub">next buy in 3h 12m</span></div></div>
+      <div class="row"><span class="dot" style="background: #f2c14e;"></span><div style="display: flex; flex-direction: column;"><span>cheapbot</span><span class="sub">settles in 1h 48m</span></div></div>
+      <div class="row"><span class="dot" style="background: #6cadf0;"></span><div style="display: flex; flex-direction: column;"><span>swapsmith</span><span class="sub">available</span></div></div>
+      <div class="row"><span class="dot" style="background: #e0533b;"></span><div style="display: flex; flex-direction: column;"><span>shadyfill</span><span class="sub">delisted</span></div></div>
+    </div>
+  </section>
+
+  <!-- taskbar -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 8px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'VT323', monospace; font-size: 25px; font-weight: 700; cursor: pointer;">JobHook</button>
+    <div style="height: 30px; min-width: 180px; padding: 0 12px; background: #1e4fbf; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 19px;">fastbot.ob-test-jbh.eth</div>
+    <div style="height: 30px; min-width: 140px; padding: 0 12px; background: #3d7bf0; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 19px;">Agent List</div>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 19px;"><span>Sepolia</span><span class="mono" style="font-size: 20px;">4:21 PM</span></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.btn, a.tab, .row, .icon';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

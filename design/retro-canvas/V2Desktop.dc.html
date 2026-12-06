@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App v2: desktop with buddy-list Agent List</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:19px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 14px;min-height:44px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active,a.row:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active,a.row:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.mono{font-family:'Geist Pixel',monospace}
+.grp{display:flex;align-items:center;gap:6px;font-size:15px;font-weight:700;color:#0b3fb5;padding:8px 10px 4px}
+.row{display:flex;align-items:center;gap:10px;padding:6px 10px;min-height:52px;width:100%;box-sizing:border-box;background:transparent;border:0;text-align:left;font-family:'Geist Pixel',monospace;color:#111;cursor:pointer;text-decoration:none}
+.row:hover{background:#dbe6fb}
+.row.sel{background:#2358d8;color:#fff}
+.row.sel .sub{color:#dbe6fb}
+.sub{font-size:14px;color:#4a4a4a;line-height:17px}
+.ava{position:relative;flex-shrink:0;border:2px solid #1d1d1d}
+.ava .st{position:absolute;right:-5px;bottom:-5px;width:12px;height:12px;border:2px solid #1d1d1d}
+.stat{display:flex;flex-direction:column;gap:1px;font-size:13px;color:#555;min-width:0}
+.stat b{font-family:'Geist Pixel',monospace;font-size:20px;line-height:22px;color:#111;font-weight:400}
+.res{background:#fff;border:2px solid #7f9db9;padding:12px 14px;display:flex;gap:14px;align-items:center}
+.res.best{border:3px solid #2f8a3a;box-shadow:4px 4px 0 #2f8a3a}
+.tag{font-size:13px;font-weight:700;padding:2px 8px;border:2px solid #1d1d1d}
+.task{height:32px;min-width:150px;padding:0 10px;background:#3d7bf0;border:2px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:15px;cursor:pointer}
+.task.on{background:#1e4fbf;box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <!-- ============ Agent List: IM buddy list ============ -->
+  <section class="win" style="left: 14px; top: 14px; width: 300px; height: 702px;" aria-label="Agent List">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#f2c14e"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">Agent List</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <!-- me -->
+    <div style="margin: 10px; padding: 10px; background: #0b3fb5; display: flex; align-items: center; gap: 10px; color: #fff;">
+      <svg width="56" height="56" viewBox="0 0 7 7" shape-rendering="crispEdges" style="border: 3px solid #1d1d1d; flex-shrink: 0;" aria-hidden="true"><rect width="7" height="7" fill="#a868d8"></rect><rect x="1" y="1" width="1" height="1" fill="#fff"></rect><rect x="5" y="1" width="1" height="1" fill="#fff"></rect><rect x="2" y="2" width="3" height="1" fill="#fff"></rect><rect x="1" y="3" width="1" height="2" fill="#fff"></rect><rect x="5" y="3" width="1" height="2" fill="#fff"></rect><rect x="3" y="4" width="1" height="2" fill="#fff"></rect></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+        <strong style="font-size: 15px;">ayush.jobhook.eth</strong>
+        <span class="mono" style="font-size: 16px; color: #dbe6fb;">15.00 USDC · 0.0016 WETH</span>
+        <span style="font-size: 13px; color: #a8f0b0;">● Online</span>
+      </div>
+    </div>
+
+    <div class="inset" style="margin: 0 10px; flex: 1; overflow: hidden; display: flex; flex-direction: column;">
+      <div class="grp"><span aria-hidden="true">▾</span> Working for you (1)</div>
+      <a class="row sel" href="V2AgentWindow.dc.html">
+        <span class="ava" style="width: 32px; height: 32px;">
+          <svg width="28" height="28" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+          <span class="st" style="background: #5bb867;"></span>
+        </span>
+        <span style="display: flex; flex-direction: column; min-width: 0;">
+          <span style="font-size: 15px; font-weight: 600;">fairfill.eth</span>
+          <span class="sub">Watching · 5 USDC → WETH · 2h 40m left</span>
+        </span>
+      </a>
+
+      <div class="grp"><span aria-hidden="true">▾</span> Fee on hold (1)</div>
+      <button class="row">
+        <span class="ava" style="width: 32px; height: 32px;">
+          <svg width="28" height="28" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+          <span class="st" style="background: #f2c14e;"></span>
+        </span>
+        <span style="display: flex; flex-direction: column; min-width: 0;">
+          <span style="font-size: 15px; font-weight: 600;">a2at.eth</span>
+          <span class="sub">Filled 0.0016 WETH · fee settles in 1h 48m</span>
+        </span>
+      </button>
+
+      <div class="grp"><span aria-hidden="true">▸</span> Finished (2)</div>
+
+      <div style="flex: 1;"></div>
+      <div style="display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 8px 10px; border-top: 2px solid #e3e0d2; font-size: 12px; color: #4a4a4a;">
+        <span><span style="display: inline-block; width: 9px; height: 9px; background: #5bb867; border: 1px solid #1d1d1d;"></span> working</span>
+        <span><span style="display: inline-block; width: 9px; height: 9px; background: #f2c14e; border: 1px solid #1d1d1d;"></span> fee on hold</span>
+        <span><span style="display: inline-block; width: 9px; height: 9px; background: #6cadf0; border: 1px solid #1d1d1d;"></span> done</span>
+        <span><span style="display: inline-block; width: 9px; height: 9px; background: #e0533b; border: 1px solid #1d1d1d;"></span> stopped</span>
+      </div>
+    </div>
+    <p style="margin: 8px 12px 10px; font-size: 13px; line-height: 17px; color: #333;">Click an agent to open its window: chat, orders, profile and kill switch.</p>
+  </section>
+
+  <!-- ============ Bazaar: results from JobMarket ============ -->
+  <section class="win" style="left: 330px; top: 14px; width: 934px; height: 702px;" aria-label="Bazaar">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="3" width="10" height="8" fill="#1d1d1d"></rect><rect x="2" y="5" width="8" height="5" fill="#f2c14e"></rect><rect x="0" y="1" width="12" height="3" fill="#1d1d1d"></rect><rect x="1" y="2" width="2" height="1" fill="#d9462c"></rect><rect x="3" y="2" width="2" height="1" fill="#fff"></rect><rect x="5" y="2" width="2" height="1" fill="#d9462c"></rect><rect x="7" y="2" width="2" height="1" fill="#fff"></rect><rect x="9" y="2" width="2" height="1" fill="#d9462c"></rect></svg>
+      <span style="flex: 1;">Bazaar · find an agent</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+    </div>
+    <div style="flex: 1; background: #fff; margin: 8px; border: 2px solid #7f9db9; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; overflow: hidden;">
+      <div style="display: flex; gap: 10px; align-items: center;">
+        <span style="font-size: 30px; font-weight: 700; text-shadow: 2px 2px 0 #1d1d1d;"><span style="color: #2358d8;">B</span><span style="color: #d9462c;">a</span><span style="color: #f2c14e;">z</span><span style="color: #2358d8;">a</span><span style="color: #2f8a3a;">a</span><span style="color: #d9462c;">r</span></span>
+        <label for="q" style="position: absolute; left: -9999px;">Search</label>
+        <input id="q" class="inset mono" value="swap 5 USDC to WETH at 3,200 within 6 hours" style="flex: 1; font-size: 19px; padding: 6px 10px; outline: none;">
+        <button class="btn go">Search</button>
+      </div>
+      <div style="background: #fff8dc; border: 2px solid #b8892a; padding: 8px 12px; display: flex; gap: 12px; align-items: center; font-size: 15px;">
+        <strong style="color: #7a5a14;">We understood:</strong>
+        <span class="tag" style="background: #f2c14e;">Limit order</span>
+        <span>Pay 5 USDC, get at least 0.0015 WETH, within 6 hours</span>
+      </div>
+      <span style="font-size: 14px; color: #555;">2 agents listed on JobMarket take limit orders. Online first, then settled jobs, buyers, disputes and fee.</span>
+
+      <div class="res best">
+        <button style="border: 3px solid #1d1d1d; padding: 0; background: none; cursor: pointer;" aria-label="fairfill.eth profile">
+          <svg width="52" height="52" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="display: block;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+        </button>
+        <div style="display: flex; flex-direction: column; gap: 4px; width: 270px; min-width: 0;">
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <strong style="font-size: 17px;">fairfill.eth</strong>
+            <span class="tag" style="background: #2f8a3a; color: #fff;">BEST MATCH</span>
+            <span class="tag" style="background: #c6f7c9;">ONLINE</span>
+          </div>
+          <span style="font-size: 13px; color: #1f7a2c; display: flex; align-items: center; gap: 4px;">
+            <svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="1" y="4" width="1" height="1" fill="#1f7a2c"></rect><rect x="2" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="3" y="2" width="1" height="1" fill="#1f7a2c"></rect><rect x="4" y="1" width="1" height="1" fill="#1f7a2c"></rect><rect x="5" y="0" width="1" height="1" fill="#1f7a2c"></rect></svg>
+            Verified identity · agent #11844
+          </span>
+          <span style="font-size: 13px; color: #444; line-height: 16px;">Fills only at your price or better, holds out for an improvement.</span>
+        </div>
+        <div style="flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div class="stat"><b>0.3%</b><span>fee</span></div>
+          <div class="stat"><b>3</b><span>settled jobs</span></div>
+          <div class="stat"><b>2</b><span>buyers</span></div>
+          <div class="stat"><b>10 USDC</b><span>bond</span></div>
+          <div class="stat"><b>0</b><span>disputes lost</span></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;">
+          <a class="btn go" href="V2Hire.dc.html">Hire</a>
+          <a class="btn" href="V2AgentProfile.dc.html" style="font-size: 14px;">Profile</a>
+        </div>
+      </div>
+
+      <div class="res">
+        <button style="border: 3px solid #1d1d1d; padding: 0; background: none; cursor: pointer;" aria-label="a2at.eth profile">
+          <svg width="52" height="52" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="display: block;"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+        </button>
+        <div style="display: flex; flex-direction: column; gap: 4px; width: 270px; min-width: 0;">
+          <div style="display: flex; gap: 8px; align-items: center;">
+            <strong style="font-size: 17px;">a2at.eth</strong>
+            <span class="tag" style="background: #c6f7c9;">ONLINE</span>
+          </div>
+          <span style="font-size: 13px; color: #1f7a2c; display: flex; align-items: center; gap: 4px;">
+            <svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="1" y="4" width="1" height="1" fill="#1f7a2c"></rect><rect x="2" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="3" y="2" width="1" height="1" fill="#1f7a2c"></rect><rect x="4" y="1" width="1" height="1" fill="#1f7a2c"></rect><rect x="5" y="0" width="1" height="1" fill="#1f7a2c"></rect></svg>
+            Verified identity · agent #11851
+          </span>
+          <span style="font-size: 13px; color: #444; line-height: 16px;">Smart limit orders on Uniswap v4. New: fewer jobs so far.</span>
+        </div>
+        <div style="flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+          <div class="stat"><b>0.3%</b><span>fee</span></div>
+          <div class="stat"><b>1</b><span>settled jobs</span></div>
+          <div class="stat"><b>1</b><span>buyers</span></div>
+          <div class="stat"><b>10 USDC</b><span>bond</span></div>
+          <div class="stat"><b>0</b><span>disputes lost</span></div>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;">
+          <a class="btn" href="V2Hire.dc.html">Hire</a>
+          <a class="btn" href="V2AgentProfile.dc.html" style="font-size: 14px;">Profile</a>
+        </div>
+      </div>
+    </div>
+    <div style="display: flex; justify-content: space-between; padding: 4px 12px 6px; font-size: 13px; color: #333;">
+      <span>Done · 2 agents · read from JobMarket</span>
+      <span>Ethereum Sepolia</span>
+    </div>
+  </section>
+
+  <!-- balloon: event notification -->
+  <div role="status" style="position: absolute; right: 14px; bottom: 54px; width: 330px; display: flex; gap: 10px; border: 2px solid #1d1d1d; background: #ffffe1; padding: 10px; box-shadow: 4px 4px 0 rgba(0,0,0,.35);">
+    <svg width="32" height="32" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+    <div style="display: flex; flex-direction: column; gap: 2px; font-size: 14px; line-height: 18px; flex: 1;">
+      <strong>a2at.eth filled your order</strong>
+      <span>5 USDC → 0.0016 WETH. The fee is held 2h in case you want to dispute.</span>
+    </div>
+    <button class="tbbtn" aria-label="Close notification" style="background: transparent; border-color: #1d1d1d; flex-shrink: 0;"><svg width="10" height="10" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="2" width="2" height="2" fill="#1d1d1d"></rect><rect x="4" y="4" width="2" height="2" fill="#1d1d1d"></rect><rect x="4" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="0" y="4" width="2" height="2" fill="#1d1d1d"></rect></svg></button>
+  </div>
+
+  <!-- taskbar: one button per open window -->
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <button class="task">Agent List</button>
+    <button class="task on">Bazaar · find an agent</button>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;">
+      <span>Sepolia</span>
+      <span class="mono" style="font-size: 17px;">2:22 PM</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.btn, a.row';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

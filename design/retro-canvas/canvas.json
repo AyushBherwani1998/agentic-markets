@@ -1,0 +1,580 @@
+{
+   "boards" : {
+      "AgentListA.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "subagents",
+         "title" : "A · Device Manager tree: [+] opens an agent's orders",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "AgentListB.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "subagents",
+         "title" : "B · Outlook Express: agents with counts, orders pane below",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "AgentListC.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "subagents",
+         "title" : "C · Sounds dialog: one order list + Agent picker",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 0
+      },
+      "AgentWindow-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "2 · Agent window (VT323)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "AgentWindow.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "title" : "2 · Agent window (log + actions)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "Dialogs-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "5 · Kill switch + dispute (VT323)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 920
+      },
+      "Dialogs.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "title" : "5 · Kill switch + dispute dialogs",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 1840
+      },
+      "HireSetupA.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "hiresetup",
+         "title" : "A · Setting up as its own wizard page (bar + steps)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "HireSetupB.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "hiresetup",
+         "title" : "B · Setting up inline: group box + progress inside Next",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "HireWizard-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "4 · Hire wizard (VT323)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 920
+      },
+      "HireWizard.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "title" : "4 · Hire wizard (permission review)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 920
+      },
+      "HubAgent.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Hub style Â· Agent window: Order tasks pane (Orders tab)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 1840
+      },
+      "HubBazaar.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Hub style Â· Bazaar: task pane + pick an agent",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 1840
+      },
+      "Main-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "1 · Desktop + Agent List (VT323)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "Main.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "title" : "1 · Desktop + Agent List",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "OnbLogOn-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "A · Log on (VT323)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 1840
+      },
+      "OnbLogOn.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "onboarding",
+         "title" : "A · Log on: user tiles, email, code",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "OnbScreenName-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "B · Screen name (VT323)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 1840
+      },
+      "OnbScreenName.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "onboarding",
+         "title" : "B · Pick your screen name (ENS)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "OnbWelcome-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "C · Welcome (VT323)",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 1840
+      },
+      "OnbWelcome.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "onboarding",
+         "title" : "C · welcome: setting up",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 0
+      },
+      "PaneActivity.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Activity tab: Show filter",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 2760
+      },
+      "PaneActivityFull.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Activity at full app size (window beside the Agent List)",
+         "w" : 1280,
+         "x" : 4080,
+         "y" : 3680
+      },
+      "PaneChat.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Chat tab: order tasks, progress, this order",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 2760
+      },
+      "PaneChatFull.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Chat at full app size (window beside the Agent List)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 3680
+      },
+      "PaneOrders.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Orders tab: tasks for the picked order",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 2760
+      },
+      "PaneOrdersFull.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Orders at full app size (window beside the Agent List)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 3680
+      },
+      "Profile-vt323.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "vt323",
+         "title" : "3 · Agent profile (VT323)",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 0
+      },
+      "Profile.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "title" : "3 · Agent profile (Properties)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 920
+      },
+      "ProfileA.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Profile A Â· Properties sheet: verdict + group boxes",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "ProfileB.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Profile B Â· Control Panel: task pane + categories",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "ProfileB2.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Profile B2 Â· Control Panel layout in the app's own style",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 0
+      },
+      "ProfileB2Full.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Side pane Â· Profile at full app size (window beside the Agent List)",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 3680
+      },
+      "ProfileC.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "profile",
+         "title" : "Profile C Â· Explorer: section tree + list view",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 920
+      },
+      "V2AgentProfile.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "v2",
+         "title" : "v2 · 3 Agent window: Profile tab (plain + Advanced)",
+         "w" : 1280,
+         "x" : 2720,
+         "y" : 0
+      },
+      "V2AgentWindow.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "v2",
+         "title" : "v2 · 2 Agent window: Chat tab (order + progress)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "V2Desktop.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "v2",
+         "title" : "v2 · 1 Desktop: buddy list + Bazaar from JobMarket",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "V2Hire.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "v2",
+         "title" : "v2 · 4 Hire: CAN / CAN'T + live steps",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 920
+      },
+      "V2KillSwitch.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "v2",
+         "title" : "v2 · 5 Kill switch: retro confirm",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 920
+      },
+      "XpAddFunds.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "lessinfo",
+         "title" : "Hire · 1b Add funds… (only if short)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 0
+      },
+      "XpHire1.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "lessinfo",
+         "title" : "Hire · 1 Your order (+ account status)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 0
+      },
+      "XpHire2.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "lessinfo",
+         "title" : "Hire · 2 Permission (one sentence, Details…)",
+         "w" : 1280,
+         "x" : 0,
+         "y" : 920
+      },
+      "XpHire3.dc.html" : {
+         "h" : 800,
+         "is_interactive" : true,
+         "page" : "lessinfo",
+         "title" : "Hire · 3 Hiring (progress bar)",
+         "w" : 1280,
+         "x" : 1360,
+         "y" : 920
+      }
+   },
+   "createdOnFiles" : {
+      "at" : "2026-12-05T16:40:00Z",
+      "v" : 1
+   },
+   "designSystems" : [],
+   "launch" : {
+      "view" : "canvas"
+   },
+   "notes" : {
+      "hsnotes" : {
+         "fill" : "blue",
+         "page" : "hiresetup",
+         "size" : "m",
+         "text" : "What happens today\nNext > sends one request: the seller's agent creates (or reuses) your executor's ENS name. It can take a few blocks, up to 2 minutes. Meanwhile the button reads \"Setting up…\", Back, Cancel and Escape are off, and one grey line sits under Account status.\n\nPlay a board: click Next >. The run is sped up (about 30 s in 7 s). When it is done, Next > stays: click it to open Permission.\n\nA · Own page: Next moves to a \"Setting up\" step. The page shows fairfill.eth → your executor, the step happening now, an XP block bar, elapsed time and %. Footer: Back off, \"Setting up…\" (busy), Cancel on. When done, Next > turns on.\nB · Inline: you stay on Your order. A \"Setting up your executor\" group box appears under Account status, and the Next button fills with green as it goes (\"Setting up… 45%\"), then turns back into Next > for you to click.\n\nBoth: after 45 s, a \"Still working\" line. On failure the bar greys out, the error says nothing was signed or paid, and Next becomes \"Try again\". Cancel stays on the whole time: nothing is signed yet.\n\nThe bar is an estimate: the request reports no steps, so it eases toward 92% by time and jumps to 100% when the agent answers. The step lines change by elapsed time too.\n\nTweak: preview (live, order, setting, slow, failed, ready, permission) freezes a state.",
+         "w" : 560,
+         "x" : 2720,
+         "y" : 0
+      },
+      "hstitle" : {
+         "kind" : "title1",
+         "maxW" : 2640,
+         "page" : "hiresetup",
+         "text" : "Hire: a progress bar while the agent sets up your executor",
+         "x" : 0,
+         "y" : -300
+      },
+      "hubnotes" : {
+         "fill" : "teal",
+         "page" : "profile",
+         "size" : "m",
+         "text" : "Hub style: where it goes\n\nBlue task pane + blue choice area for windows where you pick where to go: Bazaar, Profile, agent window side pane, and later My account.\nBeige dialogs stay for steps and confirms: hire wizard, add funds, kill switch.\nWhite stays for data: orders list, chat, activity.\n\nBazaar: account balance moves into the task pane; each agent is one line (fee Â· settled Â· disputes Â· verified) with Hire and Profile.\nAgent window: the footer bar is gone. The task pane shows only the tasks for the selected order (Watching: chat, cancel; Settled: chat, Etherscan), its details, and the kill switch. Click an order to switch.\n\nThe choice area uses #4a68c8, a little darker than B, so white text passes 5:1.",
+         "w" : 560,
+         "x" : 2720,
+         "y" : 1840
+      },
+      "linotes" : {
+         "fill" : "blue",
+         "page" : "lessinfo",
+         "size" : "m",
+         "text" : "Rules taken from XP dialogs\n\n1. Wizard pages: one decision per page, Back / Next. Order → Permission → Hire.\n2. Header strip: a title and one line saying what to do here.\n3. 'Label: value' rows, no boxes around every number.\n4. A group box with ONE status sentence and ONE button (like 'Device status … [Troubleshoot…]'). Funding problems live there, and the address + faucet open only if you click 'Add funds…'.\n5. Details behind a button: CAN'T list and the 4 technical steps are under 'Details…'.\n6. Status bar for background facts: network, gas free, agent online.\n7. During hiring: a progress bar and the one step happening now, not a checklist.\n\nRemoved from page 1: full address, faucet text, CAN / CAN'T, kill switch tip, 4-step list.",
+         "w" : 560,
+         "x" : 2720,
+         "y" : 0
+      },
+      "lititle" : {
+         "kind" : "title1",
+         "maxW" : 2640,
+         "page" : "lessinfo",
+         "text" : "Less info: hire as an XP wizard, one decision per page",
+         "x" : 0,
+         "y" : -300
+      },
+      "panenotes" : {
+         "fill" : "orange",
+         "page" : "profile",
+         "size" : "m",
+         "text" : "Side pane on every agent tab (B2 style)\n\nBeige pane, white boxes with a titlebar header. It replaces the footer bar, so actions sit next to what they act on.\n\nChat: Order tasks (Cancel, New orderâ¦), Progress steps, This order details.\nOrders: tasks change with the picked order (Watching: chat, cancel; Settled: chat, Etherscan).\nProfile: B2 above (Hire it again, See also links).\nActivity: a Show filter (Everything, Your orders, Warnings) and links to the raw log.\n\nEvery tab ends with the same red Kill switch box, in the same place.\nThe tabs link to each other in Play: Chat, Orders, Profile (B2), Activity.",
+         "w" : 560,
+         "x" : 4080,
+         "y" : 2760
+      },
+      "profnotes" : {
+         "fill" : "blue",
+         "page" : "profile",
+         "size" : "m",
+         "text" : "Why the current Profile tab is hard to read\nIt shows 6 equal number tiles, a 3-line trust box, an Advanced fold and 3 link buttons at once, all at the same weight. Nothing says which matters.\n\nWhat every option does\n1. Answers 'Can I trust it?' first, in one line (it turns into a warning when the name isn't linked).\n2. Groups facts into Cost, Track record, Trust. 'Open orders' and 'taking orders' leave the profile: they're on Orders.\n3. ENS records, the ERC-8004 file and the 3 links move behind one click.\n\nA Â· Properties sheet (System Properties): verdict strip, then group boxes with an icon, one sentence and at most one button. Detailsâ¦ opens a small dialog.\nB Â· Control Panel: blue task pane on the left for actions and links. On the right, the answer plus 4 categories; click one to open it.\nC Â· Explorer / Outlook: section tree on the left, a short Item / Value / What it means list on the right, status bar for the trust checks.\n\nTweaks: identityVerified (all), detailsOpen (A), category (B), section (C).",
+         "w" : 560,
+         "x" : 1360,
+         "y" : 920
+      },
+      "proftitle" : {
+         "kind" : "title1",
+         "maxW" : 4000,
+         "page" : "profile",
+         "text" : "Profile: answer first, details on demand",
+         "x" : 0,
+         "y" : -300
+      },
+      "subnotes" : {
+         "fill" : "blue",
+         "page" : "subagents",
+         "size" : "m",
+         "text" : "The problem\nThe Agent List shows one line per agent. An agent running 3 orders shows only its top one plus \"· 3 orders\"; the rest are hidden until you open its window.\n\nSame data on every board: fairfill.eth (2 watching, 1 fee ready to settle), vaultr.eth (1 mandate, 1 vault order), a2at.eth (fee on hold).\n\nA · Device Manager: keeps today's groups. Each agent gets a [+]/[−] box; its orders hang under it on dotted tree lines, each with its own status square. Click an order to open it in the agent window. Closest to today; grows tall with many orders.\n\nB · Outlook Express: the top pane is the agent tree with a bold count, like unread mail: fairfill.eth (3). The bottom pane lists the picked agent's orders. The window keeps its height however many orders there are.\n\nC · Sounds dialog: one list of every running order, Working first, then Fee on hold, with the agent's avatar on each row. The Agent box below filters to one agent; ▶ Open opens the picked order. Best if you think in orders, not agents.\n\nTweaks: startCollapsed (A), agent (B). In Play, the [+] boxes, agent and order picks, and the Agent dropdown all work.",
+         "w" : 560,
+         "x" : 4080,
+         "y" : 0
+      },
+      "subtitle" : {
+         "kind" : "title1",
+         "maxW" : 4000,
+         "page" : "subagents",
+         "text" : "Agent List: see every agent you hired and each of its orders",
+         "x" : 0,
+         "y" : -300
+      },
+      "v2notes" : {
+         "fill" : "orange",
+         "page" : "v2",
+         "size" : "m",
+         "text" : "What changed vs the current app\n\n1. One agent window with tabs (Chat, Orders, Profile, Activity) replaces the 3 pop-ups (order, profile, activity).\n2. Windows sit on the desktop and get a taskbar button. Only Hire and Kill switch dim the screen.\n3. Profile: plain labels first (Verified identity, Fee 0.3%), ENS records + ERC-8004 file under 'Advanced'.\n4. Every window takes focus when it opens, so Escape closes it.\n5. All buttons and list rows are at least 44px tall.\n6. Pixel icons (check, cross) instead of text glyphs.\n\nExtras\n- Agent List as an IM buddy list: Working for you / Fee on hold / Finished, status dot on each avatar.\n- Order progress tracker: Hired, Watching, Filled, Fee on hold, Settled.\n- Balloon notifications for fills and settlements.\n- Hire shows CAN / CAN'T before signing, then the 4 live steps.\n- Kill switch is red, with our own confirm dialog (no browser pop-up).\n- Data is the real shape: JobMarket fee/bond/jobs, executor names like ayush.fairfill.eth.",
+         "w" : 560,
+         "x" : 2720,
+         "y" : 920
+      },
+      "v2title" : {
+         "kind" : "title1",
+         "maxW" : 4000,
+         "page" : "v2",
+         "text" : "App v2: the built app, back on our OS + buddy-list design",
+         "x" : 0,
+         "y" : -300
+      }
+   },
+   "order" : [
+      "Main.dc.html",
+      "AgentWindow.dc.html",
+      "Profile.dc.html",
+      "HireWizard.dc.html",
+      "Dialogs.dc.html",
+      "OnbLogOn.dc.html",
+      "OnbScreenName.dc.html",
+      "OnbWelcome.dc.html",
+      "Main-vt323.dc.html",
+      "AgentWindow-vt323.dc.html",
+      "Profile-vt323.dc.html",
+      "HireWizard-vt323.dc.html",
+      "Dialogs-vt323.dc.html",
+      "OnbLogOn-vt323.dc.html",
+      "OnbScreenName-vt323.dc.html",
+      "OnbWelcome-vt323.dc.html",
+      "V2Desktop.dc.html",
+      "V2AgentWindow.dc.html",
+      "V2AgentProfile.dc.html",
+      "V2Hire.dc.html",
+      "V2KillSwitch.dc.html",
+      "XpHire1.dc.html",
+      "XpAddFunds.dc.html",
+      "XpHire2.dc.html",
+      "XpHire3.dc.html",
+      "ProfileA.dc.html",
+      "ProfileB.dc.html",
+      "ProfileC.dc.html",
+      "ProfileB2.dc.html",
+      "HubBazaar.dc.html",
+      "HubAgent.dc.html",
+      "PaneChat.dc.html",
+      "PaneOrders.dc.html",
+      "PaneActivity.dc.html",
+      "PaneChatFull.dc.html",
+      "PaneOrdersFull.dc.html",
+      "ProfileB2Full.dc.html",
+      "PaneActivityFull.dc.html",
+      "AgentListA.dc.html",
+      "AgentListB.dc.html",
+      "AgentListC.dc.html",
+      "HireSetupA.dc.html",
+      "HireSetupB.dc.html"
+   ],
+   "pages" : [
+      {
+         "id" : "desktop",
+         "name" : "Desktop"
+      },
+      {
+         "id" : "onboarding",
+         "name" : "Onboarding"
+      },
+      {
+         "id" : "vt323",
+         "name" : "VT323 font test"
+      },
+      {
+         "id" : "v2",
+         "name" : "App v2 (proposal)"
+      },
+      {
+         "id" : "lessinfo",
+         "name" : "Less info: XP-style hire"
+      },
+      {
+         "id" : "profile",
+         "name" : "Profile options"
+      },
+      {
+         "id" : "subagents",
+         "name" : "Agent List: agents + orders"
+      },
+      {
+         "id" : "hiresetup",
+         "name" : "Hire: setting up progress"
+      }
+   ],
+   "title" : "JobHook Retro Desktop",
+   "v" : 3
+}

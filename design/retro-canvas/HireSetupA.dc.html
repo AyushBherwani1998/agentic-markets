@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hire: setup as its own wizard page</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:19px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer;font-family:'Geist Pixel',monospace;font-weight:700}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 18px;min-height:44px;min-width:112px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.btn[disabled]{color:#8a877c;cursor:not-allowed}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active{transform:none}}
+.mono{font-family:'Geist Pixel',monospace}
+.head{background:#fff;border-bottom:2px solid #c9c5b2;padding:16px 22px;display:flex;align-items:center;gap:16px}
+.head h1{margin:0;font-size:20px}
+.head p{margin:4px 0 0 18px;font-size:15px;color:#333}
+.bar{height:26px;border:2px solid #7f9db9;background:#fff;padding:3px;display:flex;gap:3px}
+.bar i{display:block;width:14px;height:100%;background:#2f8a3a}
+.crumb{display:flex;gap:6px;align-items:center;font-size:14px;color:#555}
+.crumb b{color:#0b3fb5}
+.sb{display:flex;border-top:2px solid #c9c5b2;font-size:13px;color:#333}
+.sb span{padding:4px 12px;border-right:2px solid #c9c5b2}
+.st{display:flex;gap:8px;align-items:center;font-size:14px;line-height:20px}
+.st .d{width:14px;height:14px;border:2px solid #1d1d1d;flex-shrink:0}
+.bar i.seg{display:block;flex:1;width:auto;height:100%;background:transparent}
+.bar i.seg.on{background:#2f8a3a}
+.bar.bad i.seg.on{background:#b5b2a6}
+.bar.slim{height:22px;padding:2px;gap:2px}
+dl.terms{margin:0;display:grid;grid-template-columns:170px minmax(0,1fr);gap:12px 16px;font-size:16px;line-height:22px}
+dl.terms dt{color:#333}dl.terms dd{margin:0}
+fieldset.gb{margin:0;border:2px solid #b9b5a2;padding:6px 16px 14px}
+fieldset.gb legend{padding:0 6px;font-size:15px;font-weight:600;color:#0b3fb5}
+.okbox{display:flex;gap:10px;align-items:center;border:2px solid #7f9db9;background:#fff;padding:10px 12px;font-size:15px}
+.errbox{display:flex;gap:10px;align-items:flex-start;border:2px solid #a3241a;background:#fff;padding:10px 12px;font-size:14px;line-height:19px}
+.flow{display:flex;align-items:center;gap:14px}
+.flow .lab{font-size:13px;color:#333;text-align:center;margin-top:4px}
+.dots{display:flex;gap:8px;flex:1;justify-content:center}
+.dots i{width:8px;height:8px;background:#2358d8;opacity:.25;animation:hop 1.2s steps(1) infinite}
+.dots i:nth-child(2){animation-delay:.2s}.dots i:nth-child(3){animation-delay:.4s}.dots i:nth-child(4){animation-delay:.6s}.dots i:nth-child(5){animation-delay:.8s}
+@keyframes hop{0%{opacity:1}30%{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.dots i{animation:none;opacity:.6}}
+.pbtn{position:relative;overflow:hidden;min-width:170px}
+.pbtn .fill{position:absolute;left:0;top:0;bottom:0;background:#5bb867;opacity:.55}
+.pbtn .lbl{position:relative}
+.btn.go.run{cursor:progress;background:#246e2e}
+.meta{display:flex;justify-content:space-between;font-size:14px;color:#444}
+.sumrow{display:flex;gap:10px;align-items:center;font-size:15px;line-height:21px}
+
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <div style="position: absolute; inset: 0 0 40px 0; background: rgba(10,20,60,.35);"></div>
+
+  <section class="win" role="dialog" aria-modal="true" aria-labelledby="hp-title" style="left: 340px; top: 40px; width: 600px; height: 680px;">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#f2c14e"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">Hire fairfill.eth</span>
+      <sc-if value="{{notFailed}}" hint-placeholder-val="{{ true }}"><sc-if value="{{isOrder}}" hint-placeholder-val="{{ true }}"><button class="tbbtn" style="background: #d9462c;" aria-label="Close" onClick="{{cancel}}">✕</button></sc-if></sc-if>
+    </div>
+    <sc-if value="{{isOrder}}" hint-placeholder-val="{{ true }}">
+    <div class="head">
+      <div style="flex: 1;">
+        <h1 id="hp-title">Your order</h1>
+        <p>Check what you pay and what you get.</p>
+      </div>
+      <svg width="48" height="48" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#2358d8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+    </div>
+    <div style="flex: 1; min-height: 0; overflow: auto; padding: 20px 26px; display: flex; flex-direction: column; gap: 18px;">
+      <dl class="terms">
+        <dt>You pay:</dt><dd><b>0.5 USDC</b></dd>
+        <dt>You get at least:</dt><dd><b>0.000372 ETH</b></dd>
+        <dt>Deadline:</dt><dd>in 20 minutes</dd>
+        <dt>Agent fee:</dt><dd>0.10 USDC flat, held until the job settles; refunded if it never runs</dd>
+      </dl>
+      <fieldset class="gb">
+        <legend>Account status</legend>
+        <div class="okbox"><svg width="18" height="18" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><path d="M7 1h1v1H7zM6 2h2v1H6zM0 3h1v1H0zM5 3h2v1H5zM0 4h2v1H0zM4 4h2v1H4zM1 5h4v1H1zM2 6h2v1H2z" fill="#1f7a2c"></path></svg><span>You have <b>19.9 USDC</b>. Thatâs enough.</span></div>
+      </fieldset>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 2px solid #c9c5b2;">
+      <span class="crumb"><b>1 Order</b> › 2 Permission</span>
+      <div style="flex: 1;"></div>
+      <button class="btn" disabled>&lt; Back</button>
+      <button class="btn go" onClick="{{next}}">Next &gt;</button>
+      <button class="btn" onClick="{{cancel}}">Cancel</button>
+    </div>
+    </sc-if>
+
+    <sc-if value="{{isWorking}}" hint-placeholder-val="{{ false }}">
+    <div class="head">
+      <div style="flex: 1;">
+        <h1 id="hp-title">Setting up</h1>
+        <p>fairfill.eth is making your executor: the account that runs this order for you.</p>
+      </div>
+      <svg width="48" height="48" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#2358d8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+    </div>
+    <div style="flex: 1; min-height: 0; overflow: auto; padding: 26px 28px; display: flex; flex-direction: column; gap: 14px;">
+      <div class="flow" aria-hidden="true">
+        <div style="display: flex; flex-direction: column; align-items: center;"><svg width="40" height="40" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#2358d8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg><span class="lab">fairfill.eth</span></div>
+        <sc-if value="{{notFailed}}" hint-placeholder-val="{{ true }}"><div class="dots"><i></i><i></i><i></i><i></i><i></i></div></sc-if>
+        <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><div class="dots" style="color: #a3241a; font-size: 14px;">stopped</div></sc-if>
+        <div style="display: flex; flex-direction: column; align-items: center;"><svg width="40" height="40" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg><span class="lab">your executor</span></div>
+      </div>
+      <p role="status" style="margin: 8px 0 0; font-size: 18px; line-height: 24px;">{{phase}}</p>
+      <div class="{{barClass}}" role="progressbar" aria-label="Setting up your executor" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{pct}}"><sc-for list="{{segs}}" as="s" hint-placeholder-count="24"><i class="{{s.cls}}"></i></sc-for></div>
+      <div class="meta"><span>{{elapsed}} elapsed · usually 20–40 s</span><span>{{pctLabel}}</span></div>
+      <sc-if value="{{isSlow}}" hint-placeholder-val="{{ false }}">
+        <p style="margin: 0; font-size: 14px; line-height: 19px; color: #5a4300; background: #fff6d6; border: 2px solid #c9a227; padding: 8px 10px;">Still working. When Sepolia is busy a new name can take up to 2 minutes.</p>
+      </sc-if>
+      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
+        <div class="errbox" role="alert"><svg width="18" height="18" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><path d="M3 0h2v1H3zM3 1h2v4H3zM3 6h2v2H3z" fill="#a3241a"></path></svg><span>fairfill.eth’s agent didn’t answer: the request timed out. Nothing was signed and no money moved. Try again, or go back and change the order.</span></div>
+      </sc-if>
+      <sc-if value="{{notFailed}}" hint-placeholder-val="{{ true }}">
+        <p style="margin: 0; font-size: 14px; line-height: 19px; color: #444;">Nothing is signed or paid yet, so Cancel is safe. Next turns on when this is done.</p>
+      </sc-if>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 2px solid #c9c5b2;">
+      <span class="crumb">1 Order › <b>Setting up</b> › 2 Permission</span>
+      <div style="flex: 1;"></div>
+      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><button class="btn" onClick="{{back}}">&lt; Back</button></sc-if>
+      <sc-if value="{{notFailed}}" hint-placeholder-val="{{ true }}"><button class="btn" disabled>&lt; Back</button></sc-if>
+      <sc-if value="{{isRunning}}" hint-placeholder-val="{{ true }}"><button class="btn go run" aria-disabled="true">Setting up…</button></sc-if>
+      <sc-if value="{{isReady}}" hint-placeholder-val="{{ false }}"><button class="btn go" onClick="{{toPermission}}">Next &gt;</button></sc-if>
+      <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}"><button class="btn go" onClick="{{retry}}">Try again</button></sc-if>
+      <button class="btn" onClick="{{cancel}}">Cancel</button>
+    </div>
+    </sc-if>
+    <sc-if value="{{isPermission}}" hint-placeholder-val="{{ false }}">
+    <div class="head">
+      <div style="flex: 1;">
+        <h1 id="hp-title">Permission</h1>
+        <p>This is what your signature allows. Nothing more.</p>
+      </div>
+      <svg width="48" height="48" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#2358d8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+    </div>
+    <div style="flex: 1; padding: 22px 26px; display: flex; flex-direction: column; gap: 14px;">
+      <div class="sumrow"><svg width="18" height="18" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><path d="M7 1h1v1H7zM6 2h2v1H6zM0 3h1v1H0zM5 3h2v1H5zM0 4h2v1H0zM4 4h2v1H4zM1 5h4v1H1zM2 6h2v1H2z" fill="#1f7a2c"></path></svg><span>fairfill.eth set up your executor <b>ayush.fairfill.eth</b>.</span></div>
+      <dl class="terms">
+        <dt>It may spend:</dt><dd>at most <b>0.5 USDC</b>, once</dd>
+        <dt>Only if you get:</dt><dd>at least <b>0.000372 ETH</b></dd>
+        <dt>Until:</dt><dd>2:44 PM today</dd>
+      </dl>
+      <p style="margin: 0; font-size: 14px; color: #555;">(The rest of the Permission page as it is today.)</p>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-top: 2px solid #c9c5b2;">
+      <span class="crumb">1 Order âº <b>2 Permission</b></span>
+      <div style="flex: 1;"></div>
+      <button class="btn" onClick="{{back}}">&lt; Back</button>
+      <button class="btn go">Sign &amp; hire</button>
+      <button class="btn" onClick="{{cancel}}">Cancel</button>
+    </div>
+    </sc-if>
+
+    <div class="sb"><span>Ethereum Sepolia</span><span>Gas: free</span><span style="border-right: 0;">fairfill.eth · taking orders</span></div>
+  </section>
+
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; cursor: pointer;">JobHook</button>
+    <div style="height: 32px; min-width: 150px; padding: 0 10px; background: #1e4fbf; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 15px; box-shadow: inset 2px 2px 0 rgba(0,0,0,.35);">Hire fairfill.eth</div>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;"><span>Sepolia</span><span class="mono" style="font-size: 17px;">2:24 PM</span></div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"preview":{"editor":"enum","options":["live","order","setting","slow","failed","ready","permission"],"default":"live"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.after); }
+  stop() { clearInterval(this.timer); clearTimeout(this.after); }
+  start() {
+    this.stop();
+    this.setState({ stage: 'setting', t: 0 });
+    this.timer = setInterval(() => {
+      const s = this.state || {};
+      if (s.stage !== 'setting') return this.stop();
+      const t = (s.t || 0) + 1.2;
+      if (t >= 30) {
+        clearInterval(this.timer);
+        this.setState({ t: 30, stage: 'ready' });
+      } else this.setState({ t });
+    }, 250);
+  }
+  renderVals() {
+    const p = this.props.preview ?? 'live';
+    const s = this.state || {};
+    const live = p === 'live';
+    const stage = live ? (s.stage || 'order') : (p === 'slow' ? 'setting' : p);
+    const t = live ? (s.t || 0) : ({ order: 0, setting: 14, slow: 52, failed: 18, ready: 30, permission: 30 })[p];
+    const done = stage === 'ready' || stage === 'permission';
+    const pct = done ? 100 : Math.round(92 * (1 - Math.exp(-t / 16)));
+    const lit = Math.round(pct * 24 / 100);
+    const sec = Math.floor(t);
+    const slow = stage === 'setting' && t >= 45;
+    const failed = stage === 'failed';
+    const phase = failed ? 'Setup stopped.'
+      : done ? "Done. Your executor is ayush.fairfill.eth."
+      : t < 3 ? 'Checking fairfill.eth on chain…'
+      : t < 20 ? 'fairfill.eth is registering your executor’s name…'
+      : 'Waiting for the name to confirm (a few blocks)…';
+    const reset = () => { this.stop(); this.setState({ stage: 'order', t: 0 }); };
+    return {
+      isOrder: stage === 'order',
+      isWorking: stage === 'setting' || stage === 'ready' || failed,
+      isRunning: stage === 'setting',
+      isReady: stage === 'ready',
+      isFailed: failed,
+      notFailed: !failed,
+      isSlow: slow,
+      isPermission: stage === 'permission',
+      onOrderPage: stage !== 'permission',
+      phase,
+      metaRight: done ? 'Ready: click Next' : 'Nothing signed or paid yet',
+      pct, pctLabel: pct + '%',
+      fillStyle: 'width: ' + pct + '%;',
+      elapsed: '0:' + String(sec).padStart(2, '0'),
+      barClass: failed ? 'bar bad' : 'bar',
+      barClassSlim: failed ? 'bar slim bad' : 'bar slim',
+      segs: Array.from({ length: 24 }, (_, i) => ({ cls: i < lit ? 'seg on' : 'seg' })),
+      next: () => this.start(),
+      toPermission: () => { this.stop(); this.setState({ stage: "permission" }); },
+      retry: () => this.start(),
+      back: reset,
+      cancel: reset,
+    };
+  }
+}
+
+</script>
+</body>
+</html>

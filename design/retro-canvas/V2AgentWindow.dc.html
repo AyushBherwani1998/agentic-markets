@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App v2: agent window with tabs</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:19px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tb.idle{background:#7a96d8;box-shadow:inset 0 3px 0 #9fb4e4}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 14px;min-height:44px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.btn.kill{background:#c0392b;color:#fff;box-shadow:inset -3px -3px 0 #7d2016,inset 3px 3px 0 #e8705f}
+.btn[disabled]{color:#8a877c;cursor:not-allowed;filter:none}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active,a.tab:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:-6px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active,a.tab:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.mono{font-family:'Geist Pixel',monospace}
+.tab{font-family:'Geist Pixel',monospace;font-size:16px;padding:0 18px;min-height:44px;display:inline-flex;align-items:center;background:#dcd8c6;border:2px solid #7f9db9;border-bottom:0;color:#333;cursor:pointer;text-decoration:none}
+.tab.on{background:#fff;color:#0b3fb5;font-weight:700;position:relative;top:2px}
+.line{font-family:'Geist Pixel',monospace;font-size:18px;line-height:24px}
+.t{color:#6a6a6a}
+.ag{color:#0f7d70;font-weight:700}
+.chain{color:#6a4fa0}
+.ok{color:#1f7a2c}
+.signed{font-family:'Geist Pixel',monospace;font-size:12px;color:#6a6a6a}
+.step{display:flex;gap:10px;align-items:flex-start;font-size:15px;line-height:19px}
+.dot{width:16px;height:16px;border:2px solid #1d1d1d;flex-shrink:0;margin-top:1px;display:grid;place-items:center}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 10px;font-size:14px;line-height:18px}
+.kv dt{color:#555}.kv dd{margin:0;font-weight:600}
+.task{height:32px;min-width:150px;padding:0 10px;background:#3d7bf0;border:2px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:15px;cursor:pointer}
+.task.on{background:#1e4fbf;box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.ord{display:flex;align-items:center;gap:12px;padding:10px 12px;min-height:52px;border-bottom:2px solid #e3e0d2;font-size:15px}
+.chip{font-size:13px;font-weight:700;padding:2px 8px;border:2px solid #1d1d1d}
+.lvl{font-size:12px;font-weight:700;padding:0 6px;border:2px solid #1d1d1d;text-transform:uppercase}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <!-- Agent List behind (inactive window) -->
+  <section class="win" style="left: 14px; top: 14px; width: 300px; height: 702px;" aria-label="Agent List">
+    <div class="tb idle"><span style="flex: 1;">Agent List</span></div>
+    <div class="inset" style="margin: 10px; flex: 1; font-size: 15px;">
+      <div style="font-weight: 700; color: #0b3fb5; padding: 8px 10px 4px;">▾ Working for you (1)</div>
+      <div style="display: flex; gap: 10px; align-items: center; padding: 6px 10px; min-height: 52px; box-sizing: border-box; background: #dbe6fb;">
+        <svg width="28" height="28" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+        <span style="display: flex; flex-direction: column;"><strong style="font-size: 15px;">fairfill.eth</strong><span style="font-size: 14px; color: #4a4a4a;">Watching · 2h 40m left</span></span>
+      </div>
+      <div style="font-weight: 700; color: #0b3fb5; padding: 8px 10px 4px;">▾ Fee on hold (1)</div>
+      <div style="display: flex; gap: 10px; align-items: center; padding: 6px 10px; min-height: 52px; box-sizing: border-box;">
+        <svg width="28" height="28" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d;"><rect width="12" height="12" fill="#f08a24"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+        <span style="display: flex; flex-direction: column;"><strong style="font-size: 15px;">a2at.eth</strong><span style="font-size: 14px; color: #4a4a4a;">Fee settles in 1h 48m</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ Agent window: one window, tabs ============ -->
+  <section class="win" role="dialog" aria-label="fairfill.eth agent window" style="left: 300px; top: 30px; width: 950px; height: 686px;">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">fairfill.eth</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+      <button class="tbbtn x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <!-- header -->
+    <div style="display: flex; align-items: center; gap: 14px; padding: 12px 14px 8px;">
+      <svg width="56" height="56" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 3px solid #1d1d1d; box-shadow: 3px 3px 0 #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex: 1;">
+        <strong style="font-size: 20px;">fairfill.eth</strong>
+        <span style="font-size: 15px; color: #1f7a2c;">● Online · Smart limit orders · fee 0.3%</span>
+        <span style="font-size: 14px; color: #444;">Your executor <span class="mono" style="font-size: 15px;">ayush.fairfill.eth</span> · live</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 6px; padding: 6px 10px; background: #e9f9ea; border: 2px solid #2f8a3a; font-size: 14px;">
+        <svg width="16" height="16" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="1" y="4" width="1" height="1" fill="#1f7a2c"></rect><rect x="2" y="3" width="1" height="1" fill="#1f7a2c"></rect><rect x="3" y="2" width="1" height="1" fill="#1f7a2c"></rect><rect x="4" y="1" width="1" height="1" fill="#1f7a2c"></rect><rect x="5" y="0" width="1" height="1" fill="#1f7a2c"></rect></svg>
+        Verified identity
+      </div>
+    </div>
+
+    <!-- tabs -->
+    <div role="tablist" style="display: flex; gap: 4px; padding: 0 14px;">
+      <button role="tab" class="tab {{tabChat}}" aria-selected="{{selChat}}" onClick="{{showChat}}">Chat</button>
+      <button role="tab" class="tab {{tabOrders}}" aria-selected="{{selOrders}}" onClick="{{showOrders}}">Orders (2)</button>
+      <a role="tab" class="tab" href="V2AgentProfile.dc.html">Profile</a>
+      <button role="tab" class="tab {{tabActivity}}" aria-selected="{{selActivity}}" onClick="{{showActivity}}">Activity</button>
+    </div>
+
+    <div style="display: flex; gap: 12px; padding: 0 14px; flex: 1; min-height: 0;">
+      <div class="inset" style="flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;">
+
+        <!-- CHAT: the selected order's timeline -->
+        <sc-if value="{{isChat}}" hint-placeholder-val="{{ true }}">
+          <div style="padding: 8px 12px; border-bottom: 2px solid #e3e0d2; font-size: 14px; color: #333; display: flex; align-items: center; gap: 8px;">
+            Order <span class="mono" style="font-size: 15px;">0x9c1e…41ab</span> · 5 USDC → at least 0.0015 WETH
+            <span class="chip" style="background: #fff1b8; margin-left: auto;">Watching</span>
+          </div>
+          <div style="flex: 1; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; overflow: hidden;">
+            <div class="line chain">*** You hired fairfill.eth: 5 USDC → at least 0.0015 WETH, within 6 hours ***</div>
+            <div class="line"><span class="t">[11:02]</span> <span class="chain">on-chain:</span> Order created on JobMarket. Fee 0.015 USDC reserved. <a href="#">tx</a></div>
+            <div class="line"><span class="t">[11:02]</span> <span class="ag">fairfill:</span> set up your executor ayush.fairfill.eth. watching the USDC/WETH job pool. <span class="signed">✓ signed</span></div>
+            <div class="line"><span class="t">[11:40]</span> <span class="ag">fairfill:</span> price is below your limit. waiting. <span class="signed">✓ signed</span></div>
+            <div class="line"><span class="t">[12:15]</span> <span class="ag">fairfill:</span> price meets the limit; holding out for 0.3% better <span class="signed">✓ signed</span></div>
+            <div class="line"><span class="t">[13:50]</span> <span class="ag">fairfill:</span> still holding out. fills at your limit in the last 10 minutes. <span class="signed">✓ signed</span></div>
+          </div>
+          <div style="padding: 6px 12px; border-top: 2px solid #e3e0d2; font-size: 12px; color: #555;">Agent lines are signed by fairfill.eth and checked against its ENS name. On-chain lines are JobMarket events.</div>
+        </sc-if>
+
+        <!-- ORDERS: every order with this agent -->
+        <sc-if value="{{isOrders}}" hint-placeholder-val="{{ false }}">
+          <div class="ord" style="background: #dbe6fb;">
+            <span class="chip" style="background: #fff1b8;">Watching</span>
+            <span class="mono" style="font-size: 17px; flex: 1;">5 USDC → ≥ 0.0015 WETH</span>
+            <span style="color: #444;">2h 40m left</span>
+          </div>
+          <div class="ord">
+            <span class="chip" style="background: #c6f7c9;">Settled</span>
+            <span class="mono" style="font-size: 17px; flex: 1;">2 USDC → 0.00063 WETH</span>
+            <span style="color: #444;">fee 0.006 USDC paid</span>
+          </div>
+          <p style="margin: 12px; font-size: 14px; color: #555;">Click an order to see its chat.</p>
+        </sc-if>
+
+        <!-- ACTIVITY: the agent's whole signed log -->
+        <sc-if value="{{isActivity}}" hint-placeholder-val="{{ false }}">
+          <div style="padding: 8px 12px; border-bottom: 2px solid #e3e0d2; display: flex; gap: 6px;">
+            <button class="btn go" style="min-height: 36px;">All</button>
+            <button class="btn" style="min-height: 36px;">Your orders</button>
+            <button class="btn" style="min-height: 36px;">Agent</button>
+          </div>
+          <div style="flex: 1; padding: 6px 12px; display: flex; flex-direction: column; overflow: hidden;">
+            <div style="display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #e3e0d2; font-size: 14px;"><span class="lvl" style="background: #eeeeee;">info</span><span style="flex: 1;">price meets the limit; holding out for 0.3% better</span><span style="color: #6a6a6a;">12:15</span></div>
+            <div style="display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #e3e0d2; font-size: 14px;"><span class="lvl" style="background: #c6f7c9;">action</span><span style="flex: 1;">set up executor ayush.fairfill.eth</span><span style="color: #6a6a6a;">11:02</span></div>
+            <div style="display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid #e3e0d2; font-size: 14px;"><span class="lvl" style="background: #fff1b8;">warn</span><span style="flex: 1;">RPC lagged one block, retried</span><span style="color: #6a6a6a;">10:58</span></div>
+            <div style="display: flex; gap: 8px; align-items: center; padding: 6px 0; font-size: 14px;"><span class="lvl" style="background: #eeeeee;">info</span><span style="flex: 1;">fairfill.eth online, strategy patient-limit</span><span style="color: #6a6a6a;">09:30</span></div>
+          </div>
+        </sc-if>
+      </div>
+
+      <!-- sidebar: this order -->
+      <aside style="width: 250px; display: flex; flex-direction: column; gap: 10px;">
+        <div class="inset" style="padding: 12px; display: flex; flex-direction: column; gap: 9px;">
+          <strong style="font-size: 16px; color: #0b3fb5;">Progress</strong>
+          <div class="step"><span class="dot" style="background: #5bb867;"></span><span>Hired · permission signed</span></div>
+          <div class="step"><span class="dot" style="background: #f2c14e;"></span><span><strong>Watching the price</strong><br>2h 40m left</span></div>
+          <div class="step"><span class="dot" style="background: #fff;"></span><span style="color: #555;">Filled · checked by JobHook</span></div>
+          <div class="step"><span class="dot" style="background: #fff;"></span><span style="color: #555;">Fee on hold 2h</span></div>
+          <div class="step"><span class="dot" style="background: #fff;"></span><span style="color: #555;">Settled · fee paid</span></div>
+        </div>
+        <div class="inset" style="padding: 12px;">
+          <dl class="kv" style="margin: 0;">
+            <dt>You pay</dt><dd>5 USDC</dd>
+            <dt>You get</dt><dd>≥ 0.0015 WETH</dd>
+            <dt>Fee</dt><dd>0.015 USDC (0.3%)</dd>
+            <dt>Deadline</dt><dd>today 17:02</dd>
+            <dt>Spending</dt><dd>JobRouter only, once</dd>
+          </dl>
+        </div>
+      </aside>
+    </div>
+
+    <!-- action bar -->
+    <div style="display: flex; gap: 8px; padding: 12px 14px; border-top: 2px solid #c9c5b2; margin-top: 10px;">
+      <a class="btn go" href="V2Hire.dc.html">New order…</a>
+      <button class="btn">Cancel order</button>
+      <button class="btn" disabled title="Available once the fee hold ends">Settle</button>
+      <button class="btn" disabled title="Disputes arrive with DisputeModule">Dispute…</button>
+      <div style="flex: 1;"></div>
+      <a class="btn kill" href="V2KillSwitch.dc.html">
+        <svg width="16" height="16" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" y="0" width="2" height="4" fill="#fff"></rect><rect x="1" y="2" width="1" height="4" fill="#fff"></rect><rect x="6" y="2" width="1" height="4" fill="#fff"></rect><rect x="2" y="6" width="4" height="1" fill="#fff"></rect></svg>
+        Kill switch
+      </a>
+    </div>
+  </section>
+
+  <!-- taskbar -->
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <button class="task">Agent List</button>
+    <button class="task">Bazaar · find an agent</button>
+    <button class="task on">
+      <svg width="16" height="16" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect></svg>
+      fairfill.eth
+    </button>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;">
+      <span>Sepolia</span>
+      <span class="mono" style="font-size: 17px;">2:22 PM</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startTab":{"editor":"enum","options":["chat","orders","activity"],"default":"chat"},"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.btn, a.tab';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  renderVals() {
+    const tab = (this.state && this.state.tab) || this.props.startTab || 'chat';
+    const on = (t) => (tab === t ? 'on' : '');
+    return {
+      isChat: tab === 'chat',
+      isOrders: tab === 'orders',
+      isActivity: tab === 'activity',
+      tabChat: on('chat'),
+      tabOrders: on('orders'),
+      tabActivity: on('activity'),
+      selChat: String(tab === 'chat'),
+      selOrders: String(tab === 'orders'),
+      selActivity: String(tab === 'activity'),
+      showChat: () => this.setState({ tab: 'chat' }),
+      showOrders: () => this.setState({ tab: 'orders' }),
+      showActivity: () => this.setState({ tab: 'activity' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

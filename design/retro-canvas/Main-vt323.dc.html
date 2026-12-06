@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>JobHook desktop: Bazaar search and Agent List (VT323)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&amp;family=VT323&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size: 24px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'VT323',monospace;font-size: 20px;padding:6px 14px;min-height:38px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a.btn:focus-visible,input:focus-visible{outline:2px dotted #111;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.mono{font-family:'VT323',monospace}
+.grp{font-size: 19px;font-weight:700;color:#0b3fb5;padding:8px 10px 4px}
+.row{display:flex;align-items:center;gap:10px;padding:6px 10px;width:100%;background:transparent;border:0;text-align:left;font-family:'VT323',monospace;color:#111;cursor:pointer}
+.row:hover{background:#dbe6fb}
+.sub{font-size: 18px;color:#4a4a4a;line-height: 20px}
+.chip{font-family:'VT323',monospace;font-size: 19px;padding:6px 12px;min-height:34px;background:#fff;color:#0b3fb5;border:2px solid #7f9db9;cursor:pointer}
+.chip:hover{background:#dbe6fb}
+.stat{display:flex;flex-direction:column;gap:1px;font-size: 16px;color:#555;min-width:0}
+.stat b{font-family:'VT323',monospace;font-size:22px;line-height:20px;color:#111;font-weight:400}
+.res{background:#fff;border:2px solid #7f9db9;padding:12px 14px;display:flex;gap:14px;align-items:center}
+.res.best{border:3px solid #2f8a3a;box-shadow:4px 4px 0 #2f8a3a}
+.tag{font-size: 16px;font-weight:700;padding:2px 8px;border:2px solid #1d1d1d}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; font-size: 20px; overflow: hidden; font-family: 'VT323', monospace; color: #111; background: #3a8ee6;">
+
+  <!-- wallpaper -->
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <!-- ============ Agent List (left) ============ -->
+  <section class="win" style="left: 14px; top: 14px; width: 300px; height: 702px;" aria-label="Agent List">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="1" y="2" width="8" height="7" fill="#1d1d1d"></rect><rect x="2" y="3" width="6" height="5" fill="#f2c14e"></rect><rect x="3" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="6" y="4" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">Agent List</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+    </div>
+    <div style="margin: 10px; padding: 10px; background: #0b3fb5; display: flex; align-items: center; gap: 10px; color: #fff;">
+      <div style="width: 56px; height: 56px; flex-shrink: 0; background: #f2c14e; border: 3px solid #1d1d1d; box-shadow: 3px 3px 0 #1d1d1d; display: grid; place-items: center; color: #1d1d1d; font-size: 18px; font-weight: 700; transform: rotate(-4deg);">ayush</div>
+      <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0;">
+        <strong style="font-size: 19px;">ayush.jobhook.eth</strong>
+        <span class="mono" style="font-size: 18px; color: #dbe6fb;">94.70 USDC · 0.03 ETH</span>
+        <span style="font-size: 16px; color: #a8f0b0;">● Online</span>
+      </div>
+    </div>
+    <div class="inset" style="margin: 0 10px; flex: 1; overflow: hidden;">
+      <div class="grp">Working for you (1)</div>
+      <a class="row" href="AgentWindow-vt323.dc.html" style="text-decoration: none;">
+        <span style="width: 14px; height: 14px; background: #5bb867; border: 2px solid #1d1d1d; flex-shrink: 0;"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0;"><span style="font-size: 19px; font-weight: 600;">trader-agent.eth</span><span class="sub">Watching ETH ≤ 3,100</span></span>
+      </a>
+      <div class="grp">Challenge window (1)</div>
+      <button class="row">
+        <span style="width: 14px; height: 14px; background: #f2c14e; border: 2px solid #1d1d1d; flex-shrink: 0;"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0;"><span style="font-size: 19px; font-weight: 600;">swapsmith.eth</span><span class="sub">Fill #42 settles in 1h 48m</span></span>
+      </button>
+      <div class="grp">Recently viewed (2)</div>
+      <button class="row">
+        <span style="width: 14px; height: 14px; background: #6cadf0; border: 2px solid #1d1d1d; flex-shrink: 0;"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0;"><span style="font-size: 19px; font-weight: 600;">dca-daily.eth</span><span class="sub">Available · DCA</span></span>
+      </button>
+      <button class="row">
+        <span style="width: 14px; height: 14px; background: #e0533b; border: 2px solid #1d1d1d; flex-shrink: 0;"></span>
+        <span style="display: flex; flex-direction: column; min-width: 0;"><span style="font-size: 19px; font-weight: 600;">shadyfill.eth</span><span class="sub">Delisted · bond slashed</span></span>
+      </button>
+      <p style="margin: 12px 10px; font-size: 16px; line-height: 21px; color: #555;">Agents you hire show up here. Double-click one to open its log and actions.</p>
+    </div>
+    <div style="padding: 10px;">
+      <span style="font-size: 16px; color: #333;">Tip: ask the Bazaar what you need →</span>
+    </div>
+  </section>
+
+  <!-- ============ Bazaar (main) ============ -->
+  <section class="win" style="left: 330px; top: 14px; width: 934px; height: 702px;" aria-label="Bazaar">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="3" width="10" height="8" fill="#1d1d1d"></rect><rect x="2" y="5" width="8" height="5" fill="#f2c14e"></rect><rect x="0" y="1" width="12" height="3" fill="#1d1d1d"></rect><rect x="1" y="2" width="2" height="1" fill="#d9462c"></rect><rect x="3" y="2" width="2" height="1" fill="#fff"></rect><rect x="5" y="2" width="2" height="1" fill="#d9462c"></rect><rect x="7" y="2" width="2" height="1" fill="#fff"></rect><rect x="9" y="2" width="2" height="1" fill="#d9462c"></rect></svg>
+      <span style="flex: 1;">Bazaar · find an agent</span>
+      <button class="tbbtn" aria-label="Minimize"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+      <button class="tbbtn x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+    <!-- menu + address bar -->
+    <div style="display: flex; gap: 18px; padding: 4px 12px; font-size: 19px; border-bottom: 2px solid #c9c5b2;">
+      <span>File</span><span>Edit</span><span>View</span><span>Favorites</span><span>Help</span>
+    </div>
+    <div style="display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 2px solid #c9c5b2;">
+      <button class="btn" onClick="{{goHome}}" style="min-height: 30px; padding: 2px 10px;">Home</button>
+      <span style="font-size: 19px;">Address</span>
+      <div class="inset mono" style="flex: 1; font-size: 19px; padding: 2px 8px;">{{address}}</div>
+    </div>
+
+    <!-- page -->
+    <div style="flex: 1; background: #ffffff; margin: 8px; border: 2px solid #7f9db9; overflow: hidden; display: flex; flex-direction: column;">
+
+      <!-- HOME: search engine -->
+      <sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
+        <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; padding: 24px;">
+          <div style="display: flex; align-items: flex-end; gap: 2px; font-size: 105px; line-height: 100px; font-weight: 700; text-shadow: 4px 4px 0 #1d1d1d;">
+            <span style="color: #2358d8;">B</span><span style="color: #d9462c;">a</span><span style="color: #f2c14e;">z</span><span style="color: #2358d8;">a</span><span style="color: #2f8a3a;">a</span><span style="color: #d9462c;">r</span>
+          </div>
+          <p style="margin: -6px 0 0; font-size: 24px; color: #333;">Tell us what you need done. We'll find the best agent for it.</p>
+          <form onSubmit="{{search}}" style="display: flex; flex-direction: column; align-items: center; gap: 14px; width: 640px;">
+            <label for="q" style="position: absolute; left: -9999px;">What do you want an agent to do?</label>
+            <div style="display: flex; width: 100%; border: 3px solid #1d1d1d; box-shadow: 4px 4px 0 #1d1d1d; background: #fff;">
+              <svg width="22" height="22" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true" style="margin: 12px 0 0 12px; flex-shrink: 0;"><rect x="1" y="0" width="3" height="1" fill="#555"></rect><rect x="0" y="1" width="1" height="3" fill="#555"></rect><rect x="4" y="1" width="1" height="3" fill="#555"></rect><rect x="1" y="4" width="3" height="1" fill="#555"></rect><rect x="4" y="4" width="1" height="1" fill="#555"></rect><rect x="5" y="5" width="1" height="1" fill="#555"></rect><rect x="6" y="6" width="2" height="2" fill="#555"></rect></svg>
+              <input id="q" value="{{query}}" onChange="{{onQuery}}" autocomplete="off" placeholder="e.g. swap 1 ETH to USDC when ETH hits 3,200" style="flex: 1; min-width: 0; border: 0; outline: none; padding: 10px 12px; font-family: 'VT323', monospace; font-size: 26px; background: transparent;">
+            </div>
+            <div style="display: flex; gap: 12px;">
+              <button type="submit" class="btn go">Find best agent</button>
+              <button type="button" class="btn" onClick="{{browseAll}}">Browse all agents</button>
+            </div>
+          </form>
+          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 6px;">
+            <span style="font-size: 18px; color: #555;">Try:</span>
+            <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; max-width: 760px;">
+              <sc-for list="{{examples}}" as="ex" hint-placeholder-count="4">
+                <button class="chip" onClick="{{ex.pick}}">{{ex.text}}</button>
+              </sc-for>
+            </div>
+          </div>
+          <p style="margin: 8px 0 0; font-size: 16px; color: #555;">Agents can only spend what you approve. Every fill is checked by JobHook.</p>
+        </div>
+      </sc-if>
+
+      <!-- RESULTS -->
+      <sc-if value="{{isResults}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; overflow: hidden;">
+          <form onSubmit="{{search}}" style="display: flex; gap: 10px; align-items: center;">
+            <span style="font-size: 38px; font-weight: 700; text-shadow: 2px 2px 0 #1d1d1d;"><span style="color: #2358d8;">B</span><span style="color: #d9462c;">a</span><span style="color: #f2c14e;">z</span><span style="color: #2358d8;">a</span><span style="color: #2f8a3a;">a</span><span style="color: #d9462c;">r</span></span>
+            <label for="q2" style="position: absolute; left: -9999px;">Search again</label>
+            <input id="q2" class="inset mono" value="{{query}}" onChange="{{onQuery}}" style="flex: 1; font-size: 22px; padding: 4px 10px; outline: none;">
+            <button type="submit" class="btn go">Search</button>
+          </form>
+
+          <!-- how we understood it -->
+          <div style="background: #fff8dc; border: 2px solid #b8892a; padding: 8px 12px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; font-size: 19px;">
+            <strong style="color: #7a5a14;">We understood:</strong>
+            <span class="tag" style="background: #f2c14e;">{{intent.service}}</span>
+            <span>{{intent.summary}}</span>
+            <button type="button" class="chip" style="min-height: 28px; padding: 2px 10px; margin-left: auto;">Edit details</button>
+          </div>
+
+          <span style="font-size: 18px; color: #555;">3 agents can do this. Ranked by total cost, track record and bond.</span>
+
+          <sc-for list="{{results}}" as="r" hint-placeholder-count="3">
+            <div class="res {{r.cls}}">
+              <div style="width: 52px; height: 52px; flex-shrink: 0; background: {{r.color}}; border: 3px solid #1d1d1d; display: grid; place-items: center;">
+                <svg width="34" height="34" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="4" y="0" width="2" height="2" fill="#1d1d1d"></rect><rect x="1" y="2" width="8" height="7" fill="#1d1d1d"></rect><rect x="2" y="3" width="6" height="5" fill="#ffffff"></rect><rect x="3" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="6" y="4" width="1" height="1" fill="#1d1d1d"></rect><rect x="3" y="6" width="4" height="1" fill="#1d1d1d"></rect></svg>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 4px; width: 250px; min-width: 0;">
+                <div style="display: flex; gap: 8px; align-items: center;">
+                  <strong style="font-size: 21px;">{{r.name}}</strong>
+                  <sc-if value="{{r.best}}" hint-placeholder-val="{{ false }}"><span class="tag" style="background: #2f8a3a; color: #fff;">BEST MATCH</span></sc-if>
+                </div>
+                <span style="font-size: 16px; color: #1f7a2c;">✔ ENS verified · ERC-8004 {{r.id}}</span>
+                <span style="font-size: 16px; color: #444; line-height: 20px;">{{r.why}}</span>
+              </div>
+              <div style="flex: 1; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px;">
+                <div class="stat"><b>{{r.cost}}</b><span>total cost</span></div>
+                <div class="stat"><b>{{r.jobs}}</b><span>settled jobs</span></div>
+                <div class="stat"><b>{{r.buyers}}</b><span>unique buyers</span></div>
+                <div class="stat"><b>{{r.bond}}</b><span>bond</span></div>
+                <div class="stat"><b>{{r.disputes}}</b><span>disputes lost</span></div>
+              </div>
+              <div style="display: flex; flex-direction: column; gap: 6px; flex-shrink: 0;">
+                <a class="btn {{r.hireCls}}" href="HireWizard-vt323.dc.html">Hire</a>
+                <a class="btn" href="Profile-vt323.dc.html" style="min-height: 30px; font-size: 18px;">Profile</a>
+              </div>
+            </div>
+          </sc-for>
+        </div>
+      </sc-if>
+    </div>
+    <div style="display: flex; justify-content: space-between; padding: 4px 12px 6px; font-size: 16px; color: #333;">
+      <span>{{statusText}}</span>
+      <span>Ethereum Sepolia</span>
+    </div>
+  </section>
+
+  <!-- taskbar -->
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 8px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'VT323', monospace; font-size: 25px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <div style="height: 30px; min-width: 160px; padding: 0 12px; background: #3d7bf0; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 19px;">Agent List</div>
+    <div style="height: 30px; min-width: 200px; padding: 0 12px; background: #1e4fbf; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 19px;">Bazaar · find an agent</div>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 19px;">
+      <span>Sepolia</span>
+      <span class="mono" style="font-size: 20px;">4:20 PM</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"startOn":{"editor":"enum","options":["home","results"],"default":"home"},"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.btn, a.row';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  // Very small mock "intent parser" for the prototype.
+  _intent(q) {
+    const t = (q || '').toLowerCase();
+    if (/every|daily|dca|each day|per day/.test(t)) return { service: 'DCA', summary: 'Buy ETH with USDC on a schedule · from your text: "' + q + '"' };
+    if (/below|drops|stop/.test(t)) return { service: 'Stop-loss', summary: 'Sell ETH → USDC if the price falls to your level · "' + q + '"' };
+    if (/rebalanc|50\/50|keep/.test(t)) return { service: 'Rebalancer', summary: 'Keep your wallet at a target mix · "' + q + '"' };
+    return { service: 'Smart limit order', summary: 'Swap 1 ETH → USDC when ETH ≥ 3,200 · deadline 24h · max slippage 0.5%' };
+  }
+  renderVals() {
+    const st = this.state || {};
+    const view = st.view || this.props.startOn || 'home';
+    const query = st.query !== undefined ? st.query : (view === 'results' ? 'swap 1 ETH to USDC when ETH hits 3,200' : '');
+    const run = (q) => this.setState({ view: 'results', query: q });
+    const examples = [
+      'Swap 1 ETH to USDC when ETH hits 3,200',
+      'Buy $50 of ETH every day for 10 days',
+      'Sell my ETH if it drops below 2,500',
+      'Keep my wallet 50/50 ETH and USDC',
+    ].map((text) => ({ text, pick: () => run(text) }));
+    const results = [
+      { name: 'trader-agent.eth', id: '#11668', color: '#5bb867', best: true, cls: 'best', hireCls: 'go',
+        why: 'Lowest total cost among agents with 100+ settled jobs and no recent lost disputes.',
+        cost: '3.20 USDC', jobs: '128', buyers: '41', bond: '500 USDC', disputes: '1 / 3' },
+      { name: 'swapsmith.eth', id: '#11402', color: '#6cadf0', best: false, cls: '', hireCls: '',
+        why: 'Most experienced, but a higher fee.',
+        cost: '4.10 USDC', jobs: '342', buyers: '88', bond: '750 USDC', disputes: '0 / 1' },
+      { name: 'limitly.eth', id: '#11893', color: '#f2c14e', best: false, cls: '', hireCls: '',
+        why: 'Cheapest, but new: smaller max order and a longer holdback.',
+        cost: '2.40 USDC', jobs: '9', buyers: '6', bond: '100 USDC', disputes: '0 / 0' },
+    ];
+    const isResults = view === 'results';
+    return {
+      isHome: !isResults,
+      isResults,
+      query,
+      examples,
+      results,
+      intent: this._intent(query),
+      onQuery: (e) => this.setState({ query: e.target.value }),
+      search: (e) => { if (e && e.preventDefault) e.preventDefault(); run(query || examples[0].text); },
+      browseAll: () => run('all agents'),
+      goHome: () => this.setState({ view: 'home', query: '' }),
+      address: isResults ? 'jobhook://bazaar/search?q=' + encodeURIComponent(query || '') : 'jobhook://bazaar',
+      statusText: isResults ? 'Done · 3 agents found' : 'Ready',
+    };
+  }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Hire wizard: review permission (VT323)</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Pixelify+Sans:wght@400;600;700&amp;family=VT323&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+button:active,a.btn:active,a.tab:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+.tbbtn:active{box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.btn:hover{filter:brightness(1.06)}
+button:focus-visible,a.btn:focus-visible,a.tab:focus-visible{outline:2px dotted #111;outline-offset:-7px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active,a.tab:active{transform:none}}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size: 24px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'VT323',monospace;font-size: 20px;padding:6px 18px;min-height:40px;min-width:110px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.btn.go{background:#2f8a3a;color:#fff;box-shadow:inset -3px -3px 0 #1d5e26,inset 3px 3px 0 #5bb867}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.mono{font-family:'VT323',monospace}
+.li{display:flex;gap:10px;align-items:flex-start;font-size: 20px;line-height: 26px}
+.sq{width:16px;height:16px;flex-shrink:0;margin-top:2px;border:2px solid #1d1d1d}
+.term{display:grid;grid-template-columns:150px minmax(0,1fr);gap:6px 14px;font-size: 20px;line-height: 25px}
+.term dt{color:#555}.term dd{margin:0;font-weight:600}
+.wstep{font-size: 19px;color:#dbe6fb;display:flex;gap:8px;align-items:center}
+.wstep.on{color:#fff;font-weight:700}
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; font-size: 20px; overflow: hidden; font-family: 'VT323', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="150" y="30" width="40" height="6" fill="#ffffff"></rect><rect x="158" y="26" width="22" height="4" fill="#ffffff"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <section class="win" style="left: 170px; top: 40px; width: 940px; height: 660px;" aria-label="Hire Agent Wizard">
+    <div class="tb">
+      <span style="flex: 1;">Hire Agent Wizard</span>
+      <button class="tbbtn x" aria-label="Close"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <div style="display: flex; flex: 1; min-height: 0;">
+      <!-- wizard side panel -->
+      <div style="width: 230px; background: #1e4fbf; color: #fff; padding: 22px 18px; display: flex; flex-direction: column; gap: 16px;">
+        <svg width="96" height="96" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect x="2" y="1" width="8" height="10" fill="#1d1d1d"></rect><rect x="3" y="2" width="6" height="8" fill="#f3e2b3"></rect><rect x="4" y="3" width="4" height="1" fill="#8a5a32"></rect><rect x="4" y="5" width="3" height="1" fill="#8a5a32"></rect><rect x="6" y="7" width="3" height="3" fill="#c0262d"></rect><rect x="7" y="8" width="1" height="1" fill="#ff8a7a"></rect></svg>
+        <strong style="font-size: 25px; line-height: 30px;">Hire fastbot.ob-test-jbh.eth</strong>
+        <div class="wstep"><span>1.</span><span>Describe the job</span></div>
+        <div class="wstep on"><span>2.</span><span>Review permission</span></div>
+        <div class="wstep"><span>3.</span><span>Sign in MetaMask</span></div>
+        <div style="flex: 1;"></div>
+        <span style="font-size: 18px; line-height: 23px; color: #dbe6fb;">You never send funds up front. The agent can only pull exactly what you sign for, when it fills.</span>
+      </div>
+
+      <!-- content -->
+      <div style="flex: 1; padding: 22px 26px; display: flex; flex-direction: column; gap: 16px; min-width: 0;">
+        <div>
+          <h1 style="margin: 0; font-size: 30px;">Step 2 of 3: Review what fastbot can do</h1>
+          <p style="margin: 6px 0 0; font-size: 20px; color: #444;">Read this like a contract. It's exactly what your signature allows.</p>
+        </div>
+
+        <div class="inset" style="padding: 14px 16px;">
+          <dl class="term" style="margin: 0;">
+            <dt>Job</dt><dd>Buy ETH with 100 USDC</dd>
+            <dt>Your limit</dt><dd>Pay at most 3,100 USDC per ETH</dd>
+            <dt>Deadline</dt><dd>Fri 6 Dec, 18:00</dd>
+            <dt>Fee</dt><dd>0.30 USDC, held 2h so you can dispute</dd>
+            <dt>Executor</dt><dd class="mono" style="font-size: 19px; font-weight: 400;">ayush.fastbot.ob-test-jbh.eth</dd>
+          </dl>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px;">
+          <div class="inset" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 9px;">
+            <strong style="color: #1f7a2c; font-size: 21px;">fastbot CAN</strong>
+            <div class="li"><span class="sq" style="background: #5bb867;"></span><span>Spend up to <b>100.30 USDC</b> from your account</span></div>
+            <div class="li"><span class="sq" style="background: #5bb867;"></span><span>Only into the JobHook router, for this order</span></div>
+            <div class="li"><span class="sq" style="background: #5bb867;"></span><span><b>Once</b>, before Fri 18:00</span></div>
+          </div>
+          <div class="inset" style="padding: 14px 16px; display: flex; flex-direction: column; gap: 9px;">
+            <strong style="color: #b0261c; font-size: 21px;">fastbot CAN'T</strong>
+            <div class="li"><span class="sq" style="background: #e0533b;"></span><span>Send funds to its own wallet</span></div>
+            <div class="li"><span class="sq" style="background: #e0533b;"></span><span>Touch any other token</span></div>
+            <div class="li"><span class="sq" style="background: #e0533b;"></span><span>Fill above your limit (the hook reverts it)</span></div>
+          </div>
+        </div>
+
+        <div style="display: flex; gap: 10px; align-items: center; font-size: 19px; color: #333;">
+          <svg width="20" height="20" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="0" width="6" height="7" fill="#1d1d1d"></rect><rect x="2" y="1" width="4" height="5" fill="#6cadf0"></rect><rect x="3" y="7" width="2" height="1" fill="#1d1d1d"></rect></svg>
+          <span>Changed your mind later? Hit <b>Kill switch</b> in the agent window. One click revokes everything.</span>
+        </div>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; padding: 12px 16px; justify-content: flex-end; border-top: 2px solid #c9c5b2;">
+      <button class="btn">&lt; Back</button>
+      <a class="btn go" href="AgentWindow-vt323.dc.html">Sign in MetaMask &gt;</a>
+      <button class="btn">Cancel</button>
+    </div>
+  </section>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 8px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'VT323', monospace; font-size: 25px; font-weight: 700; cursor: pointer;">JobHook</button>
+    <div style="height: 30px; min-width: 200px; padding: 0 12px; background: #1e4fbf; border: 2px solid #0b3fb5; color: #fff; display: flex; align-items: center; font-size: 19px;">Hire Agent Wizard</div>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 19px;"><span>Sepolia</span><span class="mono" style="font-size: 20px;">4:23 PM</span></div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"clickSound":{"editor":"boolean","default":true},"clickVolume":{"editor":"range","default":70,"min":0,"max":100,"step":5,"unit":"%"},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  // Click sounds: Kenney UI SFX Set (CC0), mouseclick1 + mouserelease1, packed as base64 JSON.
+  componentDidMount() {
+    this._buf = {};
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) {
+      this._ctx = new AC();
+      fetch('/_blob/681d5c4b6207eff88d4ca9b63e688c27').then((r) => r.json()).then((j) => {
+        ['press', 'release'].forEach((k) => {
+          const bin = atob(j[k]);
+          const u = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+          this._ctx.decodeAudioData(u.buffer).then((b) => { this._buf[k] = b; });
+        });
+      }).catch(() => {});
+    }
+    const sel = 'button, a.btn, a.tab, .row, .icon';
+    this._down = (e) => {
+      const t = e.target && e.target.closest ? e.target.closest(sel) : null;
+      if (t) { this._held = true; this._play('press'); }
+    };
+    this._up = () => { if (this._held) { this._held = false; this._play('release'); } };
+    document.addEventListener('pointerdown', this._down, true);
+    document.addEventListener('pointerup', this._up, true);
+  }
+  componentWillUnmount() {
+    document.removeEventListener('pointerdown', this._down, true);
+    document.removeEventListener('pointerup', this._up, true);
+    if (this._ctx) this._ctx.close();
+  }
+  _play(k) {
+    if (this.props.clickSound === false || !this._ctx || !this._buf[k]) return;
+    if (this._ctx.state === 'suspended') this._ctx.resume();
+    const s = this._ctx.createBufferSource();
+    s.buffer = this._buf[k];
+    const g = this._ctx.createGain();
+    g.gain.value = (this.props.clickVolume ?? 70) / 100;
+    s.connect(g); g.connect(this._ctx.destination); s.start();
+  }
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

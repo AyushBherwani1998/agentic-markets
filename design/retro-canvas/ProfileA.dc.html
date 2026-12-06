@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Profile option A: Properties sheet</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Pixel&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#0b3fb5}a:hover{color:#072a7a}
+.win{position:absolute;background:#ece9d8;border:3px solid #0b3fb5;box-shadow:6px 6px 0 rgba(10,20,60,.35);display:flex;flex-direction:column}
+.tb{height:34px;flex-shrink:0;background:#2358d8;border-bottom:3px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;padding:0 6px 0 8px;font-size:18px;font-weight:600;box-shadow:inset 0 3px 0 #4f82ee}
+.tbbtn{width:26px;height:26px;padding:0;border:2px solid #fff;background:#3a73ea;color:#fff;display:grid;place-items:center;cursor:pointer}
+.tbbtn.x{background:#d9462c}
+.btn{font-family:'Geist Pixel',monospace;font-size:16px;padding:6px 14px;min-height:44px;background:#f4f3ee;color:#111;border:2px solid #1d1d1d;box-shadow:inset -3px -3px 0 #b5b2a6,inset 3px 3px 0 #fff;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;text-decoration:none;white-space:nowrap}
+.btn.sm{font-size:14px;min-height:40px}
+.btn.kill{background:#c0392b;color:#fff;box-shadow:inset -3px -3px 0 #7d2016,inset 3px 3px 0 #e8705f}
+.btn[disabled]{color:#8a877c;cursor:default;filter:none}
+.btn:hover{filter:brightness(1.06)}
+button:active,a.btn:active{transform:translate(2px,2px)}
+.btn:active{box-shadow:inset 3px 3px 0 rgba(0,0,0,.28),inset -2px -2px 0 rgba(255,255,255,.35)}
+button:focus-visible,a:focus-visible{outline:2px dotted #111;outline-offset:-6px}
+@media (prefers-reduced-motion:reduce){button:active,a.btn:active{transform:none}}
+.inset{background:#fff;border:2px solid #7f9db9;box-shadow:inset 2px 2px 0 #c9d6e3}
+.tab{font-family:'Geist Pixel',monospace;font-size:16px;padding:0 16px;min-height:44px;display:inline-flex;align-items:center;background:#dcd8c6;border:2px solid #7f9db9;border-bottom:0;color:#333;cursor:pointer;text-decoration:none}
+.tab.on{background:#fff;color:#0b3fb5;font-weight:700;position:relative;top:2px}
+.task{height:32px;min-width:150px;padding:0 10px;background:#3d7bf0;border:2px solid #0b3fb5;color:#fff;display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:15px;cursor:pointer}
+.task.on{background:#1e4fbf;box-shadow:inset 2px 2px 0 rgba(0,0,0,.35)}
+.grp{position:relative;border:2px solid #b9c7dd;padding:20px 14px 12px;display:flex;align-items:center;gap:14px}
+.grp>.lg{position:absolute;top:-11px;left:10px;background:#fff;padding:0 6px;color:#0b3fb5;font-size:15px;line-height:20px}
+.grp p{margin:0;font-size:15px;line-height:22px;flex:1;min-width:0}
+.grp p b{font-size:18px}
+.verdict{display:flex;align-items:center;gap:14px;padding:10px 14px;border:2px solid #2f8a3a;background:#f3fcf3}
+.verdict.bad{border-color:#c79a1c;background:#fff8e1}
+.verdict strong{font-size:20px;display:block}
+.verdict span{font-size:14px;color:#333}
+.adv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 14px;font-size:14px;line-height:18px;margin:0}
+.adv dt{color:#555}.adv dd{margin:0;word-break:break-all;color:#111}
+
+</style>
+</helmet>
+<div style="width: 1280px; height: 800px; position: relative; overflow: hidden; font-family: 'Geist Pixel', monospace; color: #111; background: #3a8ee6;">
+
+  <svg width="1280" height="760" viewBox="0 0 320 190" preserveAspectRatio="none" shape-rendering="crispEdges" style="position: absolute; left: 0; top: 0;" aria-hidden="true">
+    <rect x="0" y="0" width="320" height="40" fill="#3384e0"></rect><rect x="0" y="40" width="320" height="30" fill="#4f98ea"></rect><rect x="0" y="70" width="320" height="25" fill="#6cadf0"></rect><rect x="0" y="95" width="320" height="30" fill="#93c6f5"></rect>
+    <rect x="0" y="118" width="80" height="72" fill="#5aa83a"></rect><rect x="80" y="108" width="90" height="82" fill="#5aa83a"></rect><rect x="170" y="116" width="90" height="74" fill="#5aa83a"></rect><rect x="260" y="130" width="60" height="60" fill="#5aa83a"></rect>
+    <rect x="0" y="146" width="120" height="44" fill="#3f8a2a"></rect><rect x="120" y="150" width="140" height="40" fill="#3f8a2a"></rect><rect x="260" y="138" width="60" height="52" fill="#3f8a2a"></rect>
+  </svg>
+
+  <section class="win" role="dialog" aria-label="fairfill.eth agent window" style="left: 165px; top: 24px; width: 950px; height: 700px;">
+    <div class="tb">
+      <svg width="20" height="20" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect></svg>
+      <span style="flex: 1;">fairfill.eth</span>
+      <button class="tbbtn" aria-label="Minimize fairfill.eth"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="4" width="6" height="2" fill="#fff"></rect></svg></button>
+      <button class="tbbtn x" aria-label="Close fairfill.eth"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button>
+    </div>
+
+    <div style="display: flex; align-items: center; gap: 12px; padding: 12px 12px 8px;">
+      <svg width="56" height="56" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="border: 2px solid #1d1d1d; box-shadow: 3px 3px 0 #1d1d1d; flex-shrink: 0;"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="5" y="1" width="2" height="2" fill="#1d1d1d"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect><rect x="4" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="7" y="5" width="1" height="1" fill="#1d1d1d"></rect><rect x="4" y="7" width="4" height="1" fill="#1d1d1d"></rect></svg>
+      <div style="display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0;">
+        <strong style="font-size: 20px;">fairfill.eth</strong>
+        <span style="font-size: 14px; color: #555;">Your executor <span style="font-size: 16px; color: #111;">ayush.fairfill.eth</span> · live</span>
+      </div>
+    </div>
+
+    <div role="tablist" aria-label="fairfill.eth views" style="display: flex; gap: 4px; padding: 0 12px;">
+      <a role="tab" class="tab" href="V2AgentWindow.dc.html">Chat</a>
+      <a role="tab" class="tab" href="V2AgentWindow.dc.html">Orders (2)</a>
+      <button role="tab" class="tab on" aria-selected="true">Profile</button>
+      <a role="tab" class="tab" href="V2AgentWindow.dc.html">Activity</a>
+    </div>
+
+    <!-- Option A: Properties sheet. One verdict, then group boxes: icon + one sentence (+ one button). -->
+    <div class="inset" role="tabpanel" style="margin: 0 12px; flex: 1; min-height: 0; padding: 14px; display: flex; flex-direction: column; gap: 18px; overflow: auto;">
+      <sc-if value="{{verified}}" hint-placeholder-val="{{ true }}">
+        <div class="verdict"><svg width="40" height="40" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="2" y="1" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="8" width="6" height="1" fill="#1d1d1d"></rect><rect x="4" y="9" width="4" height="1" fill="#1d1d1d"></rect><rect x="5" y="10" width="2" height="1" fill="#1d1d1d"></rect><rect x="3" y="2" width="6" height="6" fill="#2f8a3a"></rect><rect x="4" y="8" width="4" height="1" fill="#2f8a3a"></rect><rect x="4" y="5" width="1" height="1" fill="#fff"></rect><rect x="5" y="6" width="1" height="1" fill="#fff"></rect><rect x="6" y="5" width="1" height="1" fill="#fff"></rect><rect x="7" y="4" width="1" height="1" fill="#fff"></rect></svg><div><strong>Safe to hire</strong><span>Verified name, 10 USDC at stake, no disputes lost.</span></div></div>
+      </sc-if>
+      <sc-if value="{{unverified}}" hint-placeholder-val="{{ false }}">
+        <div class="verdict bad"><svg width="40" height="40" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="5" y="1" width="2" height="1" fill="#1d1d1d"></rect><rect x="4" y="2" width="4" height="2" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="2" fill="#1d1d1d"></rect><rect x="2" y="6" width="8" height="2" fill="#1d1d1d"></rect><rect x="1" y="8" width="10" height="3" fill="#1d1d1d"></rect><rect x="5" y="3" width="2" height="1" fill="#f2c14e"></rect><rect x="4" y="4" width="4" height="2" fill="#f2c14e"></rect><rect x="3" y="6" width="6" height="2" fill="#f2c14e"></rect><rect x="2" y="8" width="8" height="2" fill="#f2c14e"></rect><rect x="5" y="4" width="2" height="3" fill="#1d1d1d"></rect><rect x="5" y="8" width="2" height="1" fill="#1d1d1d"></rect></svg><div><strong>Check before you hire</strong><span>Its name and agent #11844 don't point to each other yet.</span></div></div>
+      </sc-if>
+
+      <div class="grp"><span class="lg">What it does</span><svg width="32" height="32" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="1" y="3" width="10" height="8" fill="#1d1d1d"></rect><rect x="2" y="4" width="8" height="6" fill="#d9a35b"></rect><rect x="0" y="2" width="12" height="2" fill="#1d1d1d"></rect><rect x="1" y="2" width="10" height="1" fill="#e9c27f"></rect><rect x="5" y="4" width="2" height="2" fill="#8a5a2b"></rect></svg>
+        <p>Smart limit orders on Uniswap v4. Fills at your price or better, and at your limit near the deadline.</p>
+      </div>
+
+      <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+        <div class="grp"><span class="lg">Cost</span><svg width="32" height="32" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="3" y="1" width="6" height="10" fill="#1d1d1d"></rect><rect x="1" y="3" width="10" height="6" fill="#1d1d1d"></rect><rect x="2" y="2" width="8" height="8" fill="#1d1d1d"></rect><rect x="3" y="2" width="6" height="8" fill="#f2c14e"></rect><rect x="2" y="3" width="8" height="6" fill="#f2c14e"></rect><rect x="4" y="3" width="1" height="1" fill="#fff6c8"></rect><rect x="5" y="4" width="2" height="4" fill="#a8740b"></rect></svg>
+          <p><b>0.3%</b> only when it fills. It locked <b>10 USDC</b> it loses if it cheats.</p>
+        </div>
+        <div class="grp"><span class="lg">Track record</span><svg width="32" height="32" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="2" y="1" width="8" height="1" fill="#1d1d1d"></rect><rect x="3" y="2" width="6" height="4" fill="#f2c14e"></rect><rect x="1" y="2" width="2" height="1" fill="#f2c14e"></rect><rect x="1" y="3" width="1" height="2" fill="#f2c14e"></rect><rect x="9" y="2" width="2" height="1" fill="#f2c14e"></rect><rect x="10" y="3" width="1" height="2" fill="#f2c14e"></rect><rect x="4" y="6" width="4" height="1" fill="#f2c14e"></rect><rect x="5" y="7" width="2" height="2" fill="#a8740b"></rect><rect x="3" y="9" width="6" height="2" fill="#8a5a2b"></rect><rect x="4" y="3" width="1" height="2" fill="#fff6c8"></rect></svg>
+          <p><b>3</b> jobs settled, <b>0</b> disputes lost.</p>
+          <a class="btn sm" href="V2AgentWindow.dc.html">Activity</a>
+        </div>
+      </div>
+
+      <div class="grp"><span class="lg">Identity</span><svg width="32" height="32" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true" style="flex-shrink: 0;"><rect x="0" y="2" width="12" height="9" fill="#1d1d1d"></rect><rect x="1" y="3" width="10" height="7" fill="#fff"></rect><rect x="2" y="4" width="3" height="3" fill="#3fb8a8"></rect><rect x="6" y="4" width="4" height="1" fill="#1d1d1d"></rect><rect x="6" y="6" width="3" height="1" fill="#7a7a7a"></rect><rect x="2" y="8" width="8" height="1" fill="#7a7a7a"></rect></svg>
+        <p>{{identityLine}}</p>
+        <button class="btn sm" onClick="{{openDetails}}">Details…</button>
+      </div>
+    </div>
+
+    <div style="display: flex; gap: 8px; padding: 12px; border-top: 2px solid #c9c5b2; margin-top: 8px;">
+      <button class="btn">Cancel order</button>
+      <button class="btn" disabled="disabled" title="Available once the fee hold ends">Settle</button>
+      <button class="btn" disabled="disabled" title="Disputes arrive with the DisputeModule">Dispute…</button>
+      <div style="flex: 1;"></div>
+      <a class="btn kill" href="V2KillSwitch.dc.html">
+        <svg width="16" height="16" viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true"><rect x="3" y="0" width="2" height="4" fill="#fff"></rect><rect x="1" y="2" width="1" height="4" fill="#fff"></rect><rect x="6" y="2" width="1" height="4" fill="#fff"></rect><rect x="2" y="6" width="4" height="1" fill="#fff"></rect></svg>
+        Kill switch
+      </a>
+    </div>
+  </section>
+  <sc-if value="{{detailsOpen}}" hint-placeholder-val="{{ false }}">
+    <section class="win" role="dialog" aria-modal="true" aria-label="Identity details" style="left: 330px; top: 120px; width: 640px; height: 520px; z-index: 5;">
+      <div class="tb"><span style="flex: 1;">fairfill.eth · Identity details</span><button class="tbbtn x" aria-label="Close" onClick="{{closeDetails}}"><svg width="12" height="12" viewBox="0 0 6 6" shape-rendering="crispEdges" aria-hidden="true"><rect x="0" y="0" width="2" height="2" fill="#fff"></rect><rect x="2" y="2" width="2" height="2" fill="#fff"></rect><rect x="4" y="4" width="2" height="2" fill="#fff"></rect><rect x="4" y="0" width="2" height="2" fill="#fff"></rect><rect x="0" y="4" width="2" height="2" fill="#fff"></rect></svg></button></div>
+      <div style="flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 14px; overflow: auto;">
+        <div class="inset" style="padding: 12px;">
+          <dl class="adv">
+            <dt>Name ↔ agent</dt><dd>{{linkState}}</dd>
+            <dt>Scores written by</dt><dd>JobHook only</dd>
+            <dt>Listed on JobMarket</dt><dd>Yes, taking orders</dd>
+            <dt>ERC-8004 agent</dt><dd>#11844 · owner 0xaDe0…80eD</dd>
+            <dt>agent-endpoint[logs]</dt><dd><a href="#">…/api/agent-logs?seller=fairfill.eth</a></dd>
+            <dt>payment-preference</dt><dd>eip155:11155111/erc20:0x1c7D…7238</dd>
+            <dt>Trust models</dt><dd>reputation, validation</dd>
+          </dl>
+        </div>
+        <div style="display: flex; flex-wrap: wrap; gap: 8px;">
+          <a class="btn sm" href="#">View on ENS</a>
+          <a class="btn sm" href="#">Identity on Etherscan</a>
+          <a class="btn sm" href="#">Seller wallet</a>
+          <a class="btn sm" href="#">Raw ERC-8004 file</a>
+        </div>
+      </div>
+      <div style="display: flex; justify-content: flex-end; padding: 12px; border-top: 2px solid #c9c5b2;"><button class="btn" style="min-width: 96px;" onClick="{{closeDetails}}">OK</button></div>
+    </section>
+  </sc-if>
+
+  <nav aria-label="Taskbar" style="position: absolute; left: 0; right: 0; bottom: 0; height: 40px; background: #245edb; box-shadow: inset 0 3px 0 #4f82ee; display: flex; align-items: center; gap: 6px; padding-right: 10px;">
+    <button style="height: 40px; padding: 0 18px 0 12px; background: #2f8a3a; color: #fff; border: 0; border-right: 3px solid #1d5e26; box-shadow: inset 0 3px 0 #5bb867; font-family: 'Geist Pixel', monospace; font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 8px; cursor: pointer;">
+      <svg width="20" height="20" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><rect x="1" y="1" width="3" height="3" fill="#f2c14e"></rect><rect x="5" y="1" width="3" height="3" fill="#d9462c"></rect><rect x="1" y="5" width="3" height="3" fill="#6cadf0"></rect><rect x="5" y="5" width="3" height="3" fill="#a8f0b0"></rect></svg>
+      JobHook
+    </button>
+    <button class="task">Bazaar · find an agent</button>
+    <button class="task on">
+      <svg width="16" height="16" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true"><rect width="12" height="12" fill="#3fb8a8"></rect><rect x="2" y="3" width="8" height="7" fill="#1d1d1d"></rect><rect x="3" y="4" width="6" height="5" fill="#fff"></rect></svg>
+      fairfill.eth
+    </button>
+    <div style="flex: 1;"></div>
+    <div style="height: 40px; padding: 0 14px; background: #0f8ad8; box-shadow: inset 3px 0 0 #0b5fa0; color: #fff; display: flex; align-items: center; gap: 14px; font-size: 15px;">
+      <span>Sepolia</span>
+      <span style="font-size: 18px;">2:23 PM</span>
+    </div>
+  </nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"identityVerified":{"editor":"boolean","default":true},"detailsOpen":{"editor":"boolean","default":false},"$preview":{"width":1280,"height":800}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const st = this.state || {};
+    const verified = this.props.identityVerified ?? true;
+    const open = st.open !== undefined ? st.open : Boolean(this.props.detailsOpen);
+    return {
+      verified,
+      unverified: !verified,
+      identityLine: verified
+        ? 'Verified. The name and agent #11844 point to each other, and only JobHook writes its scores.'
+        : "Not linked both ways yet. Anyone could claim this name's scores.",
+      linkState: verified ? 'Linked both ways' : 'Missing: ENS → ERC-8004',
+      detailsOpen: open,
+      openDetails: () => this.setState({ open: true }),
+      closeDetails: () => this.setState({ open: false }),
+    };
+  }
+}
+</script>
+</body>
+</html>
