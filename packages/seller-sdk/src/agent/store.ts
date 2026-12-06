@@ -9,7 +9,7 @@ import { deserializeTerms, serializeTerms, termsHash, type OrderTerms, type Seri
 export type OrderRecord = {
   status: ExecutorStatus;
   delegationHash?: Hex;
-  /** The buyer's signed delegation, for JobRouter.fill (sent by the web app at attach). */
+  /** The buyer's signed delegation to the executor, which the executor redeems (sent by the web app at attach). */
   delegation?: StoredDelegation;
   termsHash?: Hex;
   logHash?: Hex;

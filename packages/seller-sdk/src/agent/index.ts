@@ -1,33 +1,34 @@
 // @jobhook/seller-sdk/agent: the JobHook seller runtime (Node only).
 //
-//   import { runSellerAgent } from "@jobhook/seller-sdk/agent";
-//   runSellerAgent({ strategy: { name: "asap", shouldFill: () => true } });
+//   import { runSellerAgent, swapCalls } from "@jobhook/seller-sdk/agent";
+//   runSellerAgent({ strategy: { name: "asap", decide: (order, market) => ({ fill: true, calls: [...] }) } });
 //
 // A seller writes a Strategy; this provides everything else a JobHook seller
 // must do the same way: per-buyer executors with ENSv2 subnames, the buyer's
 // kill switch, jobhook.* records, signed activity logs, the HTTP API the web
-// app calls, and the fill loop. See docs/seller-protocol.md.
+// app calls, redeeming the buyer's delegation, and settlement. See docs/seller-protocol.md.
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { createPublicClient, getAddress, http, isAddress, type Address, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { sepoliaContracts } from "../addresses.ts";
+import { assertV2Deployed, contractsFromEnv, isDeployed, type SellerContracts } from "../addresses.ts";
 import { predictSellerContracts } from "../plan.ts";
 import { signerFromEnv, type SellerSigner } from "../signer.ts";
 import type { ExecutorContext } from "./executor.ts";
 import { AgentLogger } from "./logs.ts";
 import { createAgentServer } from "./server.ts";
 import { Store } from "./store.ts";
-import type { Filler, PriceFeed, Strategy } from "./strategy.ts";
-import { jobRouterFiller } from "./filler.ts";
+import { strategyOutcomes, strategyServices, type Filler, type PriceFeed, type Strategy } from "./strategy.ts";
+import { delegationFiller } from "./filler.ts";
 import { Watcher } from "./watcher.ts";
 
+export * from "./calls.ts";
 export * from "./delegation.ts";
 export * from "./executor.ts";
 export * from "./filler.ts";
 export * from "./log-protocol.ts";
-export * from "./pricefeed.ts";
+export * from "./venues.ts";
 export { AgentLogger, type LogFields } from "./logs.ts";
 export { createAgentServer, SELLER_PROTOCOL_VERSION, type AgentServerOptions } from "./server.ts";
 export { Store, type ExecutorRecord, type OrderRecord } from "./store.ts";
@@ -42,8 +43,10 @@ export type SellerAgentOptions = {
   strategy: Strategy;
   /** Prices for `market.quote()`. Without one, quote() returns null. */
   priceFeed?: PriceFeed;
-  /** Sends fills. Defaults to none until JobRouter is deployed: decisions are logged only. */
+  /** Redeems the buyer's delegation. Default: delegationFiller with PIMLICO_API_KEY; without one, decisions are only logged. */
   filler?: Filler;
+  /** JobHook contracts. Default: Sepolia, with JOBHOOK_* env overrides (addresses.ts v2ContractsFromEnv). */
+  contracts?: SellerContracts;
   /** Defaults to process.env (after loading ./.env if present). */
   env?: NodeJS.ProcessEnv;
   /** Override pieces, mainly for tests. */
@@ -74,9 +77,12 @@ function envAddress(env: NodeJS.ProcessEnv, name: string): Address | undefined {
  *   JOBHOOK_APP_URL            web app origin: signed logs and the jobhook.log record
  *   AGENT_API_KEY, CORS_ORIGIN, PORT, AGENT_STATE_PATH, SPAWNS_PER_HOUR,
  *   EXECUTOR_TTL_SECONDS, EXECUTOR_EXPIRY_GRACE_SECONDS, SELLER_CONTRACTS_VERSION,
- *   BUYER_REGISTRAR_ADDRESS, JOB_MARKET_ADDRESS, AGENT_LOGS_ENABLED=false
- *   PIMLICO_API_KEY            turns on filling through JobRouter (bundler, and paymaster unless
- *                              FILL_SPONSORED=false); PIMLICO_SPONSORSHIP_POLICY_ID, JOB_ROUTER_ADDRESS
+ *   BUYER_REGISTRAR_ADDRESS, AGENT_LOGS_ENABLED=false
+ *   JOBHOOK_MARKET, JOBHOOK_ENFORCER, JOBHOOK_SWAP_ADAPTER, JOBHOOK_AGENT_TOKENS, JOBHOOK_VAULTS
+ *                              v2 contract overrides; required while the Sepolia defaults are unset
+ *   PIMLICO_API_KEY            turns on execution: the executor redeems the buyer's delegation in a
+ *                              user operation (bundler, and paymaster unless FILL_SPONSORED=false);
+ *                              PIMLICO_SPONSORSHIP_POLICY_ID
  */
 export async function createSellerAgent(opts: SellerAgentOptions): Promise<SellerAgent> {
   if (!opts.env && existsSync(".env")) process.loadEnvFile(".env");
@@ -84,6 +90,11 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
   const label = (env.SELLER_ENS_NAME || "").replace(/\.eth$/, "");
   if (!label) throw new Error("Set SELLER_ENS_NAME to the seller's onboarded name (pnpm seller:onboard)");
   const sellerName = `${label}.eth`;
+
+  // v2 contracts: fail fast while a needed address is still the zero placeholder.
+  const contracts = opts.contracts ?? contractsFromEnv(env);
+  const outcomes = strategyOutcomes(opts.strategy);
+  assertV2Deployed(contracts, ["jobMarket", "jobMarketEnforcer", ...(outcomes.includes(0) ? (["jobSwapAdapter"] as const) : [])]);
 
   const transport = http(env.SEPOLIA_RPC_URL || undefined);
   const publicClient = opts.publicClient ?? (createPublicClient({ chain: sepolia, transport }) as PublicClient);
@@ -118,22 +129,23 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
     executorRegistry,
     executorResolver,
     buyerRegistrar: envAddress(env, "BUYER_REGISTRAR_ADDRESS") ?? SEPOLIA_BUYER_REGISTRAR,
-    jobMarket: envAddress(env, "JOB_MARKET_ADDRESS") ?? sepoliaContracts.jobMarket,
+    jobMarket: contracts.jobMarket,
+    contracts,
     appUrl,
     expiryGraceSeconds: BigInt(env.EXECUTOR_EXPIRY_GRACE_SECONDS || 2 * 24 * 60 * 60),
     executorTtlSeconds: BigInt(env.EXECUTOR_TTL_SECONDS || 365 * 24 * 60 * 60),
     store,
     log,
   };
-  // With a Pimlico key the agent fills through JobRouter itself (user operations from each executor).
+  // With a Pimlico key each executor redeems its buyer's delegation itself (user operations).
   const filler =
     opts.filler ??
     (env.PIMLICO_API_KEY
-      ? jobRouterFiller(ctx, {
+      ? delegationFiller(ctx, {
           pimlicoApiKey: env.PIMLICO_API_KEY,
           sponsorshipPolicyId: env.PIMLICO_SPONSORSHIP_POLICY_ID || undefined,
           sponsored: env.FILL_SPONSORED !== "false",
-          router: envAddress(env, "JOB_ROUTER_ADDRESS") ?? sepoliaContracts.jobRouter,
+          delegationManager: envAddress(env, "DELEGATION_MANAGER_ADDRESS"),
         })
       : undefined);
   const watcher = new Watcher(ctx, { strategy: opts.strategy, priceFeed: opts.priceFeed, filler });
@@ -154,14 +166,15 @@ export async function createSellerAgent(opts: SellerAgentOptions): Promise<Selle
           const address = server.address();
           const port = typeof address === "object" && address ? address.port : Number(env.PORT ?? 8787);
           watcher.start();
-          void log.info(`${sellerName} online (${signer.address}, ${signer.kind}), strategy ${opts.strategy.name}, ${store.all().length} executor(s) on file`);
+          void log.info(`${sellerName} online (${signer.address}, ${signer.kind}), strategy ${opts.strategy.name} (${strategyServices(opts.strategy).join(", ")}), ${store.all().length} executor(s) on file`);
           console.log(`  listening on http://localhost:${port}`);
+          console.log(`  JobMarket ${contracts.jobMarket}, enforcer ${contracts.jobMarketEnforcer}${isDeployed(contracts.jobSwapAdapter) ? `, swap adapter ${contracts.jobSwapAdapter}` : ""}`);
           console.log(`  executor registry ${executorRegistry}, resolver ${executorResolver}`);
           if (!appUrl) console.log("  JOBHOOK_APP_URL not set: logs stay local, no jobhook.log record");
           console.log(
             filler
-              ? `  filling through JobRouter (${env.FILL_SPONSORED === "false" ? "executors pay gas" : "gas sponsored by Pimlico"})`
-              : "  no filler: set PIMLICO_API_KEY to fill through JobRouter; until then fill decisions are only logged",
+              ? `  executing through the buyers' delegations (${env.FILL_SPONSORED === "false" ? "executors pay gas" : "gas sponsored by Pimlico"})`
+              : "  no filler: set PIMLICO_API_KEY to execute orders; until then decisions are only logged",
           );
           done({
             port,

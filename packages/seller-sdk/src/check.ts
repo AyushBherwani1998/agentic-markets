@@ -10,16 +10,21 @@ import { existsSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { createPublicClient, http, isAddressEqual, zeroAddress, type Address, type PublicClient } from "viem";
 import { sepolia } from "viem/chains";
-import { permissionedResolverAbi, registryAbi } from "./abis.ts";
-import { sepoliaContracts } from "./addresses.ts";
+import { agentTokensAbi, erc20Abi, jobMarketAbi, permissionedResolverAbi, registryAbi } from "./abis.ts";
+import { contractsFromEnv, isDeployed, sepoliaContracts, type SellerContracts } from "./addresses.ts";
 import { labelId } from "./ens.ts";
-import { predictSellerContracts } from "./plan.ts";
+import { formatUsdc, predictSellerContracts } from "./plan.ts";
 import { ResolverRoles, RegistryRoles } from "./roles.ts";
 import { SELLER_PROTOCOL_VERSION } from "./agent/server.ts";
 
 export type CheckResult = { ok: boolean | "warn"; title: string; detail?: string };
 
-export async function checkChain(client: PublicClient, label: string, version = 0n): Promise<{ results: CheckResult[]; seller?: Address }> {
+export async function checkChain(
+  client: PublicClient,
+  label: string,
+  version = 0n,
+  contracts: SellerContracts = sepoliaContracts,
+): Promise<{ results: CheckResult[]; seller?: Address }> {
   const results: CheckResult[] = [];
   const name = `${label}.eth`;
   const eth = { address: sepoliaContracts.ethRegistry, abi: registryAbi } as const;
@@ -88,7 +93,38 @@ export async function checkChain(client: PublicClient, label: string, version = 
     });
     results.push({ ok: canWrite, title: "Seller can write executor records" });
   }
+  results.push(...(await checkMarket(client, owner, contracts)));
   return { results, seller: owner };
+}
+
+/** JobMarket v2: registered, agent token launched, token stake at least minStake, listed with a fee. */
+export async function checkMarket(client: PublicClient, seller: Address, contracts: SellerContracts): Promise<CheckResult[]> {
+  if (!isDeployed(contracts.jobMarket)) {
+    return [{ ok: "warn", title: "JobMarket v2 registration", detail: "JobMarket v2 address not set (JOBHOOK_MARKET): skipped" }];
+  }
+  const market = { address: contracts.jobMarket, abi: jobMarketAbi } as const;
+  const [registered, agentId] = await client.readContract({ ...market, functionName: "sellerOf", args: [seller] });
+  if (!registered) return [{ ok: false, title: "Registered on JobMarket", detail: "not registered: run pnpm seller:onboard" }];
+  const results: CheckResult[] = [{ ok: true, title: "Registered on JobMarket", detail: `agentId ${agentId}` }];
+  const [s, cfg, active] = await Promise.all([
+    client.readContract({ ...market, functionName: "getSeller", args: [agentId] }),
+    client.readContract({ ...market, functionName: "config" }),
+    client.readContract({ ...market, functionName: "isSellerActive", args: [agentId] }),
+  ]);
+  const minStake = cfg[3];
+  if (isDeployed(contracts.agentTokens)) {
+    const token = await client.readContract({ address: contracts.agentTokens, abi: agentTokensAbi, functionName: "tokenOf", args: [agentId] });
+    const launched = token !== zeroAddress;
+    const symbol = launched ? await client.readContract({ address: token, abi: erc20Abi, functionName: "symbol" }).catch(() => "") : "";
+    results.push({ ok: launched, title: "Agent token launched", detail: launched ? `${symbol} ${token}` : "run pnpm seller:onboard (AgentTokens.launch)" });
+  } else {
+    results.push({ ok: "warn", title: "Agent token launched", detail: "AgentTokens address not set (JOBHOOK_AGENT_TOKENS): skipped" });
+  }
+  results.push({ ok: s.stake >= minStake, title: "Agent token staked", detail: `${s.stake} of min ${minStake}` });
+  results.push({ ok: s.bond >= cfg[0], title: "USDC bond", detail: `${s.bond} of min ${cfg[0]}` });
+  results.push({ ok: s.listed, title: "Service listed", detail: s.listed ? `fee ${formatUsdc(s.fee)} USDC per job` : "not listed" });
+  results.push({ ok: active, title: "Seller is active on JobMarket" });
+  return results;
 }
 
 export async function checkAgent(url: string, label: string, fetchImpl: typeof fetch = fetch): Promise<CheckResult[]> {
@@ -115,6 +151,12 @@ export async function checkAgent(url: string, label: string, fetchImpl: typeof f
     detail: health.body?.protocol ? `v${health.body.protocol}` : "no protocol in /health (an older agent?)",
   });
   if (health.body?.strategy) results.push({ ok: true, title: "Strategy", detail: String(health.body.strategy) });
+  const services = health.body?.services;
+  results.push({
+    ok: Array.isArray(services) && services.length > 0 ? true : "warn",
+    title: "Agent advertises its services",
+    detail: Array.isArray(services) ? services.join(", ") : "no services in /health: the web app can't route intents to it",
+  });
 
   const executors = await get("/executors");
   results.push({ ok: executors.status === 200 && Array.isArray(executors.body), title: "Agent lists executors", detail: `HTTP ${executors.status}` });
@@ -148,7 +190,7 @@ async function main() {
     return;
   }
   const client = createPublicClient({ chain: sepolia, transport: http(a.rpc ?? process.env.SEPOLIA_RPC_URL) }) as PublicClient;
-  const { results } = await checkChain(client, label, a.version ? BigInt(a.version) : 0n);
+  const { results } = await checkChain(client, label, a.version ? BigInt(a.version) : 0n, contractsFromEnv(process.env));
   if (a["agent-url"]) results.push(...(await checkAgent(a["agent-url"], label)));
   console.log(`\n${label}.eth\n`);
   for (const r of results) console.log(`  ${ICON[String(r.ok) as keyof typeof ICON]} ${r.title}${r.detail ? `  (${r.detail})` : ""}`);

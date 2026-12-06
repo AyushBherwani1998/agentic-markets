@@ -5,8 +5,9 @@
 //   pnpm seller:onboard --name trader-agent --dry-run --address 0x…   # plan only, no key
 //   pnpm seller:onboard --name jobhook-trader --description "…" --agent-wallet   # MetaMask Agent Wallet
 //
-// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY,
-// and once deployed JOBHOOK_RECORDS_ADDRESS, JOB_MARKET_ADDRESS, DISPUTE_MODULE_ADDRESS.
+// Env (or packages/seller-sdk/.env): SEPOLIA_RPC_URL, SELLER_PRIVATE_KEY, and the JobHook v2
+// contracts until their Sepolia defaults are filled in: JOBHOOK_MARKET, JOBHOOK_AGENT_TOKENS
+// (also JOBHOOK_RECORDS, DISPUTE_MODULE_ADDRESS).
 
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
@@ -21,9 +22,9 @@ import {
   type Hex,
 } from "viem";
 import { sepolia } from "viem/chains";
-import type { SellerContracts } from "./addresses.ts";
+import { v2ContractsFromEnv, type SellerContracts } from "./addresses.ts";
 import { onboardSeller, type OnboardEvent } from "./onboard.ts";
-import { planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
+import { parseUsdc, planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
 import { loadState, saveState, signerFromEnv } from "./node.ts";
 
 const USAGE = `Usage: jobhook-seller --name <label> --description <text> [options]
@@ -38,7 +39,9 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
   --state <path>         state file (default .jobhook/seller-<label>.json)
   --version <n>          salt version for fresh resolvers/registry (default 0)
-  --fee-bps <n>          limit-order fee for JobMarket.listService (default 30 = 0.3%)
+  --fee <usdc>           flat fee per job for JobMarket.listService, in USDC (default 0.10)
+  --token-name <name>    agent token name for AgentTokens.launch (default <label>.eth)
+  --token-symbol <sym>   agent token symbol (default: the label, uppercase, at most 8 characters)
   --dev                  without JobHookRecords: give the seller all resolver roles
   --dry-run              print the plan and send nothing
   --address <0x…>        seller address for --dry-run without a key
@@ -88,7 +91,9 @@ async function main() {
       "agent-id": { type: "string" },
       state: { type: "string" },
       version: { type: "string" },
-      "fee-bps": { type: "string" },
+      fee: { type: "string" },
+      "token-name": { type: "string" },
+      "token-symbol": { type: "string" },
       dev: { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       address: { type: "string" },
@@ -122,10 +127,13 @@ async function main() {
   if (a["agent-id"]) state.agentId = BigInt(a["agent-id"]);
 
   const contracts: Partial<SellerContracts> = {
-    jobHookRecords: optionalAddress("JOBHOOK_RECORDS_ADDRESS"),
-    jobMarket: optionalAddress("JOB_MARKET_ADDRESS"),
+    ...v2ContractsFromEnv(process.env),
     disputeModule: optionalAddress("DISPUTE_MODULE_ADDRESS"),
   };
+  const tokenSymbol = a["token-symbol"];
+  if (tokenSymbol !== undefined && !/^[A-Za-z0-9]{1,11}$/.test(tokenSymbol)) {
+    throw new Error("--token-symbol must be 1 to 11 letters or digits");
+  }
 
   const profile = {
     label,
@@ -140,7 +148,9 @@ async function main() {
     profile,
     contracts,
     version: a.version ? BigInt(a.version) : undefined,
-    feeBps: a["fee-bps"] ? Number(a["fee-bps"]) : undefined,
+    fee: a.fee ? parseUsdc(a.fee) : undefined,
+    tokenName: a["token-name"],
+    tokenSymbol,
     devMode: a.dev,
   };
 

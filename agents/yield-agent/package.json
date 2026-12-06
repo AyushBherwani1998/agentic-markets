@@ -1,0 +1,23 @@
+{
+  "name": "@jobhook/yield-agent",
+  "version": "0.1.0",
+  "private": true,
+  "description": "JobHook yield seller: deposits into the approved vault with the best rate, proven by the vault-value outcome",
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test 'test/*.test.ts'",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@jobhook/seller-sdk": "workspace:*",
+    "viem": "2.58.10"
+  },
+  "devDependencies": {
+    "@types/node": "^20",
+    "typescript": "5.9.3"
+  }
+}

@@ -32,6 +32,7 @@ import { Store, type ExecutorRecord } from "../src/agent/store.ts";
 const BUYER: Address = "0x00000000000000000000000000000000000000b1";
 const OTHER: Address = "0x00000000000000000000000000000000000000c2";
 const terms = {
+  outcome: 0,
   tokenIn: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
   tokenOut: "0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14",
   amountIn: 5_000_000n,
@@ -84,6 +85,14 @@ test("parseTerms validates and bounds the deadline", () => {
   assert.throws(() => parseTerms({ ...body, deadline: String(now + 31n * 86400n) }, now), /30 days/);
   assert.throws(() => parseTerms({ ...body, tokenIn: "nope" }, now), /tokenIn/);
   assert.throws(() => parseTerms({ ...body, amountIn: "0" }, now), /> 0/);
+  // v2: outcome 0 or 1 (number or string), uint128 amounts, ERC-20 in, native ETH out allowed for swaps.
+  assert.throws(() => parseTerms({ ...body, outcome: undefined }, now), /outcome/);
+  assert.throws(() => parseTerms({ ...body, outcome: 2 }, now), /outcome/);
+  assert.equal(parseTerms({ ...body, outcome: "1", tokenOut: terms.tokenIn }, now).outcome, 1);
+  assert.throws(() => parseTerms({ ...body, amountIn: String(1n << 128n) }, now), /uint128/);
+  assert.throws(() => parseTerms({ ...body, tokenIn: zeroAddress }, now), /ERC-20/);
+  assert.equal(parseTerms({ ...body, tokenOut: zeroAddress }, now).tokenOut, zeroAddress);
+  assert.throws(() => parseTerms({ ...body, outcome: 1, tokenOut: zeroAddress }, now), /vaults' asset/);
 });
 
 type FakeName = { expiry: bigint; owner: Address; buyer?: Address; addr?: Address };

@@ -8,6 +8,7 @@ import {
   type PublicClient,
 } from "viem";
 import {
+  agentTokensAbi,
   erc20Abi,
   ethRegistrarAbi,
   identityRegistryAbi,
@@ -18,7 +19,7 @@ import {
   userRegistryAbi,
   verifiableFactoryAbi,
 } from "./abis.ts";
-import { SEPOLIA_CHAIN_ID, sepoliaContracts, type SellerContracts } from "./addresses.ts";
+import { isDeployed, SEPOLIA_CHAIN_ID, sepoliaContracts, type SellerContracts } from "./addresses.ts";
 import { assertSellerLabel, labelId, sellerSalts } from "./ens.ts";
 import {
   agentURIFor,
@@ -60,6 +61,8 @@ export type StepId =
   | "identity.finalizeURI"
   | "identity.approveDisputeModule"
   | "market.registerSeller"
+  | "agent.launchToken"
+  | "market.addStake"
   | "market.listService";
 
 /**
@@ -109,8 +112,12 @@ export type PlanOptions = {
   durationSeconds?: bigint;
   /** Seller bond to approve, in USDC base units. Default: JobMarket's `config().minBond`. */
   bond?: bigint;
-  /** Limit-order fee for JobMarket.listService, in basis points. Default 30 (0.3%). */
-  feeBps?: number;
+  /** Flat fee per job for JobMarket.listService, in USDC base units (6 decimals). Default 100_000 (0.10 USDC). */
+  fee?: bigint;
+  /** Agent token name for AgentTokens.launch. Default: the seller's ENS name. */
+  tokenName?: string;
+  /** Agent token symbol. Default: the ENS label, uppercase, letters and digits, at most 8 characters. */
+  tokenSymbol?: string;
   /**
    * Development only: with no JobHookRecords address, give the seller every
    * role on its main resolver so the rest of the flow can be tested.
@@ -120,6 +127,29 @@ export type PlanOptions = {
 };
 
 const call = (to: Address, data: Hex): Call => ({ to, data, value: 0n });
+
+/** 0.10 USDC per job. */
+export const DEFAULT_FEE = 100_000n;
+
+/** The agent token's default name: the seller's ENS name. */
+export const defaultTokenName = (label: string) => `${label}.eth`;
+
+/** The default symbol: the ENS label, uppercase, letters and digits only, at most 8 characters. */
+export const defaultTokenSymbol = (label: string) => label.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8) || "AGENT";
+
+/** USDC base units (6 decimals) as a decimal string, e.g. 100000 → "0.10". */
+export function formatUsdc(units: bigint): string {
+  const whole = units / 1_000_000n;
+  const frac = (units % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "").padEnd(2, "0");
+  return `${whole}.${frac}`;
+}
+
+/** "0.10" or "1" (USDC) → base units. Throws on more than 6 decimals or anything that isn't a number. */
+export function parseUsdc(v: string): bigint {
+  const m = /^(\d+)(?:\.(\d{0,6}))?$/.exec(v.trim());
+  if (!m) throw new Error(`"${v}" isn't a USDC amount (e.g. 0.10)`);
+  return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0"));
+}
 const same = (a: Address, b: Address) => isAddressEqual(a, b);
 
 export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan> {
@@ -131,8 +161,10 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
   const chainId = opts.chainId ?? SEPOLIA_CHAIN_ID;
   const version = opts.version ?? 0n;
   const duration = opts.durationSeconds ?? 365n * 24n * 60n * 60n;
-  const feeBps = opts.feeBps ?? 30;
+  const fee = opts.fee ?? DEFAULT_FEE;
   const label = profile.label;
+  const tokenName = opts.tokenName ?? defaultTokenName(label);
+  const tokenSymbol = opts.tokenSymbol ?? defaultTokenSymbol(label);
   const name = sellerName(label);
   const id = labelId(label);
   const salts = sellerSalts(name, version);
@@ -414,30 +446,84 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
     });
   }
 
-  // 13–14. JobMarket ---------------------------------------------------------------------------
+  // 13–16. JobMarket and the agent token ---------------------------------------------------
   const ensDone = steps
     .filter((s) => s.id.startsWith("ens."))
     .every((s) => s.status === "done");
-  if (!c.jobMarket) {
-    add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "blocked", detail: "JobMarket not deployed yet" });
-    add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "JobMarket not deployed yet" });
+  const T = {
+    register: "JobMarket.registerSeller (locks the USDC bond)",
+    launch: `AgentTokens.launch (${tokenName}, ${tokenSymbol})`,
+    stake: "JobMarket.addStake (stake the agent token)",
+    list: `JobMarket.listService (${formatUsdc(fee)} USDC per job)`,
+  };
+  const blockAll = (detail: string, from: "register" | "launch" = "register") => {
+    if (from === "register") add({ id: "market.registerSeller", title: T.register, status: "blocked", detail });
+    add({ id: "agent.launchToken", title: T.launch, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
+    add({ id: "market.addStake", title: T.stake, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
+    add({ id: "market.listService", title: T.list, status: "blocked", detail: from === "register" ? "after registerSeller" : detail });
+  };
+  if (!isDeployed(c.jobMarket)) {
+    blockAll("JobMarket v2 isn't deployed yet (set JOBHOOK_MARKET)");
   } else {
     const market = { address: c.jobMarket, abi: jobMarketAbi } as const;
     const [registered, registeredId] = await client.readContract({ ...market, functionName: "sellerOf", args: [seller] });
     if (registered) {
-      add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "done", detail: `agentId ${registeredId}` });
-      const s = await client.readContract({ ...market, functionName: "getSeller", args: [registeredId] });
-      const listed = s.listed && s.feeBps === feeBps;
+      add({ id: "market.registerSeller", title: T.register, status: "done", detail: `agentId ${registeredId}` });
+      const [s, cfg] = await Promise.all([
+        client.readContract({ ...market, functionName: "getSeller", args: [registeredId] }),
+        client.readContract({ ...market, functionName: "config" }),
+      ]);
+      const minStake = cfg[3];
+
+      // Agent token: launched once per agentId, by the seller.
+      let token: Address = zeroAddress;
+      if (!isDeployed(c.agentTokens)) {
+        add({ id: "agent.launchToken", title: T.launch, status: "blocked", detail: "AgentTokens isn't deployed yet (set JOBHOOK_AGENT_TOKENS)" });
+      } else {
+        token = await client.readContract({ address: c.agentTokens, abi: agentTokensAbi, functionName: "tokenOf", args: [registeredId] });
+        add(
+          token !== zeroAddress
+            ? { id: "agent.launchToken", title: T.launch, status: "done", detail: token }
+            : {
+                id: "agent.launchToken",
+                title: T.launch,
+                status: "ready",
+                calls: [call(c.agentTokens, encodeFunctionData({ abi: agentTokensAbi, functionName: "launch", args: [registeredId, tokenName, tokenSymbol] }))],
+              },
+        );
+      }
+
+      // Stake: at least config().minStake of the agent token.
+      if (s.stake >= minStake) {
+        add({ id: "market.addStake", title: T.stake, status: "done", detail: `${s.stake} staked (min ${minStake})` });
+      } else if (token === zeroAddress) {
+        add({ id: "market.addStake", title: T.stake, status: "blocked", detail: "after agent.launchToken" });
+      } else {
+        const need = minStake - s.stake;
+        const [allowance, balance] = await Promise.all([
+          client.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [seller, c.jobMarket] }),
+          client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [seller] }),
+        ]);
+        const calls: Call[] = [];
+        if (allowance < need) calls.push(call(token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.jobMarket, need] })));
+        calls.push(call(c.jobMarket, encodeFunctionData({ ...market, functionName: "addStake", args: [need] })));
+        add(
+          balance < need
+            ? { id: "market.addStake", title: T.stake, status: "blocked", detail: `needs ${need} agent tokens, the seller holds ${balance}` }
+            : { id: "market.addStake", title: T.stake, status: "ready", detail: `${need} (min ${minStake})`, calls },
+        );
+      }
+
+      const listed = s.listed && s.fee === fee;
       add({
         id: "market.listService",
-        title: `JobMarket.listService (${feeBps / 100}% fee)`,
+        title: T.list,
         status: listed ? "done" : "ready",
-        detail: listed ? undefined : s.listed ? `re-price from ${s.feeBps / 100}%` : undefined,
-        calls: listed ? [] : [call(c.jobMarket, encodeFunctionData({ ...market, functionName: "listService", args: [feeBps] }))],
+        detail: listed ? undefined : s.listed ? `re-price from ${formatUsdc(s.fee)} USDC` : undefined,
+        calls: listed ? [] : [call(c.jobMarket, encodeFunctionData({ ...market, functionName: "listService", args: [fee] }))],
       });
     } else if (!ensDone || agentId === undefined) {
-      add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "blocked", detail: "after the identity and ENS steps" });
-      add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "after registerSeller" });
+      blockAll("after the identity and ENS steps");
     } else {
       const [minBond] = await client.readContract({ ...market, functionName: "config" });
       const bond = opts.bond ?? minBond;
@@ -447,11 +533,11 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
       if (allowance < bond) calls.push(call(c.usdc, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [c.jobMarket, bond] })));
       calls.push(call(c.jobMarket, encodeFunctionData({ ...market, functionName: "registerSeller", args: [agentId, label, mainResolver, executorRegistry] })));
       if (balance < bond) {
-        add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "waiting", detail: `needs ${bond} USDC base units for the bond (faucet.circle.com)` });
+        add({ id: "market.registerSeller", title: T.register, status: "waiting", detail: `needs ${bond} USDC base units for the bond (faucet.circle.com)` });
       } else {
-        add({ id: "market.registerSeller", title: "JobMarket.registerSeller (locks bond)", status: "ready", calls });
+        add({ id: "market.registerSeller", title: T.register, status: "ready", calls });
       }
-      add({ id: "market.listService", title: "JobMarket.listService", status: "blocked", detail: "after registerSeller" });
+      blockAll("after registerSeller", "launch");
     }
   }
 

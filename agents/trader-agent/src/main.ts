@@ -1,23 +1,27 @@
-// JobHook trader agent: the reference seller (design doc sections 5.6 and 5.7).
+// JobHook trader agent (FairFill): best-execution swaps with patient-limit timing.
 //
 //   pnpm agent:trader
 //
 // All of the protocol (executors, records, the kill switch, signed logs, the
-// HTTP API and the fill loop) comes from @jobhook/seller-sdk/agent. This
-// agent only brings its strategy. Env: see .env.example.
+// HTTP API, redeeming the buyer's delegation, and settlement) comes from
+// @jobhook/seller-sdk/agent. This agent only brings its strategy. Env: see README.
 
 import { existsSync } from "node:fs";
-import { jobPoolPriceFeed, runSellerAgent } from "@jobhook/seller-sdk/agent";
+import { bestRoutePriceFeed, parsePoolList, runSellerAgent } from "@jobhook/seller-sdk/agent";
 import { patientLimit } from "./strategy.ts";
 
 if (existsSync(".env")) process.loadEnvFile(".env");
 process.env.SELLER_ENS_NAME ||= "trader-agent";
 
+// Extra v4 pools to quote besides the Sepolia defaults: "tokenA:tokenB:fee:tickSpacing[:hooks];…"
+const routes = { extraCandidates: parsePoolList(process.env.SWAP_EXTRA_POOLS) };
+
 await runSellerAgent({
   strategy: patientLimit({
     improveBps: BigInt(process.env.IMPROVE_BPS || 30),
     finalSeconds: BigInt(process.env.FINAL_SECONDS || 600),
+    routes,
   }),
-  // What the order's amountIn gets from its job pool right now (StateView + v4 swap math).
-  priceFeed: jobPoolPriceFeed(),
+  // market.quote(): the best venue's output right now (V4Quoter across the candidate pools).
+  priceFeed: bestRoutePriceFeed(routes),
 });

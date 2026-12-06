@@ -4,6 +4,7 @@ import { COIN_TYPE_ETH, dnsEncode, labelId } from "../ens.ts";
 import { readResolverText } from "../records.ts";
 import { RegistryRoles } from "../roles.ts";
 import type { SellerSigner } from "../signer.ts";
+import type { SellerContracts } from "../addresses.ts";
 import {
   decodeFunctionResult,
   encodeAbiParameters,
@@ -54,6 +55,8 @@ export type ExecutorContext = {
   /** JobHookSubnameRegistrar, to label executors with the buyer's username. */
   buyerRegistrar?: Address;
   jobMarket?: Address;
+  /** The JobHook contracts in use (Sepolia defaults plus env overrides). Default: sepoliaContracts. */
+  contracts?: SellerContracts;
   /** Public web app origin, for the `jobhook.log` record. */
   appUrl?: string;
   /**
@@ -72,7 +75,7 @@ export type ExecutorContext = {
   log: AgentLogger;
 };
 
-/** The executor's Hybrid smart account. Counterfactual until its first fill deploys it. */
+/** The executor's Hybrid smart account: the buyer's delegate. Counterfactual until its first redemption deploys it. */
 export function executorAccount(ctx: ExecutorContext, salt: Hex) {
   return toMetaMaskSmartAccount({
     client: ctx.publicClient,
@@ -348,7 +351,7 @@ export function attachOrder(
       [orderKey(orderId, "status"), formatStatus("waiting")],
       [JOBHOOK_STATUS_KEY, formatStatus("waiting")],
     ]);
-    void ctx.log.action(`Order attached to ${rec.name}; watching the pool`, { orderId, txHash: hash });
+    void ctx.log.action(`Order attached to ${rec.name}; watching it`, { orderId, txHash: hash });
     const order: OrderRecord = { delegationHash, delegation, termsHash: tHash, status: "waiting", attachedAt: Date.now() };
     const next: ExecutorRecord = { ...rec, orders: { ...rec.orders, [orderId.toLowerCase()]: order } };
     await ctx.store.put(next);

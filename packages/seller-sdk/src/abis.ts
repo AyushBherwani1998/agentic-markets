@@ -77,28 +77,81 @@ export const erc20Abi = parseAbi([
   "function allowance(address owner, address spender) view returns (uint256)",
   "function approve(address spender, uint256 amount) returns (bool)",
   "function mint(address to, uint256 amount)",
+  "function symbol() view returns (string)",
+  "function decimals() view returns (uint8)",
 ]);
 
 /** IJobMarket.OrderStatus, by position. */
 export const ORDER_STATUS = ["None", "Open", "Filled", "Settled", "Refunded", "Cancelled", "Disputed", "Expired"] as const;
 
-/** JobRouter (packages/contracts/src/JobRouter.sol): the executor's fill call and its receipt event. */
-export const jobRouterAbi = parseAbi([
-  "function fill(bytes32 orderId, (address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks) key, bytes permissionContext) returns (uint256 amountOut)",
-  "event JobFilled(bytes32 indexed orderId, address indexed executor, address indexed buyer, uint256 amountIn, uint256 amountOut, uint256 fee)",
-]);
+/** IJobMarket.Outcome: what an order's result is measured in. */
+export const OUTCOME = { Balance: 0, VaultValue: 1 } as const;
+export type Outcome = (typeof OUTCOME)[keyof typeof OUTCOME];
 
-/** JobMarket (packages/contracts/src/JobMarket.sol): what onboarding and the agent use. */
+const orderTuple =
+  "(address buyer, uint64 deadline, uint8 status, uint8 outcome, address executor, uint64 filledAt, address tokenIn, uint64 challengeEnds, address tokenOut, uint64 disputeEnds, uint128 amountIn, uint128 minAmountOut, uint128 fee, uint128 amountOut, uint128 disputeBond, uint256 agentId, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash)";
+
+/** JobMarket v2 (packages/contracts/src/JobMarket.sol): what onboarding and the agent use. */
 export const jobMarketAbi = parseAbi([
   "function registerSeller(uint256 agentId, string label, address resolver, address executorRegistry)",
-  "function listService(uint16 feeBps)",
+  "function listService(uint128 fee)",
   "function unlistService()",
+  "function addStake(uint128 amount)",
   "function sellerOf(address account) view returns (bool registered, uint256 agentId)",
   "function isSellerActive(uint256 agentId) view returns (bool)",
-  "function getSeller(uint256 agentId) view returns ((address account, uint16 feeBps, bool listed, bool delisted, uint64 exitAt, uint128 bond, uint32 settledJobs, uint32 disputesLost, uint32 activeOrders, address resolver, address executorRegistry, string label))",
-  "function config() view returns (uint128 minBond, uint128 disputeBond, uint16 maxFeeBps, uint32 windowNew, uint32 windowTrusted, uint32 trustedAfter, uint32 disputeTimeout, uint32 exitDelay)",
+  "function getSeller(uint256 agentId) view returns ((address account, bool listed, bool delisted, uint64 exitAt, uint128 fee, uint128 bond, uint128 stake, uint32 settledJobs, uint32 disputesLost, uint32 activeOrders, address resolver, address executorRegistry, string label))",
+  "function config() view returns (uint128 minBond, uint128 disputeBond, uint128 maxFee, uint128 minStake, uint16 slashStakeBps, uint32 settleGrace, uint32 windowNew, uint32 windowTrusted, uint32 trustedAfter, uint32 disputeTimeout, uint32 exitDelay)",
+  "function quoteFee(uint256 agentId) view returns (uint128)",
   "function settle(bytes32 orderId)",
   "function claim(address token)",
-  "function getOrder(bytes32 orderId) view returns ((address buyer, uint64 deadline, uint8 status, bool feeFunded, address executor, uint64 filledAt, address tokenIn, uint64 challengeEnds, address tokenOut, uint64 disputeEnds, uint128 amountIn, uint128 minAmountOut, uint128 fee, uint128 amountOut, uint128 disputeBond, uint256 agentId, uint256 executorTokenId, bytes32 termsHash, bytes32 delegationHash))",
+  `function getOrder(bytes32 orderId) view returns (${orderTuple})`,
+  "function orderOf(address buyer, bytes32 delegationHash) view returns (bytes32 orderId)",
   "function claimable(address token, address account) view returns (uint256)",
+  "function termsHash(uint8 outcome, address tokenIn, address tokenOut, uint128 amountIn, uint128 minAmountOut, uint64 deadline) view returns (bytes32)",
+  "event OrderFilled(bytes32 indexed orderId, uint256 amountIn, uint256 amountOut, uint64 challengeEnds)",
+  "event OrderSettled(bytes32 indexed orderId, uint256 indexed agentId, uint128 fee, uint256 boughtBack)",
+]);
+
+/** AgentTokens (packages/contracts/src/AgentTokens.sol): one token per seller, with its JobHook pool. */
+export const agentTokensAbi = parseAbi([
+  "function launch(uint256 agentId, string name, string symbol) returns (address token)",
+  "function tokenOf(uint256 agentId) view returns (address)",
+  "function poolKey(uint256 agentId) view returns ((address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks))",
+  "event AgentLaunched(uint256 indexed agentId, address indexed token, bytes32 indexed poolId, address payout, uint256 poolTokens, uint256 sellerTokens)",
+]);
+
+/** JobMarketEnforcer: the hire delegation's caveat, and its venue registry. */
+export const jobMarketEnforcerAbi = parseAbi([
+  "function vaults() view returns (address[])",
+  "function allowedCall(address target, bytes4 selector) view returns (bool)",
+  "function approvedSpender(address spender) view returns (bool)",
+]);
+
+const poolKeyTuple = "(address currency0, address currency1, uint24 fee, int24 tickSpacing, address hooks)";
+
+/** JobSwapAdapter: exact-input swap on any v4 pool; pulls from and pays msg.sender (the buyer's account). */
+export const jobSwapAdapterAbi = parseAbi([
+  `function swapExactIn(${poolKeyTuple} key, bool zeroForOne, uint128 amountIn, uint128 minAmountOut, bytes hookData) returns (uint256 amountOut)`,
+  "event Swapped(address indexed account, bytes32 indexed poolId, bool zeroForOne, uint256 amountIn, uint256 amountOut)",
+]);
+
+/** DemoVault: a plain ERC-4626 vault with a displayed rate. */
+export const demoVaultAbi = parseAbi([
+  "function name() view returns (string)",
+  "function asset() view returns (address)",
+  "function apyBps() view returns (uint16)",
+  "function deposit(uint256 assets, address receiver) returns (uint256 shares)",
+  "function balanceOf(address account) view returns (uint256)",
+  "function convertToAssets(uint256 shares) view returns (uint256)",
+  "function maxDeposit(address receiver) view returns (uint256)",
+]);
+
+/** Uniswap v4 V4Quoter. Not a view: call it with eth_call (simulateContract). */
+export const v4QuoterAbi = parseAbi([
+  `function quoteExactInputSingle((${poolKeyTuple} poolKey, bool zeroForOne, uint128 exactAmount, bytes hookData) params) returns (uint256 amountOut, uint256 gasEstimate)`,
+]);
+
+/** MetaMask DelegationManager (Delegation Framework v1.3). */
+export const delegationManagerAbi = parseAbi([
+  "function redeemDelegations(bytes[] permissionContexts, bytes32[] modes, bytes[] executionCallDatas)",
 ]);

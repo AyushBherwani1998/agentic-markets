@@ -8,7 +8,7 @@ import {
   type PublicClient,
 } from "viem";
 import { permissionedResolverAbi } from "./abis.ts";
-import type { SellerContracts } from "./addresses.ts";
+import { isDeployed, type SellerContracts } from "./addresses.ts";
 import { sellerAvatarUri } from "./avatar.ts";
 import { agentRegistrationKey, COIN_TYPE_ETH, dnsEncode } from "./ens.ts";
 
@@ -120,7 +120,7 @@ export function sellerTextRecords(
   if (profile.mcpEndpoint) records.push(["agent-endpoint[mcp]", profile.mcpEndpoint]);
   if (profile.logsEndpoint) records.push(["agent-endpoint[logs]", profile.logsEndpoint]);
   if (profile.apiEndpoint) records.push(["agent-endpoint[api]", profile.apiEndpoint]);
-  if (ctx.contracts.jobMarket) {
+  if (isDeployed(ctx.contracts.jobMarket)) {
     records.push(["jobhook.listings", `eip155:${ctx.chainId}:${ctx.contracts.jobMarket}`]);
   }
   return records;

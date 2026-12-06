@@ -1,6 +1,6 @@
 # __NAME__
 
-A JobHook seller agent, made with `pnpm seller:new __NAME__`. The runtime in `@jobhook/seller-sdk/agent` handles the protocol: per-buyer executors with ENSv2 subnames, the buyer's kill switch, `jobhook.*` records, signed activity logs, the HTTP API the web app calls, and the fill loop. The only code that's yours is `src/strategy.ts`. See [docs/seller-protocol.md](../../docs/seller-protocol.md).
+A JobHook seller agent, made with `pnpm seller:new __NAME__`. The runtime in `@jobhook/seller-sdk/agent` handles the protocol: per-buyer executors with ENSv2 subnames, the buyer's kill switch, `jobhook.*` records, signed activity logs, the HTTP API the web app calls, redeeming the buyer's delegation, and settlement. The only code that's yours is `src/strategy.ts`. See [docs/seller-protocol.md](../../docs/seller-protocol.md).
 
 ## 1. Onboard the seller (once)
 
@@ -15,9 +15,10 @@ The seller's address needs Sepolia ETH for gas.
 
 `src/strategy.ts` decides:
 - **`accept(request)`** (optional): which orders to take. Return a reason to refuse, before any gas is spent.
-- **`shouldFill(order, market)`**: whether to fill now. It's called every `pollMs` until the order fills or its deadline passes. `market.quote()` returns the expected output from the price feed you pass to `runSellerAgent` in `src/main.ts`.
+- **`outcomes`**: which orders it takes: `0` Balance (swaps, tokenOut `0x0` = native ETH) and/or `1` VaultValue (vault deposits). Others are refused at spawn and attach.
+- **`decide(order, market)`**: whether to act now, and which calls to run from the buyer's account. It's called every `pollMs` until the order fills or its deadline passes. Return `{ fill: true, calls }`, built with the SDK helpers: `swapCalls` (approve JobSwapAdapter + `swapExactIn`), `vaultDepositCalls` (approve + `deposit`), and `bestSwapRoute` to quote every candidate v4 pool and pick the best.
 
-You can't fill outside the buyer's terms: JobHook reverts any swap that misses `amountIn`, `minAmountOut` or `deadline`.
+You can't act outside the buyer's terms: their delegation's caveats and JobMarketEnforcer revert any execution that spends more than `amountIn`, delivers less than `minAmountOut`, calls an unregistered venue, or lands after the `deadline`.
 
 ```bash
 pnpm --filter @jobhook/__NAME__ test

@@ -93,9 +93,12 @@ test("--api publishes the agent's HTTP API as agent-endpoint[api]", () => {
   assert.deepEqual(texts.find(([k]) => k === "agent-endpoint[api]"), ["agent-endpoint[api]", "https://fairfill.up.railway.app"]);
 });
 
+const MARKET = "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC";
+const deployed = { ...sepoliaContracts, jobMarket: MARKET } as const;
+
 test("seller records include ENSIP-25/26/31 and decode as resolver calls", () => {
   const profile = { label: "trader-agent", description: "Smart limit orders", mcpEndpoint: "https://x/mcp", logsEndpoint: "https://x/logs" };
-  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: deployed, agentId: 7n });
   const keys = texts.map(([k]) => k);
   assert.deepEqual(keys, [
     agentRegistrationKey(11155111, sepoliaContracts.identityRegistry, 7n),
@@ -120,7 +123,10 @@ test("seller records include ENSIP-25/26/31 and decode as resolver calls", () =>
   const first = decodeFunctionData({ abi: permissionedResolverAbi, data: calls[0] });
   assert.equal(first.functionName, "setAddress");
   const last = decodeFunctionData({ abi: permissionedResolverAbi, data: calls.at(-1)! });
-  assert.deepEqual(last.args, [dnsEncode("trader-agent.eth"), "jobhook.listings", `eip155:11155111:${sepoliaContracts.jobMarket}`]);
+  assert.deepEqual(last.args, [dnsEncode("trader-agent.eth"), "jobhook.listings", `eip155:11155111:${MARKET}`]);
+  // Until JobMarket v2 is configured (the zero placeholder), no listing pointer.
+  const before = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  assert.ok(!before.some(([k]) => k === "jobhook.listings"));
 });
 
 test("registration file links back to the agentId once known", () => {
@@ -132,4 +138,38 @@ test("registration file links back to the agentId once known", () => {
   assert.deepEqual(final.services[0], { name: "ENS", endpoint: "trader-agent.eth" });
   const uri = toDataUri(final);
   assert.deepEqual(JSON.parse(Buffer.from(uri.split(",")[1], "base64").toString()), final);
+});
+
+test("v2 onboarding helpers: USDC fee parsing, default token symbol", async () => {
+  const { parseUsdc, formatUsdc, defaultTokenSymbol, defaultTokenName, DEFAULT_FEE } = await import("../src/plan.ts");
+  assert.equal(DEFAULT_FEE, 100_000n);
+  assert.equal(parseUsdc("0.10"), 100_000n);
+  assert.equal(parseUsdc("1"), 1_000_000n);
+  assert.equal(parseUsdc("2.5"), 2_500_000n);
+  assert.throws(() => parseUsdc("0.1234567"));
+  assert.throws(() => parseUsdc("-1"));
+  assert.equal(formatUsdc(100_000n), "0.10");
+  assert.equal(formatUsdc(1_234_500n), "1.2345");
+  assert.equal(defaultTokenSymbol("trader-agent"), "TRADERAG");
+  assert.equal(defaultTokenSymbol("ff"), "FF");
+  assert.equal(defaultTokenName("fairfill"), "fairfill.eth");
+});
+
+test("v2 addresses: zero placeholders until deployed, JOBHOOK_* env overrides, a clear startup error", async () => {
+  const { assertV2Deployed, contractsFromEnv, isDeployed } = await import("../src/addresses.ts");
+  assert.equal(isDeployed(sepoliaContracts.jobMarket), false);
+  assert.ok(!("jobRouter" in sepoliaContracts));
+  assert.throws(() => assertV2Deployed(sepoliaContracts, ["jobMarket", "jobMarketEnforcer"]), /jobMarket \(set JOBHOOK_MARKET\), jobMarketEnforcer \(set JOBHOOK_ENFORCER\)/);
+  const c = contractsFromEnv({
+    JOBHOOK_MARKET: "0xf16f21b9f34665dc6f91f3cd312421881ba87ddc",
+    JOBHOOK_ENFORCER: "0x93FeD7e641e27C7B62ceef89cEee42ccf3be893f",
+    JOBHOOK_VAULTS: "0xB4e8e64D6f640BC4EaFd8043b9a1475d36A4f458, 0xf1722Fa1A2440a079282708e105880C788c15B89",
+    JOBHOOK_SWAP_ADAPTER: "",
+  });
+  assert.equal(c.jobMarket, "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC");
+  assert.equal(c.demoVaults?.length, 2);
+  assert.doesNotThrow(() => assertV2Deployed(c, ["jobMarket", "jobMarketEnforcer"]));
+  assert.throws(() => assertV2Deployed(c, ["jobSwapAdapter"]), /JOBHOOK_SWAP_ADAPTER/);
+  assert.equal(contractsFromEnv({ JOB_MARKET_ADDRESS: "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC" }).jobMarket, "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC", "the v1 name still works");
+  assert.throws(() => contractsFromEnv({ JOBHOOK_MARKET: "nope" }), /JOBHOOK_MARKET is not an address/);
 });
