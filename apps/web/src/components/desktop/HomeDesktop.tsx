@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { Hex } from "viem";
 import { Bazaar } from "@/components/bazaar/Bazaar";
 import { AgentWindow } from "@/components/desktop/AgentWindow";
+import { WalletBox } from "@/components/desktop/WalletBox";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
 import { HireBalloon, HireRunners, HireTray, useVisibleJob } from "@/components/desktop/HireJobs";
 import { BAZAAR_ID, DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
@@ -182,6 +183,9 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
           </div>
           <ErrorBoundary label="Your agents">
             <HiredAgents smartAccount={smartAccount} />
+          </ErrorBoundary>
+          <ErrorBoundary label="Your wallet">
+            <WalletBox account={smartAccount?.address} />
           </ErrorBoundary>
           <p className="m-0 text-sm leading-5 text-ink">
             Tip: tell the Bazaar the swap you want, like &ldquo;swap 1 ETH to USDC at 3,200 within 24 hours&rdquo;.
