@@ -148,6 +148,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                   <PixelIcon name="question" size={18} />
                 </span>
                 <input
+                  data-bazaar-search
                   id={inputId}
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
@@ -191,6 +192,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                 Search again
               </label>
               <input
+                data-bazaar-search
                 id={inputId}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}

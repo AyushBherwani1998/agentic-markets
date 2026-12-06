@@ -38,6 +38,30 @@ const ICONS = {
     rows: ["yyyy.rrr", "yyyy.rrr", "yyyy.rrr", "yyyy.rrr", "........", "bbbb.ggg", "bbbb.ggg", "bbbb.ggg"],
     palette: { y: "#f2c14e", r: "#e0533b", b: "#9fd0ff", g: "#7fd98a" },
   },
+  coin: {
+    rows: ["..kkkkkk..", ".kyyyyyyk.", "kywyyyyyyk", "kyyyddyyyk", "kyyyddyyyk", "kyyyddyyyk", "kyyyddyyyk", "kyyyyyyyyk", ".kyyyyyyk.", "..kkkkkk.."],
+    palette: { k: "#1d1d1d", y: "#f2c14e", w: "#fff6c8", d: "#a8740b" },
+  },
+  trophy: {
+    rows: [".kkkkkkkk.", "ykyywyyyky", "ykyywyyyky", ".kyyyyyyk.", "..kyyyyk..", "...kyyk...", "....kk....", "...kddk...", "..kddddk..", "..kkkkkk.."],
+    palette: { k: "#1d1d1d", y: "#f2c14e", w: "#fff6c8", d: "#8a5a2b" },
+  },
+  shield: {
+    rows: ["kkkkkkkkkk", "kggggggggk", "kggggggggk", "kgggggwggk", "kgwggwgggk", "kggwwggggk", ".kggggggk.", "..kggggk..", "...kggk...", "....kk...."],
+    palette: { k: "#1d1d1d", g: "#2f8a3a", w: "#ffffff" },
+  },
+  warn: {
+    rows: ["....kk....", "...kyyk...", "...kyyk...", "..kykkyk..", "..kykkyk..", ".kyykkyyk.", ".kyyyyyyk.", "kyyykkyyyk", "kyyyyyyyyk", "kkkkkkkkkk"],
+    palette: { k: "#1d1d1d", y: "#f2c14e" },
+  },
+  gear: {
+    rows: ["....kk....", ".k.kkkk.k.", "..kggggk..", ".kggkkggk.", "kkgk..kgkk", "kkgk..kgkk", ".kggkkggk.", "..kggggk..", ".k.kkkk.k.", "....kk...."],
+    palette: { k: "#1d1d1d", g: "#a7a49a" },
+  },
+  token: {
+    rows: ["..kkkkkk..", ".kbbbbbbk.", "kbwwwwwwbk", "kbbbwwbbbk", "kbbbwwbbbk", "kbbbwwbbbk", "kbbbwwbbbk", "kbbbbbbbbk", ".kbbbbbbk.", "..kkkkkk.."],
+    palette: { k: "#1d1d1d", b: "#3fb8a8", w: "#ffffff" },
+  },
   robot: {
     rows: ["....kk....", "....kk....", ".kkkkkkkk.", ".kffffffk.", ".kfkffkfk.", ".kffffffk.", ".kfkkkkfk.", ".kffffffk.", ".kkkkkkkk.", ".........."],
     palette: { k: "#1d1d1d", f: "currentColor" },
