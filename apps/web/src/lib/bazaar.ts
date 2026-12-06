@@ -131,14 +131,16 @@ export function parseDeadline(q: string): number | undefined {
 
 const NUM = String.raw`(\d[\d,]*(?:\.\d+)?)`;
 const clean = (n: string) => n.replace(/,/g, "");
+/** Ends a whole number: "3.2k" and "$1m" aren't read as 3.2 and 1 (the search fallback reads those). */
+const END = String.raw`(?!\w|[.,]\d)`;
 
 /** A plain limit order: "swap|sell|buy <amount> <token> … at <price>". */
 function parseLimitOrder(q: string): { draft?: DraftTerms; missing: string[] } {
   const missing: string[] = [];
-  const price = q.match(new RegExp(String.raw`(?:\bat|\bhits?|\breaches?|\bprice(?: of)?|@)\s*\$?\s*${NUM}`));
+  const price = q.match(new RegExp(String.raw`(?:\bat|\bhits?|\breaches?|\bprice(?: of)?|@)\s*\$?\s*${NUM}${END}`));
   // Look for the amount outside the price, so "at $3,200" isn't read as one.
   const rest = price ? q.slice(0, price.index) + " ".repeat(price[0].length) + q.slice(price.index! + price[0].length) : q;
-  const amount = rest.match(new RegExp(String.raw`(?:\$\s*${NUM})|(?:${NUM}\s*(eth|weth|usdc|usd)\b)`));
+  const amount = rest.match(new RegExp(String.raw`(?:\$\s*${NUM}${END})|(?:${NUM}\s*(eth|weth|usdc|usd)\b)`));
   if (!amount) missing.push("an amount, like 1 ETH");
   if (!price) missing.push("a price, like at 3,200");
   if (!amount || !price) return { missing };
@@ -191,7 +193,7 @@ function parseLimitOrder(q: string): { draft?: DraftTerms; missing: string[] } {
 
 /** "Earn yield on 100 USDC", "deposit $250 in the best vault": a VaultValue order in USDC. */
 function parseYield(q: string): { draft?: DraftTerms; missing: string[] } {
-  const amount = q.match(new RegExp(String.raw`(?:\$\s*${NUM})|(?:${NUM}\s*(eth|weth|usdc|usd)\b)`));
+  const amount = q.match(new RegExp(String.raw`(?:\$\s*${NUM}${END})|(?:${NUM}\s*(eth|weth|usdc|usd)\b)`));
   if (!amount) return { missing: ["an amount in USDC, like 100 USDC"] };
   const [qty, unit] = amount[1] !== undefined ? [amount[1], "$"] : [amount[2], amount[3]];
   if (!isUsdc(tokenFor(unit)!)) return { missing: ["an amount in USDC (the vaults hold USDC), like 100 USDC"] };
