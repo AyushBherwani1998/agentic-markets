@@ -10,6 +10,7 @@ import {
   type Address,
   type Chain,
   type Hex,
+  type Log,
   type PublicClient,
   type Transport,
   type WalletClient,
@@ -71,7 +72,7 @@ export async function sendSponsoredCalls({
   publicClient: PublicClient;
   accessToken: string | null;
   calls: { to: Address; data: Hex; value: bigint }[];
-}): Promise<{ userOpHash: Hex; transactionHash: Hex; sender: Address }> {
+}): Promise<{ userOpHash: Hex; transactionHash: Hex; sender: Address; logs: Log[] }> {
   const transport = bundlerTransport(accessToken);
   const rpc = createClient({ transport });
 
@@ -112,5 +113,8 @@ export async function sendSponsoredCalls({
     userOpHash,
     transactionHash: receipt.receipt.transactionHash,
     sender: receipt.sender,
+    // The bundler's receipt has the transaction's logs: callers read events from these instead
+    // of asking another RPC, which may not have indexed the block yet.
+    logs: receipt.receipt.logs,
   };
 }
