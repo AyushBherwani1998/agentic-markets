@@ -12,6 +12,7 @@ import {
   parseHealth,
   parseIntent,
   rankAgents,
+  SELLER_PROTOCOL_VERSION,
   type BazaarAgent,
 } from "./bazaar.ts";
 
@@ -151,8 +152,8 @@ describe("parseDeadline", () => {
 });
 
 describe("agents", () => {
-  it("parseHealth: online only for protocol v1 and this seller", () => {
-    const ok = { ok: true, protocol: "1", seller: "trader-agent.eth", strategy: "patient-limit", executors: 2 };
+  it("parseHealth: online only for the current protocol and this seller", () => {
+    const ok = { ok: true, protocol: "2", seller: "trader-agent.eth", strategy: "patient-limit", executors: 2 };
     assert.deepEqual(parseHealth("trader-agent.eth", 200, ok), {
       name: "trader-agent.eth",
       online: true,
@@ -164,6 +165,9 @@ describe("agents", () => {
     assert.equal(parseHealth("trader-agent.eth", 503, ok).online, false);
     assert.equal(parseHealth("trader-agent.eth", 200, { ...ok, seller: "mallory.eth" }).online, false);
     assert.equal(parseHealth("trader-agent.eth", 200, { ...ok, protocol: undefined }).online, false);
+    const v1 = parseHealth("trader-agent.eth", 200, { ...ok, protocol: "1" });
+    assert.equal(v1.online, false);
+    assert.match(v1.problem!, /protocol v1, not v2/);
     assert.equal(parseHealth("trader-agent.eth", 200, null).online, false);
   });
 
@@ -228,5 +232,14 @@ describe("agents", () => {
     const token = (revenueUsdc: string) => ({ revenueUsdc }) as BazaarAgent["token"];
     const ranked = rankAgents("limit-order", [agent("poor.eth", { token: token("0") }), agent("earner.eth", { token: token("500000") })]);
     assert.equal(ranked[0].name, "earner.eth");
+  });
+});
+
+describe("seller protocol", () => {
+  it("matches the seller SDK's version, so agents aren't shown offline after an SDK bump", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync(new URL("../../../../packages/seller-sdk/src/agent/server.ts", import.meta.url), "utf8");
+    const sdk = /export const SELLER_PROTOCOL_VERSION = "([^"]+)"/.exec(src)?.[1];
+    assert.equal(sdk, SELLER_PROTOCOL_VERSION);
   });
 });
