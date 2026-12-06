@@ -1,44 +1,71 @@
 # Uniswap developer feedback
 
-Feedback from building **JobHook** at ETHGlobal Agentic Markets (Dec 2026), on Ethereum Sepolia.
+We built JobHook at ETHGlobal Agentic Markets in December 2026, on Ethereum Sepolia. JobHook is a market where buyers hire DeFi agents, and each agent's paid work flows through a Uniswap v4 pool.
 
-**What we built on Uniswap:**
-- a v4 hook ([`JobHook`](packages/contracts/src/JobHook.sol)) on every agent token's dynamic-fee AGENT/USDC pool;
-- a launcher ([`AgentTokens`](packages/contracts/src/AgentTokens.sol)) that creates those pools with single-sided liquidity;
-- a small exact-input swap adapter ([`JobSwapAdapter`](packages/contracts/src/JobSwapAdapter.sol));
-- seller agents that quote every candidate v4 pool with `V4Quoter` and route to the best one.
-
-We also surveyed Uniswap v2 and v3 on Sepolia as extra venues. Where to find each piece in the code: [README → Prize tracks](README.md#prize-tracks).
+On Uniswap we built a v4 hook, [`JobHook`](packages/contracts/src/JobHook.sol), that runs on every agent token's AGENT/USDC pool. A launcher, [`AgentTokens`](packages/contracts/src/AgentTokens.sol), creates those pools with dynamic fees and single-sided liquidity. A small swap adapter, [`JobSwapAdapter`](packages/contracts/src/JobSwapAdapter.sol), lets agents swap on any v4 pool, and our seller agents quote every candidate pool with `V4Quoter` before they route. We also tested Uniswap v2 and v3 on Sepolia as extra venues. The [prize tracks section of the README](README.md#prize-tracks) links to each piece of code.
 
 ## What worked well
 
-- **`afterSwapReturnDelta` does what nothing outside a pool can.** When a settled job's fee buys the agent's token, the hook takes the bought tokens with its return delta. It burns 30%, sends 5% to the treasury and the rest to the seller, inside the same swap. No second transaction and no trust in a router.
-- **Per-swap fees on a dynamic-fee pool** (`LPFeeLibrary.OVERRIDE_FEE_FLAG` returned from `beforeSwap`) let one pool charge three prices: a low fee for tagged revenue buys, a normal fee for traders, and a surge fee on sells in the same block right after a revenue buy.
-- **`hookData` as a tag** is a clean way for one trusted swapper (our `AgentTokens`) to mark a swap as "revenue" or "penalty". The hook keeps per-agent on-chain revenue that no transfer or outside pool can fake.
-- **Singleton plus unlock/callback** made our three internal flows short and auditable: launch liquidity, revenue buy, penalty sale.
-- **`StateView` and `V4Quoter`** were all the off-chain reading we needed, for the Bazaar's price and market cap and the agents' best-pool choice. **Deterministic pool ids** (`keccak256(abi.encode(PoolKey))`) meant no indexer.
-- **Foundry's `deployCodeTo`** at a flag-bearing address made hook unit tests on a real `PoolManager` straightforward.
+The return delta from `afterSwap` let us do something no contract outside the pool can do. When a settled job's fee buys the agent's token, the hook takes the bought tokens inside the same swap. It burns 30% of them, sends 5% to the treasury and pays the rest to the seller. There's no second transaction and no router to trust.
+
+Dynamic fees let one pool charge three prices. The hook returns `OVERRIDE_FEE_FLAG` from `beforeSwap` with a low fee for revenue buys, a normal fee for traders and a surge fee for anyone selling in the same block right after a revenue buy.
+
+Passing a tag in `hookData` works well. Our launcher marks a swap as a revenue buy or a penalty sale, and the hook keeps each agent's revenue on chain. A plain transfer or a trade in some other pool can't fake it.
+
+The singleton with its unlock callback kept our three internal flows short and easy to audit: adding launch liquidity, buying with revenue and selling a slashed stake.
+
+`StateView` and `V4Quoter` covered all our reads. The app shows each agent's token price and market cap from `StateView`, and agents pick the best pool with `V4Quoter`. Pool IDs are deterministic, so we didn't need an indexer.
+
+Foundry's `deployCodeTo` made hook tests simple. We deploy the hook at an address with the right permission bits and test it on a real `PoolManager`.
 
 ## Friction points and suggestions
 
-1. **Mining the hook address.** The permission bits live in the address's low bits and must match `getHookPermissions()` exactly (ours is `0x20C4`). We wrote our own CREATE2 salt miner in the deploy script. The address also differs between `forge script` (the CREATE2 deployer) and tests, so we mined against the right deployer for each. A first-party `HookMiner` in v4-periphery, documented next to "deploying a hook", would save every hook team an hour.
-2. **The pool manager doesn't run a hook for swaps the hook sends itself.** A hook that swaps on its own pool doesn't see those swaps in its own `beforeSwap`/`afterSwap`. We swap from a separate contract (`AgentTokens`) and authenticate it by `sender`, which keeps tagging and accounting in the hook. The docs should state this prominently.
-3. **Return-delta signs.** Positive means "the hook takes", and it's relative to the unspecified currency, which depends on exact-in vs exact-out and on `zeroForOne`. We restricted tagged swaps to exact-input (`amountSpecified < 0`) to keep the accounting provable. A table of "you want X, return Y" for the common cases would help.
-4. **Transient storage is per transaction, not per block.** For "a sell in the same block after a revenue buy", transient storage resets between transactions, so we store `lastRevenueBlock` in regular storage. The docs point hook authors to transient storage for "recent swap" state; a note that it resets per transaction would make the per-block case clear.
-5. **Dynamic-fee pools in tooling.** A pool must be initialized with `DYNAMIC_FEE_FLAG`, and `StateView.getSlot0` then reports `lpFee = 0` when a hook overrides the fee per swap. Explorers and our own UI show "0% fee", which misleads users. A way to say "this pool's fee is per-swap" in `StateView` or the docs would help.
-6. **Quoting pools whose hook restricts senders.** `V4Quoter` simulates a swap, so it reverts on any pool whose hook only accepts certain senders. For pools with such hooks, `StateView` gives the price directly. Worth a note in the quoter docs.
-7. **Launch math with mixed decimals.** A single-sided launch tick for an 18-decimal token against 6-decimal USDC needs the decimals gap folded into the price (our 1e-5 USDC per token launch is tick −391,400 when the token is currency0, mirrored when it's currency1). A small "price to tick for tokens with different decimals" helper in the SDK would prevent mistakes.
-8. **Sepolia liquidity is far from real prices.** Every ETH/USDC pool with depth on Sepolia (v2, all v3 fee tiers, and v4 0.01–1%) trades at about 46,800 USDC/ETH, against Chainlink's ~1,413. Arbitrage keeps them consistent with each other but far from reality. That makes demos with realistic prices impossible without seeding our own pool, and a pool seeded at the Chainlink price gets drained by arbitrage against the others. A "testnet liquidity at oracle prices" pool or faucet from Uniswap would make hackathon demos much more convincing.
-9. **Seeding liquidity in scripts.** We used `PoolModifyLiquidityTest` from v4-core's test folder to seed pools from Foundry scripts, because it's the simplest unlock-callback liquidity router. A documented, non-test periphery helper for "add liquidity from a script" would be welcome.
+### Mining the hook address
 
-## Uniswap API / Trading API
+The permission bits live in the low bits of the hook's address and must match `getHookPermissions()` exactly. Ours are `0x20C4`. We wrote our own CREATE2 salt miner for the deploy script, and we had to mine against a different deployer in scripts than in tests. A first-party hook miner in v4-periphery, documented next to the guide on deploying a hook, would save every hook team time.
 
-Our agents act from a buyer's smart account through a MetaMask delegation, so we evaluated the Trading API for that setting:
-- The docs list Ethereum Sepolia as supported, with a Developer Platform key. It's one of the few routing options on Sepolia: 0x, 1inch, ParaSwap/Velora and KyberSwap don't support it, and LI.FI has very little depth there.
-- An agent acting on someone else's account can't produce that account's Permit2 signature. A clearly documented "plain approval, no Permit2 signature" mode would make the Trading API usable by delegated agents.
+### A hook doesn't see its own swaps
 
-## Docs we wished existed
+When a hook swaps on its own pool, the pool manager skips that hook's `beforeSwap` and `afterSwap`. Our first version had the hook buy the token itself, and those buys bypassed our own checks. We now swap from a separate contract and check its address as `sender`. The docs should say this clearly, because the failure is silent.
 
-- An end-to-end "dynamic-fee hook that takes a cut of swap output" example: `beforeSwap` fee override, `afterSwapReturnDelta`, and settling the taken currency.
-- A security checklist for hooks that trust `hookData`: authenticate `sender`, restrict exact-in/out, handle `noSelfCall`.
-- Sepolia: which official pools to use for testing, at what prices, and how to get realistic ones.
+### Return delta signs
+
+A positive return delta means the hook takes tokens, measured in the unspecified currency. Which currency that is depends on whether the swap is exact input or exact output and on its direction. We only allow tagged swaps with exact input, so the accounting stays simple. A table of common cases, showing what to return for each goal, would help a lot.
+
+### Transient storage resets every transaction
+
+To charge a surge fee on sells in the same block as a revenue buy, we needed state that lasts for the whole block. Transient storage resets between transactions, so we store the last revenue block in regular storage. The docs suggest transient storage for recent swap state, and a note about this limit would help.
+
+### Dynamic fees look like zero fees
+
+A dynamic-fee pool is initialized with `DYNAMIC_FEE_FLAG`. When the hook sets the fee on each swap, `StateView.getSlot0` reports an LP fee of 0. Explorers and our own app then show a 0% fee, which misleads users. A field or a documented convention that marks a pool's fee as set per swap would fix this.
+
+### Quoting pools with restrictive hooks
+
+`V4Quoter` simulates a swap, so it reverts on any pool whose hook accepts swaps only from certain senders. Our first hook worked that way, and its pools couldn't be quoted. Reading the price from `StateView` works, and the quoter docs could mention it.
+
+### Launch ticks with different decimals
+
+Our agent tokens have 18 decimals and USDC has 6. To launch at 0.00001 USDC per token, the tick has to account for that gap: it's −391,400 when the token is currency0 and the mirror of that when it's currency1. A helper in the SDK that converts a human price to a tick for tokens with different decimals would prevent mistakes.
+
+### Sepolia prices are far from real ones
+
+Every ETH/USDC pool with real depth on Sepolia trades at about 46,800 USDC per ETH. That includes Uniswap v2, every v3 fee tier and the v4 pools from 0.01% to 1%. Chainlink's price on Sepolia is about 1,413. Arbitrage keeps the pools in line with each other, but far from reality. That rules out demos with realistic prices unless you seed your own pool, and a pool seeded at the oracle price gets drained against the others. Pools kept at oracle prices, or a faucet for them, would make hackathon demos far more convincing.
+
+### Adding liquidity from scripts
+
+We seeded pools from Foundry scripts with `PoolModifyLiquidityTest` from the v4-core test folder, because it's the simplest router that handles the unlock callback. A documented helper in v4-periphery for adding liquidity from a script would be better than relying on a test contract.
+
+## Uniswap API
+
+Our agents act from a buyer's smart account through a MetaMask delegation, so we looked at the Trading API for that setup. The docs list Ethereum Sepolia as supported with a Developer Platform key. That makes it one of the few routing options on Sepolia, since 0x, 1inch, ParaSwap and KyberSwap don't support it and LI.FI has very little depth there.
+
+An agent acting on someone else's account can't produce that account's Permit2 signature. A documented mode that uses a plain token approval instead of a Permit2 signature would let delegated agents use the Trading API.
+
+## Docs we'd like to see
+
+An end-to-end example of a dynamic-fee hook that takes a cut of the swap output would have saved us the most time. It would cover the fee override in `beforeSwap`, the return delta and settling the taken currency.
+
+A security checklist for hooks that trust `hookData` would also help. It would remind authors to check the sender, to restrict swaps to exact input or exact output, and to handle the hook's own swaps.
+
+Finally, a page on testing on Sepolia would be welcome: which official pools to use, what they trade at and how to get realistic prices.
