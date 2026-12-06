@@ -82,6 +82,25 @@ async function postJson<T>(path: string, body: unknown, accessToken: string | nu
   return json;
 }
 
+/**
+ * The hire's last step: hand the order (or mandate) to the seller's agent. The server checks it on
+ * chain first, and its RPC can lag the bundler by a block or two, so retry a few times before
+ * telling the buyer what happened: the order exists and escrows the fee, cancelling refunds it.
+ */
+async function attachWithRetry(attach: () => Promise<unknown>, placed: string, tries = 4): Promise<void> {
+  for (let i = 1; ; i++) {
+    try {
+      await attach();
+      return;
+    } catch (e) {
+      if (i >= tries) {
+        throw new Error(`${placed}: ${(e as Error).message}. Cancel it from the agent's Orders to get the fee back, then hire again.`);
+      }
+      await new Promise((r) => setTimeout(r, 1500 * i));
+    }
+  }
+}
+
 export type SpawnResponse = {
   agentId: string;
   fee: string;
@@ -166,7 +185,7 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
       const delegationHash = hashDelegation(delegation);
 
       setStep("order");
-      const { transactionHash } = await sendSponsoredCalls({
+      const { transactionHash, logs } = await sendSponsoredCalls({
         smartAccount,
         publicClient,
         accessToken: await getAccessToken(),
@@ -196,7 +215,7 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
           },
         ],
       });
-      const receipt = await publicClient.getTransactionReceipt({ hash: transactionHash });
+      const receipt = { logs };
       const created = parseEventLogs({ abi: jobMarketAbi, eventName: "OrderCreated", logs: receipt.logs }).find((l) =>
         isAddressEqual(l.args.buyer, buyer),
       );
@@ -204,10 +223,9 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
       const orderId = created.args.orderId;
 
       setStep("attach");
-      await postJson(
-        "/api/hire/attach",
-        { seller, label: spawned.label, orderId, termsHash: spawned.termsHash, delegation },
-        await getAccessToken(),
+      await attachWithRetry(
+        async () => postJson("/api/hire/attach", { seller, label: spawned.label, orderId, termsHash: spawned.termsHash, delegation }, await getAccessToken()),
+        `Your order ${orderId.slice(0, 10)}… is on JobMarket, but ${seller} didn't receive it`,
       );
       return { orderId, executorName: spawned.name, transactionHash };
     },
@@ -330,7 +348,7 @@ export function useHireMandate(smartAccount: BuyerSmartAccount | undefined) {
       const delegationHash = hashDelegation(delegation);
 
       setStep("mandate");
-      const { transactionHash } = await sendSponsoredCalls({
+      const { transactionHash, logs } = await sendSponsoredCalls({
         smartAccount,
         publicClient,
         accessToken: await getAccessToken(),
@@ -364,7 +382,7 @@ export function useHireMandate(smartAccount: BuyerSmartAccount | undefined) {
           },
         ],
       });
-      const receipt = await publicClient.getTransactionReceipt({ hash: transactionHash });
+      const receipt = { logs };
       const created = parseEventLogs({ abi: jobMandatesAbi, eventName: "MandateCreated", logs: receipt.logs }).find((l) =>
         isAddressEqual(l.args.buyer, buyer),
       );
@@ -372,10 +390,9 @@ export function useHireMandate(smartAccount: BuyerSmartAccount | undefined) {
       const mandateId = created.args.mandateId;
 
       setStep("attach");
-      await postJson(
-        "/api/hire/attach",
-        { kind: "mandate", seller, label: spawned.label, mandateId, delegation },
-        await getAccessToken(),
+      await attachWithRetry(
+        async () => postJson("/api/hire/attach", { kind: "mandate", seller, label: spawned.label, mandateId, delegation }, await getAccessToken()),
+        `Your mandate ${mandateId.slice(0, 10)}… is on JobMandates, but ${seller} didn't receive it`,
       );
       return { mandateId, executorName: spawned.name, transactionHash, ends, fee: created.args.fee };
     },

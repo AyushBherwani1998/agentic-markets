@@ -40,6 +40,16 @@ const getClient = () =>
   (client ??= createPublicClient({ chain: sepolia, transport: http(getServerEnv().sepoliaRpcUrl) }) as PublicClient);
 
 const bad = (error: string, status = 400) => Response.json({ error }, { status });
+
+/** Reads until `found` (up to ~6 s): the order may be a block ahead of this server's RPC. */
+async function untilFound<T>(read: () => Promise<T>, found: (v: T) => boolean, tries = 5): Promise<T> {
+  let v = await read();
+  for (let i = 1; i < tries && !found(v); i++) {
+    await new Promise((r) => setTimeout(r, 1200));
+    v = await read();
+  }
+  return v;
+}
 const isBytes32 = (v: unknown): v is Hex => typeof v === "string" && isHex(v) && v.length === 66;
 
 export async function POST(request: NextRequest) {
@@ -70,9 +80,15 @@ export async function POST(request: NextRequest) {
     return bad("delegation is malformed");
   }
 
-  const order = await getClient()
-    .readContract({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, functionName: "getOrder", args: [body.orderId] })
-    .catch(() => null);
+  // Right after the hire's user operation, this RPC may not have the block yet: retry briefly.
+  const orderId = body.orderId as Hex;
+  const order = await untilFound(
+    () =>
+      getClient()
+        .readContract({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, functionName: "getOrder", args: [orderId] })
+        .catch(() => null),
+    (o) => Boolean(o && o.status !== 0),
+  );
   if (!order || order.status === 0) return bad("No such order on JobMarket", 404);
   if (ORDER_STATUS[order.status] !== "Open") return bad(`The order is ${ORDER_STATUS[order.status]}`, 409);
   if (order.delegationHash.toLowerCase() !== delegationHash.toLowerCase()) return bad("delegation isn't the one the order recorded");
@@ -113,11 +129,15 @@ async function attachMandate(seller: string, label: string, body: Record<string,
 
   const client = getClient();
   const mandates = { address: jobhookContracts.jobMandates, abi: jobMandatesAbi } as const;
-  const [recorded, m, active] = await Promise.all([
-    client.readContract({ ...mandates, functionName: "mandateOf", args: [delegation.delegator, delegationHash] }).catch(() => null),
-    client.readContract({ ...mandates, functionName: "getMandate", args: [mandateId] }).catch(() => null),
-    client.readContract({ ...mandates, functionName: "isActive", args: [mandateId] }).catch(() => null),
-  ]);
+  const [recorded, m, active] = await untilFound(
+    () =>
+      Promise.all([
+        client.readContract({ ...mandates, functionName: "mandateOf", args: [delegation.delegator, delegationHash] }).catch(() => null),
+        client.readContract({ ...mandates, functionName: "getMandate", args: [mandateId] }).catch(() => null),
+        client.readContract({ ...mandates, functionName: "isActive", args: [mandateId] }).catch(() => null),
+      ]),
+    ([, mm]) => Boolean(mm && mm.status !== 0),
+  );
   if (!m || m.status === 0) return bad("No such mandate on JobMandates", 404);
   if (!recorded || recorded.toLowerCase() !== mandateId.toLowerCase()) return bad("delegation isn't the one the mandate recorded");
   if (!active) return bad(`The mandate is ${MANDATE_STATUS[m.status] === "Cancelled" ? "cancelled" : "over"}`, 409);
