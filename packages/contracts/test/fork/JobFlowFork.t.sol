@@ -18,6 +18,7 @@ import {AgentTokens} from "../../src/AgentTokens.sol";
 import {DemoVault} from "../../src/DemoVault.sol";
 import {JobHook} from "../../src/JobHook.sol";
 import {JobHookRecords} from "../../src/JobHookRecords.sol";
+import {CompoundUSDCVault, IComet} from "../../src/CompoundUSDCVault.sol";
 import {JobMandates} from "../../src/JobMandates.sol";
 import {JobMarket} from "../../src/JobMarket.sol";
 import {JobMarketEnforcer, Execution} from "../../src/JobMarketEnforcer.sol";
@@ -159,6 +160,26 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         _redeem(ctx, abi.encode(calls));
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
         assertGe(vault.convertToAssets(vault.balanceOf(buyer)), AMOUNT_IN - 1);
+    }
+
+    /// @dev A yield job into Compound III through CompoundUSDCVault: the real DelegationManager and
+    ///      caveats, the enforcer valuing the vault it was called on, real Compound underneath.
+    function test_fork_vaultJobIntoCompound() public {
+        CompoundUSDCVault cv = new CompoundUSDCVault(
+            IComet(JobHookSepolia.COMPOUND_USDC_COMET), "JobHook Compound USDC (testnet)", "jhcUSDC"
+        );
+        Caveat[] memory c = _caveats(AMOUNT_IN, 0);
+        (bytes32 orderId, bytes memory ctx) =
+            _order(c, IJobMarket.Outcome.VaultValue, AMOUNT_IN - 3);
+        Execution[] memory calls = new Execution[](2);
+        calls[0] =
+            Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(cv), AMOUNT_IN)));
+        calls[1] = Execution(address(cv), 0, abi.encodeCall(cv.deposit, (AMOUNT_IN, buyer)));
+        _redeem(ctx, abi.encode(calls));
+        assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
+        assertApproxEqAbs(cv.convertToAssets(cv.balanceOf(buyer)), AMOUNT_IN, 3);
+        vm.warp(block.timestamp + 30 days);
+        assertGt(cv.convertToAssets(cv.balanceOf(buyer)), AMOUNT_IN, "earning Compound's rate");
     }
 
     function test_fork_realBalanceCaveatRejectsOverspend() public {

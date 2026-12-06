@@ -78,7 +78,13 @@ export const sepoliaContracts: SellerContracts = {
   jobMarketEnforcer: "0x01E66F52dBeF24b80378ab44BC363F761F16FFb4",
   jobMandates: "0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12",
   jobSwapAdapter: "0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441",
-  demoVaults: ["0x3183694776132B4bbd59Cccd7aa54D554Fa6D918", "0x7AeE1565399311636b57420BfbC8B5499745b936"],
+  // DemoVaultA, DemoVaultB (set rates, testnet demos) and CompoundUSDCVault (real Compound III yield
+  // on Circle USDC, packages/contracts/deployments/sepolia/compound-usdc-vault.json).
+  demoVaults: [
+    "0x3183694776132B4bbd59Cccd7aa54D554Fa6D918",
+    "0x7AeE1565399311636b57420BfbC8B5499745b936",
+    "0x77DE942F6C59bC24382700c02eF96172D73EDb75",
+  ],
   // ---------------------------------------------------------------------------------------
 };
 

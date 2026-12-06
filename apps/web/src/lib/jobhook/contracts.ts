@@ -42,7 +42,8 @@ const V2_DEFAULTS = {
   jobHook: "0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4",
   jobMarketEnforcer: "0x01E66F52dBeF24b80378ab44BC363F761F16FFb4",
   jobMandates: "0xEf18FE2526c2F27154A5fEE3AE3A0cf103E1db12",
-  demoVaults: "0x3183694776132B4bbd59Cccd7aa54D554Fa6D918,0x7AeE1565399311636b57420BfbC8B5499745b936",
+  /** DemoVaultA, DemoVaultB and CompoundUSDCVault (real Compound III yield on Circle USDC). */
+  demoVaults: "0x3183694776132B4bbd59Cccd7aa54D554Fa6D918,0x7AeE1565399311636b57420BfbC8B5499745b936,0x77DE942F6C59bC24382700c02eF96172D73EDb75",
   /** Block the v2 JobMarket was deployed in: order and seller history is read from here. */
   deployBlock: 12280453n,
 } as const;

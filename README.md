@@ -33,6 +33,7 @@ pnpm workspace. Root `dev`/`build`/`lint`/`typecheck` delegate to `apps/web`; `c
 | JobSwapAdapter | [`0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441`](https://sepolia.etherscan.io/address/0x4F8089468AAb6545C4E6D3a572b1D4C3fA4e5441) |
 | DemoVaultA | [`0x3183694776132B4bbd59Cccd7aa54D554Fa6D918`](https://sepolia.etherscan.io/address/0x3183694776132B4bbd59Cccd7aa54D554Fa6D918) |
 | DemoVaultB | [`0x7AeE1565399311636b57420BfbC8B5499745b936`](https://sepolia.etherscan.io/address/0x7AeE1565399311636b57420BfbC8B5499745b936) |
+| CompoundUSDCVault (real Compound III yield on Circle USDC) | [`0x77DE942F6C59bC24382700c02eF96172D73EDb75`](https://sepolia.etherscan.io/address/0x77DE942F6C59bC24382700c02eF96172D73EDb75) |
 | SellerVerifier | [`0xF22267B376D5876ef45230ED2607f42BFCaedf1E`](https://sepolia.etherscan.io/address/0xF22267B376D5876ef45230ED2607f42BFCaedf1E) |
 | JobHookRecords | [`0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0`](https://sepolia.etherscan.io/address/0x4359De2D4FFb07628D035C5c0eE5Eb984FADb4f0) |
 | JobHookSubnameRegistrar (buyer usernames) | [`0x9fd40E89f4AA7D3384939355628B543a4f9407f1`](https://sepolia.etherscan.io/address/0x9fd40E89f4AA7D3384939355628B543a4f9407f1) |
