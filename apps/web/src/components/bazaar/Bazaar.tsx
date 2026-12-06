@@ -204,7 +204,8 @@ export function Bazaar({ className = "" }: { className?: string }) {
               </Button>
             </form>
 
-            {intent ? <Understood intent={intent} browsing={browsing} /> : null}
+            {/* Browsing lists every agent: there's no request to read back. */}
+            {intent && !browsing ? <Understood intent={intent} browsing={browsing} /> : null}
 
             {intent && isSupported(intent.service) ? (
               <>
@@ -328,7 +329,7 @@ function ResultCard({
         agent.best ? "border-[3px] border-go shadow-[4px_4px_0_var(--color-go)]" : "border-2 border-[#7f9db9]"
       }`}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-3 sm:max-w-[340px]">
+      <div className="flex min-w-0 flex-1 items-start gap-3 sm:max-w-[340px]">
         <button type="button" onClick={onProfile} title={`${agent.name}'s profile`} className="shrink-0 cursor-pointer">
           <AgentAvatar name={agent.name} dim={!agent.online} />
         </button>
@@ -347,11 +348,11 @@ function ResultCard({
               {agent.online ? "ONLINE" : "OFFLINE"}
             </span>
           </div>
-          <span className="text-sm leading-5 text-ink-soft">
+          {/* Two lines at most; the full description is on the profile (and in the tooltip). */}
+          <span className="line-clamp-2 text-sm leading-5 text-ink-soft" title={agent.description}>
             {agent.description ?? "No description on ENS yet."}
-            {agent.strategy ? <span className="ml-1 font-mono text-xs">· {agent.strategy}</span> : null}
           </span>
-          <span className="flex flex-wrap gap-1">
+          <span className="flex flex-wrap items-center gap-1">
             {agent.services.map((s) => (
               <span key={s} className="border-2 border-[#1d1d1d] bg-[#dbe6fb] px-1.5 text-xs font-bold uppercase text-ink">
                 {s}
@@ -365,6 +366,7 @@ function ResultCard({
                 manages · {formatUsdc(agent.mandateFeePerDay)}/day · {agent.mandateRuns} run{agent.mandateRuns === 1 ? "" : "s"}
               </span>
             ) : null}
+            {agent.strategy ? <span className="ml-1 font-mono text-xs text-ink-soft">{agent.strategy}</span> : null}
           </span>
         </div>
       </div>
