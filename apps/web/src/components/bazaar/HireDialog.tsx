@@ -282,7 +282,7 @@ function AddFundsDialog({
             <dd className="m-0">Ethereum Sepolia</dd>
             <dt className="text-[#333]">To:</dt>
             <dd className="m-0 flex min-w-0 items-center gap-2">
-              <span className="rt-inset min-w-0 flex-1 truncate px-2 py-1 font-mono text-xl" title={buyer}>
+              <span className="rt-inset min-w-0 flex-1 truncate px-2 py-1 font-mono text-lg" title={buyer}>
                 {shortAddress(buyer as `0x${string}`)}
               </span>
               <Button

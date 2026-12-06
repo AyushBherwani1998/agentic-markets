@@ -88,14 +88,14 @@ export function ScreenNameScreen({
     notices.push(
       <>
         Screen names aren&apos;t live on this deployment yet. Set{" "}
-        <code className="font-mono text-lg">NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR</code> (see docs/ens.md).
+        <code className="font-mono text-base">NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR</code> (see docs/ens.md).
       </>,
     );
   if (parentMismatch)
     notices.push(
       <>
         Configuration mismatch: the registrar issues names under <b>{registrarParent.data}</b> but{" "}
-        <code className="font-mono text-lg">NEXT_PUBLIC_ENS_PARENT_NAME</code> is <b>{ensEnv.parentName}</b>.
+        <code className="font-mono text-base">NEXT_PUBLIC_ENS_PARENT_NAME</code> is <b>{ensEnv.parentName}</b>.
       </>,
     );
   if (sponsorshipDown) notices.push(<>Sign-up is paused: {bundler.data?.reason}</>);
@@ -150,9 +150,9 @@ export function ScreenNameScreen({
                 placeholder="yourname"
                 aria-describedby={statusId}
                 aria-invalid={label && (!formatOk || taken) ? true : undefined}
-                className="h-12 min-w-0 flex-1 border-0 bg-transparent px-3 font-mono text-[28px] text-ink outline-none"
+                className="h-12 min-w-0 flex-1 border-0 bg-transparent px-3 font-mono text-[24px] text-ink outline-none"
               />
-              <span className="flex items-center border-l-2 border-divider bg-[#eef2fb] px-3 font-mono text-[28px] text-ink-soft">
+              <span className="flex items-center border-l-2 border-divider bg-[#eef2fb] px-3 font-mono text-[24px] text-ink-soft">
                 .{ensEnv.parentName}
               </span>
             </div>
