@@ -7,8 +7,8 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
-import { HIRE_STEPS, useHire, useHireQuote } from "@/hooks/useHire";
-import { formatAmount, formatDuration, type DraftTerms } from "@/lib/bazaar";
+import { HIRE_STEPS, useHire, useHireQuote, useSpawn, type Shortfall, type Spawned } from "@/hooks/useHire";
+import { formatAmount, formatDuration, formatUsdc, type DraftTerms } from "@/lib/bazaar";
 import { ensAppName, etherscanTx, shortAddress } from "@/lib/chain";
 
 type Page = "order" | "permission" | "hire";
@@ -48,20 +48,27 @@ export function HireDialog({
   const { smartAccount } = useBuyerSmartAccount();
   const buyer = smartAccount?.address;
   const quote = useHireQuote(seller, draft, buyer);
+  const spawn = useSpawn();
   const hire = useHire(smartAccount);
   const [page, setPage] = useState<Page>("order");
   const [funding, setFunding] = useState(false);
   const token = draft.tokenIn;
   const q = quote.data;
-  const short = q ? q.balance < q.total : false;
-  const busy = hire.isPending;
+  const shortfalls = q?.shortfalls ?? [];
+  const short = shortfalls.length > 0;
+  const busy = hire.isPending || spawn.isPending;
   const ready = Boolean(q && q.active && !short && smartAccount);
-  // The deadline as a clock time, fixed when the dialog opens.
-  const [deadlineAt] = useState(() => new Date(Date.now() + draft.deadlineSeconds * 1000));
+  const spawned = spawn.data;
 
+  // Leaving the order page: the agent sets up (or reuses) the executor, so the permission page can name it.
+  const toPermission = () => {
+    if (!buyer) return;
+    spawn.mutate({ seller, buyer, draft }, { onSuccess: () => setPage("permission") });
+  };
   const startHire = () => {
+    if (!spawned) return;
     setPage("hire");
-    hire.mutate({ seller, draft });
+    hire.mutate({ seller, spawned });
   };
 
   return (
@@ -102,7 +109,9 @@ export function HireDialog({
                 : page === "permission"
                   ? "This is what your signature allows. Nothing more."
                   : hire.isSuccess
-                    ? "It's watching the pool and fills when the price is right."
+                    ? draft.outcome === 1
+                      ? "It's picking the best vault for your deposit."
+                      : "It's watching the venues and fills when the price is right."
                     : "This takes about 30 seconds."}
             </p>
           </div>
@@ -117,12 +126,14 @@ export function HireDialog({
               <dl className="m-0 grid grid-cols-[150px_minmax(0,1fr)] gap-x-4 gap-y-3 leading-5">
                 <dt className="text-[#333]">You pay:</dt>
                 <dd className="m-0 font-bold">{formatAmount(draft.amountIn, token)}</dd>
-                <dt className="text-[#333]">You get at least:</dt>
+                <dt className="text-[#333]">{draft.outcome === 1 ? "Vault value at least:" : "You get at least:"}</dt>
                 <dd className="m-0 font-bold">{formatAmount(draft.minAmountOut, draft.tokenOut)}</dd>
                 <dt className="text-[#333]">Deadline:</dt>
                 <dd className="m-0">in {formatDuration(draft.deadlineSeconds)}</dd>
                 <dt className="text-[#333]">Agent fee:</dt>
-                <dd className="m-0">{q ? `${formatAmount(q.fee, token)}, only if it fills` : quote.isError ? "—" : "…"}</dd>
+                <dd className="m-0">
+                  {q ? `${formatUsdc(q.fee)} flat, held until the job settles; refunded if it never runs` : quote.isError ? "—" : "…"}
+                </dd>
               </dl>
 
               <GroupBox label="Account status">
@@ -134,19 +145,22 @@ export function HireDialog({
                   />
                   <span>
                     {quote.isError ? (
-                      <>Couldn&apos;t read {seller} on JobMarket. Try again in a moment.</>
+                      <>Couldn&apos;t read {seller} on JobMarket: {(quote.error as Error).message}</>
                     ) : !q ? (
                       <>Checking your balance…</>
                     ) : !q.active ? (
                       <>{seller} isn&apos;t taking orders right now.</>
                     ) : short ? (
-                      <>
-                        You have <b>{formatAmount(q.balance, token)}</b>. Add <b>{formatAmount(q.total - q.balance, token)}</b> to
-                        continue.
-                      </>
+                      shortfalls.map((f) => (
+                        <span key={f.token.symbol} className="block">
+                          You have <b>{formatAmount(f.have, f.token)}</b>. Add <b>{formatAmount(f.need - f.have, f.token)}</b> to continue
+                          {f.token.symbol === "USDC" && f.token !== token ? " (the fee is paid in USDC)" : ""}.
+                        </span>
+                      ))
                     ) : (
                       <>
-                        You have <b>{formatAmount(q.balance, token)}</b>. That&apos;s enough.
+                        You have <b>{formatAmount(q.balance, token)}</b>
+                        {token.symbol !== "USDC" ? <> and <b>{formatUsdc(q.usdcBalance)}</b> for the fee</> : null}. That&apos;s enough.
                       </>
                     )}
                   </span>
@@ -157,9 +171,18 @@ export function HireDialog({
                   </div>
                 ) : null}
               </GroupBox>
+              {spawn.isPending ? (
+                <p role="status" className="m-0 text-sm text-ink-soft">
+                  {seller} is setting up your executor (its own ENS name). This can take a few blocks…
+                </p>
+              ) : spawn.isError ? (
+                <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
+                  {(spawn.error as Error).message}
+                </p>
+              ) : null}
             </>
-          ) : page === "permission" ? (
-            <PermissionPage seller={seller} total={q ? formatAmount(q.total, token) : "the amount plus fee"} deadlineAt={deadlineAt} />
+          ) : page === "permission" && spawned ? (
+            <PermissionPage seller={seller} draft={draft} spawned={spawned} />
           ) : (
             <HirePage seller={seller} hire={hire} />
           )}
@@ -200,11 +223,16 @@ export function HireDialog({
                 &lt; Back
               </Button>
               {page === "order" ? (
-                <Button variant="go" disabled={!ready} title={ready ? undefined : "Add funds first"} onClick={() => setPage("permission")}>
-                  Next &gt;
+                <Button
+                  variant="go"
+                  disabled={!ready || busy}
+                  title={ready ? undefined : "Add funds first"}
+                  onClick={spawned ? () => setPage("permission") : toPermission}
+                >
+                  {spawn.isPending ? "Setting up…" : "Next >"}
                 </Button>
               ) : (
-                <Button variant="go" disabled={!ready} onClick={startHire}>
+                <Button variant="go" disabled={!ready || !spawned} onClick={startHire}>
                   Sign &amp; hire &gt;
                 </Button>
               )}
@@ -222,8 +250,8 @@ export function HireDialog({
       {funding && buyer && q ? (
         <AddFundsDialog
           buyer={buyer}
-          need={formatAmount(q.total - q.balance > 0n ? q.total - q.balance : 0n, token)}
-          tokenSymbol={token.symbol}
+          need={shortfalls.map((f: Shortfall) => formatAmount(f.need - f.have, f.token)).join(" and ") || "nothing more"}
+          tokenSymbol={shortfalls.some((f) => f.token.symbol === "USDC") ? "USDC" : token.symbol}
           funded={!short}
           checking={quote.isFetching}
           onCheck={quote.refetch}
@@ -243,14 +271,46 @@ function GroupBox({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function PermissionPage({ seller, total, deadlineAt }: { seller: string; total: string; deadlineAt: Date }) {
+function PermissionPage({ seller, draft, spawned }: { seller: string; draft: DraftTerms; spawned: Spawned }) {
   const [details, setDetails] = useState(false);
-  const when = deadlineAt.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+  const deadlineAt = new Date(Number(spawned.terms.deadline) * 1000);
+  const when = deadlineAt.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const spend = formatAmount(draft.amountIn, draft.tokenIn);
+  const floor = formatAmount(draft.minAmountOut, draft.tokenOut);
+  const executor = spawned.name;
   return (
     <>
-      <GroupBox label={`${seller} may`}>
+      <GroupBox label="Your executor">
         <p className="m-0 text-[17px] leading-6">
-          Take <b>{total}</b> from your account, <b>once</b>, only to fill this order, before <b>{when}</b>.
+          <a href={ensAppName(executor)} target="_blank" rel="noopener noreferrer" className="font-mono underline">
+            {executor}
+          </a>{" "}
+          works for you on behalf of {seller}. Your signature lets it:
+        </p>
+        <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 text-[17px] leading-6">
+          <Allow>
+            spend <b>at most {spend}</b> from your account
+          </Allow>
+          <Allow>
+            {draft.outcome === 1 ? (
+              <>
+                and must leave you vault shares worth <b>at least {floor}</b>
+              </>
+            ) : (
+              <>
+                and must deliver <b>at least {floor}</b> to you
+              </>
+            )}
+          </Allow>
+          <Allow>
+            before <b>{when}</b>, <b>once</b>
+          </Allow>
+          <Allow>
+            only by <b className="font-mono">{executor}</b>
+          </Allow>
+        </ul>
+        <p className="m-0 mt-2 text-sm text-[#444]">
+          The {formatUsdc(spawned.fee)} fee is held by JobMarket and paid only after the job is done and the challenge window ends.
         </p>
         <div className="mt-3 flex justify-end">
           <Button aria-expanded={details} onClick={() => setDetails((v) => !v)}>
@@ -261,19 +321,31 @@ function PermissionPage({ seller, total, deadlineAt }: { seller: string; total: 
       {details ? (
         <div className="rt-inset flex flex-col gap-2 p-3">
           <strong className="text-sm text-bad-ink">It can&apos;t</strong>
-          <Point>Send your money to its own wallet</Point>
-          <Point>Touch any other token or amount</Point>
-          <Point>Fill below your price: JobHook reverts it</Point>
+          <Point>Move more than {spend} out of your account, or touch any other token</Point>
+          <Point>{draft.outcome === 1 ? `Leave your vault value under ${floor}` : `Deliver less than ${floor}`}: the whole job reverts</Point>
+          <Point>Call anything outside JobMarket&apos;s approved venues, or send your ETH</Point>
+          <Point>Act after the deadline, a second time, or after you revoke the executor</Point>
           <span className="text-xs leading-4 text-ink-soft">
-            Technically: an ERC-7710 delegation to JobRouter, one transfer of the exact amount, expiring at the deadline.
+            Technically: a MetaMask delegation (ERC-7710) to {spawned.executor.slice(0, 10)}… with caveats JobMarketEnforcer,
+            ERC20BalanceChange (spend ≤ {spend}){draft.outcome === 0 ? `, ${draft.tokenOut.symbol === "ETH" ? "NativeBalanceChange" : "ERC20BalanceChange"} (receive ≥ ${floor})` : ""},
+            Timestamp, LimitedCalls(1) and Redeemer.
           </span>
         </div>
       ) : null}
       <p className="m-0 mt-auto flex items-center gap-2 text-sm text-[#444]">
         <PixelIcon name="power" size={16} className="shrink-0 text-danger" />
-        You can stop it any time with the Kill switch.
+        You can revoke it any time with the Kill switch.
       </p>
     </>
+  );
+}
+
+function Allow({ children }: { children: ReactNode }) {
+  return (
+    <li className="flex items-start gap-2.5">
+      <PixelIcon name="check" size={16} className="mt-1 shrink-0 text-ok-ink" />
+      <span>{children}</span>
+    </li>
   );
 }
 

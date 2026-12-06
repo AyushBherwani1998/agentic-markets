@@ -6,9 +6,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { encodeFunctionData, isAddressEqual, parseEventLogs, toHex, type Address, type Hex } from "viem";
 import { usePublicClient } from "wagmi";
-import type { DraftTerms } from "@/lib/bazaar";
+import { TOKENS, type DraftTerms, type Token } from "@/lib/bazaar";
 import { chain } from "@/lib/chain";
-import { erc20Abi, jobMarketAbi, jobhookContracts, orderDelegation, readSellerQuote } from "@/lib/jobhook/contracts";
+import {
+  erc20Abi,
+  hireDelegation,
+  jobMarketAbi,
+  jobhookContracts,
+  readSellerQuote,
+  requireDeployed,
+  termsHash,
+  type OrderTerms,
+} from "@/lib/jobhook/contracts";
 import { sendSponsoredCalls, type BuyerSmartAccount } from "@/lib/smart-account";
 import { buyerOrdersKey } from "./useBuyerOrders";
 
@@ -16,25 +25,43 @@ export type HireStep = "spawn" | "sign" | "order" | "attach";
 
 export const HIRE_STEPS: { id: HireStep; label: (seller: string) => string }[] = [
   { id: "spawn", label: (s) => `${s} sets up your executor (its own ENS name)` },
-  { id: "sign", label: () => "You sign the spending permission" },
-  { id: "order", label: () => "Your account places the order on JobMarket" },
-  { id: "attach", label: (s) => `${s} receives the order and starts watching the pool` },
+  { id: "sign", label: () => "You sign the permission for your executor" },
+  { id: "order", label: () => "Your account approves the fee and places the order on JobMarket" },
+  { id: "attach", label: (s) => `${s} receives the order and gets to work` },
 ];
 
 export type HireResult = { orderId: Hex; executorName: string; transactionHash: Hex };
 
-/** The seller's fee for this order and the buyer's balance of the input token, read on chain. */
+export type Shortfall = { token: Token; have: bigint; need: bigint };
+
+/**
+ * The seller's flat USDC fee and whether the buyer can pay: `amountIn` of tokenIn stays in the
+ * buyer's account until the job runs, and the fee is escrowed in USDC when the order is placed.
+ */
 export function useHireQuote(seller: string, draft: DraftTerms, buyer: Address | undefined) {
   const publicClient = usePublicClient({ chainId: chain.id });
   return useQuery({
     queryKey: ["hire-quote", seller, draft.tokenIn.address, draft.amountIn.toString(), buyer],
     enabled: Boolean(publicClient && buyer),
     queryFn: async () => {
-      const [quote, balance] = await Promise.all([
-        readSellerQuote(publicClient!, seller, draft.amountIn),
-        publicClient!.readContract({ address: draft.tokenIn.address, abi: erc20Abi, functionName: "balanceOf", args: [buyer!] }),
+      const balanceOf = (t: Token) =>
+        publicClient!.readContract({ address: t.address, abi: erc20Abi, functionName: "balanceOf", args: [buyer!] });
+      const usdc = TOKENS.USDC;
+      const sameToken = isAddressEqual(draft.tokenIn.address, usdc.address);
+      const [quote, balance, usdcBalance] = await Promise.all([
+        readSellerQuote(publicClient!, seller),
+        balanceOf(draft.tokenIn),
+        sameToken ? Promise.resolve(0n) : balanceOf(usdc),
       ]);
-      return { ...quote, balance, total: draft.amountIn + quote.fee };
+      const shortfalls: Shortfall[] = [];
+      if (sameToken) {
+        const need = draft.amountIn + quote.fee;
+        if (balance < need) shortfalls.push({ token: usdc, have: balance, need });
+      } else {
+        if (balance < draft.amountIn) shortfalls.push({ token: draft.tokenIn, have: balance, need: draft.amountIn });
+        if (usdcBalance < quote.fee) shortfalls.push({ token: usdc, have: usdcBalance, need: quote.fee });
+      }
+      return { ...quote, balance, usdcBalance, shortfalls };
     },
   });
 }
@@ -50,7 +77,7 @@ async function postJson<T>(path: string, body: unknown, accessToken: string | nu
   return json;
 }
 
-type SpawnResponse = {
+export type SpawnResponse = {
   agentId: string;
   fee: string;
   executor: Address;
@@ -60,12 +87,46 @@ type SpawnResponse = {
   termsHash: Hex;
 };
 
+export type Spawned = SpawnResponse & { terms: OrderTerms };
+
+/** The order's terms, with the deadline fixed now (the agent hashes them at spawn). */
+export function draftToTerms(draft: DraftTerms, now = Math.floor(Date.now() / 1000)): OrderTerms {
+  return {
+    outcome: draft.outcome,
+    tokenIn: draft.tokenIn.address,
+    tokenOut: draft.tokenOut.address,
+    amountIn: draft.amountIn,
+    minAmountOut: draft.minAmountOut,
+    deadline: BigInt(now + draft.deadlineSeconds),
+  };
+}
+
 /**
- * Hires `seller` for one order, in four steps:
- *   1. spawn: the seller's agent creates (or reuses) the buyer's executor and its ENS subname;
- *   2. sign: the buyer's smart account signs a delegation letting only JobRouter pull exactly
- *      amountIn + fee of tokenIn, once, before the deadline;
- *   3. order: a sponsored user operation calls JobMarket.createOrder with the delegation's hash;
+ * Step 1 of hiring, run when the buyer leaves the order page: the seller's agent creates (or
+ * reuses) the buyer's executor and its ENS subname, so the permission page can name it.
+ */
+export function useSpawn() {
+  const { getAccessToken } = usePrivy();
+  return useMutation({
+    mutationFn: async ({ seller, buyer, draft }: { seller: string; buyer: Address; draft: DraftTerms }): Promise<Spawned> => {
+      requireDeployed("jobMarket", "jobMarketEnforcer");
+      const terms = draftToTerms(draft);
+      const spawned = await postJson<SpawnResponse>("/api/hire/spawn", { seller, buyer, terms }, await getAccessToken());
+      if (spawned.termsHash?.toLowerCase() !== termsHash(terms).toLowerCase()) {
+        throw new Error(`${seller}'s agent hashed different terms than your order. Not signing anything.`);
+      }
+      return { ...spawned, terms };
+    },
+  });
+}
+
+/**
+ * Hires `seller` for one order after spawn, in three steps:
+ *   2. sign: the buyer's smart account signs a delegation to its executor with the caveats from
+ *      docs/design-v2.md (JobMarketEnforcer, at most amountIn of tokenIn out, at least
+ *      minAmountOut in for Balance orders, before the deadline, once, redeemed only by the executor);
+ *   3. order: one sponsored user operation runs USDC.approve(JobMarket, fee) and
+ *      JobMarket.createOrder with the delegation's hash (the fee is escrowed now);
  *   4. attach: the signed delegation goes to the agent (checked on chain by the server).
  */
 export function useHire(smartAccount: BuyerSmartAccount | undefined) {
@@ -75,28 +136,21 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
   const [step, setStep] = useState<HireStep | null>(null);
 
   const mutation = useMutation({
-    mutationFn: async ({ seller, draft }: { seller: string; draft: DraftTerms }): Promise<HireResult> => {
+    mutationFn: async ({ seller, spawned }: { seller: string; spawned: Spawned }): Promise<HireResult> => {
       if (!smartAccount || !publicClient) throw new Error("Your account is still loading. Try again in a moment.");
+      requireDeployed("jobMarket", "jobMarketEnforcer");
       const buyer = smartAccount.address;
-      const deadline = BigInt(Math.floor(Date.now() / 1000) + draft.deadlineSeconds);
-      const terms = {
-        tokenIn: draft.tokenIn.address,
-        tokenOut: draft.tokenOut.address,
-        amountIn: draft.amountIn,
-        minAmountOut: draft.minAmountOut,
-        deadline,
-      };
-
-      setStep("spawn");
-      const spawned = await postJson<SpawnResponse>("/api/hire/spawn", { seller, buyer, terms }, await getAccessToken());
+      const { terms } = spawned;
       const fee = BigInt(spawned.fee);
+      if (terms.deadline <= BigInt(Math.floor(Date.now() / 1000) + 60)) {
+        throw new Error("This order's deadline has passed. Go back and start again.");
+      }
 
       setStep("sign");
-      const unsigned = orderDelegation({
+      const unsigned = hireDelegation({
         buyer,
-        token: draft.tokenIn.address,
-        amount: draft.amountIn + fee,
-        deadline,
+        executor: spawned.executor,
+        terms,
         salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
       });
       const { delegate, delegator, authority, caveats, salt } = unsigned;
@@ -112,6 +166,11 @@ export function useHire(smartAccount: BuyerSmartAccount | undefined) {
         publicClient,
         accessToken: await getAccessToken(),
         calls: [
+          {
+            to: TOKENS.USDC.address,
+            value: 0n,
+            data: encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [jobhookContracts.jobMarket, fee] }),
+          },
           {
             to: jobhookContracts.jobMarket,
             value: 0n,

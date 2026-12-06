@@ -7,13 +7,15 @@ import { usePublicClient } from "wagmi";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
-import { useBuyerOrders } from "@/hooks/useBuyerOrders";
+import { useAgentToken } from "@/hooks/useAgentToken";
+import { useBuyerOrders, useClaimable } from "@/hooks/useBuyerOrders";
 import { useExecutorState, useOrderActions, useOrderTimeline } from "@/hooks/useOrderActivity";
 import { useSellerActivity } from "@/hooks/useSellerActivity";
-import { formatAmount } from "@/lib/bazaar";
+import { formatAmount, formatUsdc } from "@/lib/bazaar";
 import { chain, ensAppName, etherscanAddress, etherscanTx, shortAddress } from "@/lib/chain";
 import type { TimelineItem } from "@/lib/jobhook/activity";
 import { IDENTITY_REGISTRY, readAgentProfile } from "@/lib/jobhook/agent-profile";
+import { formatTokens, formatUsd } from "@/lib/jobhook/agent-token";
 import { focusOrder, PROGRESS, progressIndex, timeLeft } from "@/lib/jobhook/buddy";
 import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
@@ -28,8 +30,8 @@ const TABS: { id: AgentTab; label: string }[] = [
 
 const STATUS_TONE: Record<OrderView["status"], { label: string; tone: string }> = {
   None: { label: "Unknown", tone: "bg-[#eeeeee]" },
-  Open: { label: "Watching", tone: "bg-[#fff1b8]" },
-  Filled: { label: "Filled", tone: "bg-[#c6f7c9]" },
+  Open: { label: "Working", tone: "bg-[#fff1b8]" },
+  Filled: { label: "Done", tone: "bg-[#c6f7c9]" },
   Settled: { label: "Settled", tone: "bg-[#c6f7c9]" },
   Refunded: { label: "Refunded", tone: "bg-[#dbe6fb]" },
   Cancelled: { label: "Cancelled", tone: "bg-[#eeeeee]" },
@@ -38,8 +40,13 @@ const STATUS_TONE: Record<OrderView["status"], { label: string; tone: string }> 
 };
 
 const ACTION_TEXT = {
-  cancel: { pending: "Cancelling the order…", done: "Order cancelled. The agent can't fill it." },
-  settle: { pending: "Settling: releasing the fee to the seller…", done: "Settled: the fee went to the seller." },
+  cancel: { pending: "Cancelling the order…", done: "Order cancelled. The agent can't run it, and the fee was credited back: press Claim." },
+  expire: { pending: "Closing the expired order…", done: "Order closed. The fee was credited back: press Claim." },
+  settle: {
+    pending: "Settling: the fee buys the agent's token…",
+    done: "Settled: the fee bought the agent's token (30% burned, the rest to the seller).",
+  },
+  claim: { pending: "Withdrawing your refund…", done: "Refund withdrawn to your account." },
   revoke: { pending: "Revoking the executor's ENS name…", done: "Executor revoked: every order with this seller stops filling." },
   stop: { pending: "Stopping the agent…", done: "Stopped: the executor is revoked and nothing more can fill." },
 } as const;
@@ -219,7 +226,8 @@ function ChatPanel({ order }: { order: OrderView }) {
     <>
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#e3e0d2] px-3 py-2 text-sm text-ink">
         Order <span className="font-mono text-lg">{order.orderId.slice(0, 10)}…</span> ·{" "}
-        {formatAmount(order.amountIn, order.tokenIn)} → at least {formatAmount(order.minAmountOut, order.tokenOut)}
+        {formatAmount(order.amountIn, order.tokenIn)} → {order.outcome === 1 ? "vault worth " : ""}at least{" "}
+        {formatAmount(order.minAmountOut, order.tokenOut)}
         <span className={`ml-auto border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
       </div>
       <div className="flex-1 overflow-auto p-3" aria-live="polite">
@@ -238,7 +246,7 @@ function ChatPanel({ order }: { order: OrderView }) {
         <div ref={bottom} />
       </div>
       <p className="m-0 border-t-2 border-[#e3e0d2] px-3 py-1.5 text-xs leading-4 text-ink-soft">
-        Agent lines are signed by {order.seller} and checked against its ENS name. On-chain lines are JobMarket events.
+        Agent lines are signed by {order.seller} and checked against its ENS name. On-chain lines are JobMarket and JobHook events.
       </p>
     </>
   );
@@ -296,11 +304,10 @@ function OrdersPanel({ orders, selected, onPick }: { orders: OrderView[]; select
               <span className={`border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
               <span className="flex-1 font-mono text-xl">
                 {formatAmount(o.amountIn, o.tokenIn)} →{" "}
+                {o.outcome === 1 ? "vault " : ""}
                 {o.amountOut ? formatAmount(o.amountOut, o.tokenOut) : `≥ ${formatAmount(o.minAmountOut, o.tokenOut)}`}
               </span>
-              <span className="text-ink-soft">
-                {o.status === "Open" ? timeLeft(o.deadline) : `fee ${formatAmount(o.fee, o.tokenIn)}`}
-              </span>
+              <span className="text-ink-soft">{o.status === "Open" ? timeLeft(o.deadline) : `fee ${formatUsdc(o.fee)}`}</span>
             </button>
           </li>
         );
@@ -320,8 +327,8 @@ function Sidebar({ order }: { order: OrderView }) {
         <strong className="text-base text-[#0b3fb5]">Progress</strong>
         {stopped ? (
           <p className="m-0 text-sm leading-5 text-ink">
-            This order {order.status === "Expired" ? "expired before a fill" : `was ${order.status.toLowerCase()}`}. Nothing was
-            taken from your account.
+            This order {order.status === "Expired" ? "expired before it ran" : `was ${order.status.toLowerCase()}`}. Nothing was
+            taken from your account, and the fee is credited back{order.unclosed ? " once the order is closed" : ""}.
           </p>
         ) : (
           <ol className="m-0 flex list-none flex-col gap-2 p-0">
@@ -356,12 +363,12 @@ function Sidebar({ order }: { order: OrderView }) {
       <dl className="rt-inset m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 p-3 text-sm">
         <dt className="text-ink-soft">You pay</dt>
         <dd className="m-0 font-semibold">{formatAmount(order.amountIn, order.tokenIn)}</dd>
-        <dt className="text-ink-soft">You get</dt>
+        <dt className="text-ink-soft">{order.outcome === 1 ? (order.amountOut ? "Vault value received" : "Vault value") : "You get"}</dt>
         <dd className="m-0 font-semibold">
           {order.amountOut ? formatAmount(order.amountOut, order.tokenOut) : `≥ ${formatAmount(order.minAmountOut, order.tokenOut)}`}
         </dd>
         <dt className="text-ink-soft">Fee</dt>
-        <dd className="m-0 font-semibold">{formatAmount(order.fee, order.tokenIn)}</dd>
+        <dd className="m-0 font-semibold">{formatUsdc(order.fee)}</dd>
         <dt className="text-ink-soft">Deadline</dt>
         <dd className="m-0 font-semibold">{time(order.deadline)}</dd>
         <dt className="text-ink-soft">Order tx</dt>
@@ -390,6 +397,7 @@ function OrderActions({
 }) {
   const executor = useExecutorState(order, buyerLabel);
   const actions = useOrderActions(smartAccount, order);
+  const claimable = useClaimable(smartAccount?.address).data ?? 0n;
   const [killOpen, setKillOpen] = useState(false);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
@@ -399,6 +407,7 @@ function OrderActions({
   const ex = executor.data;
   const busy = actions.isPending;
   const canCancel = order.status === "Open";
+  const canExpire = order.unclosed;
   const canSettle = order.status === "Filled" && now >= order.challengeEnds;
   const canKill = Boolean(ex?.live) && orders.some((o) => o.status === "Open" || o.status === "Filled");
   const openOrders = orders.filter((o) => o.status === "Open");
@@ -427,17 +436,28 @@ function OrderActions({
         ) : null}
       </div>
       <div className="mt-2 flex flex-wrap gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
-        <Button disabled={busy || !canCancel} onClick={() => actions.mutate({ kind: "cancel" })}>
-          Cancel order
-        </Button>
+        {canExpire ? (
+          <Button disabled={busy} onClick={() => actions.mutate({ kind: "expire" })} title="Closes the order and credits the fee back">
+            Close &amp; refund fee
+          </Button>
+        ) : (
+          <Button disabled={busy || !canCancel} onClick={() => actions.mutate({ kind: "cancel" })} title="The fee is credited back">
+            Cancel order
+          </Button>
+        )}
         <Button
           variant={canSettle ? "go" : "default"}
           disabled={busy || !canSettle}
-          title={order.status === "Filled" && !canSettle ? "Available once the fee hold ends" : undefined}
+          title={order.status === "Filled" && !canSettle ? "Available once the fee hold ends" : "Pays the fee: it buys the agent's token"}
           onClick={() => actions.mutate({ kind: "settle" })}
         >
           Settle
         </Button>
+        {claimable > 0n ? (
+          <Button variant="go" disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Refunds JobMarket credited to you">
+            Claim {formatUsdc(claimable)}
+          </Button>
+        ) : null}
         <Button disabled title="Disputes arrive with the DisputeModule">
           Dispute…
         </Button>
@@ -527,7 +547,7 @@ function KillSwitchDialog({
                 Your {n} open order{n === 1 ? "" : "s"} can&apos;t fill anymore
               </Point>
             ) : null}
-            <Point>Money for open orders never left your account. It stays there.</Point>
+            <Point>Money for open orders never left your account. It stays there, and cancelled fees are credited back.</Point>
             <Point>Orders already filled are yours. Fees on hold still settle.</Point>
             {n ? (
               <label className="flex min-h-11 cursor-pointer items-center gap-3">
@@ -602,14 +622,17 @@ function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) 
 
       {p.market ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Big value={`${p.market.feeBps / 100}%`} label="fee, only when it fills" />
+          <Big value={formatUsdc(p.market.fee)} label="flat fee per job" />
           <Big value={`${Number(p.market.bond) / 1e6} USDC`} label="bond, lost if it cheats" />
+          <Big value={formatTokens(p.market.stake)} label="own tokens staked, slashed if it cheats" />
           <Big value={String(p.market.settledJobs)} label="settled jobs" />
           <Big value={String(p.market.disputesLost)} label="disputes lost" />
           <Big value={String(p.market.activeOrders)} label="open orders" />
           <Big value={p.market.listed ? "Yes" : "No"} label="taking orders" />
         </div>
       ) : null}
+
+      <AgentTokenSection agentId={agentId} />
 
       <div className="flex flex-col gap-2 border-2 border-go bg-[#f3fcf3] p-3">
         <strong className="text-base text-ok-ink">Why you can trust the name</strong>
@@ -618,7 +641,8 @@ function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) 
           {agentId.toString()} {p.ensLinksAgent && p.agentLinksEns ? "point to each other." : "don't fully point to each other yet."}
         </Check>
         <Check ok>
-          <b>Scores it can&apos;t fake.</b> Only JobHook writes its jobs and disputes to ENS.
+          <b>Scores it can&apos;t fake.</b> Only JobMarket writes its jobs and disputes to ENS, and only settled fees count as
+          revenue in JobHook.
         </Check>
         {p.market ? (
           <Check ok={p.market.listed}>
@@ -693,6 +717,51 @@ function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) 
           </a>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** The agent's token: address, pool, price, verified revenue, burns and penalties. */
+function AgentTokenSection({ agentId }: { agentId: bigint }) {
+  const token = useAgentToken(agentId, { withLaunchBlock: true });
+  const t = token.data;
+  return (
+    <div className="flex flex-col gap-2 border-2 border-[#b8892a] bg-[#fff8dc] p-3">
+      <strong className="text-base text-[#6b4c0e]">Agent token{t ? ` · $${t.symbol}` : ""}</strong>
+      {token.isPending ? (
+        <p className="m-0 text-sm text-ink-soft">Reading the token and its pool…</p>
+      ) : token.isError ? (
+        <p className="m-0 text-sm">Couldn&apos;t read the agent token: {(token.error as Error).message}</p>
+      ) : !t ? (
+        <p className="m-0 text-sm text-ink">This seller hasn&apos;t launched its agent token yet.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <Big value={formatUsd(t.priceUsdc)} label="price (thin testnet pool)" />
+            <Big value={formatUsd(t.marketCapUsdc)} label="market cap" />
+            <Big value={BigInt(t.revenueUsdc) ? formatUsdc(t.revenueUsdc) : "none yet"} label={`verified revenue · ${t.revenueSwaps} jobs`} />
+            <Big value={t.priceToRevenue === null ? "—" : `${t.priceToRevenue.toFixed(0)}×`} label="price / revenue" />
+            <Big value={formatTokens(t.tokensBurned)} label="tokens burned" />
+            <Big value={BigInt(t.penaltyUsdc) ? formatUsdc(t.penaltyUsdc) : "none"} label={`penalties · ${t.penaltySwaps}`} />
+          </div>
+          <Grid
+            rows={[
+              ["Token", t.token],
+              ["Pool id (Uniswap v4, JobHook)", t.poolId],
+              ...(t.launchBlock ? ([["Launched in block", t.launchBlock]] as [string, string][]) : []),
+            ]}
+          />
+          <div className="flex flex-wrap gap-2">
+            <a href={etherscanAddress(t.token)} target="_blank" rel="noopener noreferrer" className="rt-btn rt-press text-sm">
+              Token on Etherscan
+            </a>
+          </div>
+          <p className="m-0 text-xs leading-4 text-ink-soft">
+            Each settled job&apos;s fee buys this token through its pool (30% burned). A lost dispute sells part of the seller&apos;s
+            stake into it.
+          </p>
+        </>
+      )}
     </div>
   );
 }

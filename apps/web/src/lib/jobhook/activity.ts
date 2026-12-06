@@ -1,13 +1,14 @@
-// One order's activity: JobMarket's on-chain events merged with the seller
+// One order's activity: JobMarket's and JobHook's on-chain events merged with the seller
 // agent's signed log, in time order. Pure helpers plus one chain reader.
 
 import { decodeEventLog, type Hex, type PublicClient } from "viem";
 import type { AgentLogEntry } from "../agent-logs/protocol.ts";
-import { formatAmount, type Token } from "../bazaar.ts";
-import { JOB_MARKET_DEPLOY_BLOCK, jobhookContracts, jobMarketAbi } from "./contracts.ts";
+import { formatAmount, formatUsdc, type OrderOutcome, type Token } from "../bazaar.ts";
+import { formatTokens } from "./agent-token.ts";
+import { JOB_MARKET_DEPLOY_BLOCK, jobHookAbi, jobhookContracts, jobMarketAbi } from "./contracts.ts";
 
 export type ChainEvent = {
-  kind: "created" | "fee" | "filled" | "settled" | "cancelled" | "expired" | "disputed" | "resolved";
+  kind: "created" | "filled" | "settled" | "slashed" | "cancelled" | "expired" | "disputed" | "resolved";
   text: string;
   timestamp: number;
   txHash: Hex;
@@ -19,27 +20,66 @@ export type TimelineItem =
   | ({ source: "chain" } & ChainEvent)
   | { source: "agent"; text: string; level: string; timestamp: number; seq: number; txHash: Hex | null; seller: string };
 
-type Decoded = ReturnType<typeof decodeEventLog<typeof jobMarketAbi>>;
+/** A decoded event, loosely typed: JobMarket's or JobHook's. */
+export type DecodedEvent = { eventName: string; args: Record<string, unknown> };
 
-/** Plain-language line for one JobMarket event about this order. */
-export function describeEvent(e: Decoded, tokens: { tokenIn: Token; tokenOut: Token }, seller: string): Pick<ChainEvent, "kind" | "text"> | null {
-  const a = e.args as Record<string, unknown>;
+/** What describeEvent needs to know about the order. */
+export type EventContext = {
+  tokenIn: Token;
+  tokenOut: Token;
+  outcome: OrderOutcome;
+  seller: string;
+  /** The agent token's symbol, when known. */
+  tokenSymbol?: string;
+  /** JobHook.RevenueSwap from the same transaction as OrderSettled, if any. */
+  revenueSwap?: { tokensOut: bigint; burned: bigint };
+  /** JobHook.PenaltySwap from the same transaction as StakeSlashed, if any. */
+  penaltySwap?: { tokensIn: bigint; usdcOut: bigint };
+};
+
+const pct = (part: bigint, whole: bigint) => (whole === 0n ? 0 : Math.round(Number((part * 1000n) / whole) / 10));
+
+/** Plain-language line for one JobMarket event about this order (JobHook swaps are folded into settle/slash). */
+export function describeEvent(e: DecodedEvent, ctx: EventContext): Pick<ChainEvent, "kind" | "text"> | null {
+  const a = e.args;
+  const { seller } = ctx;
+  const symbol = ctx.tokenSymbol ?? "its agent token";
   switch (e.eventName) {
     case "OrderCreated":
-      return { kind: "created", text: `You placed the order (fee ${formatAmount(a.fee as bigint, tokens.tokenIn)}).` };
-    case "FeeDeposited":
-      return { kind: "fee", text: `JobRouter escrowed the ${formatAmount(a.fee as bigint, tokens.tokenIn)} fee.` };
-    case "OrderFilled":
+      return { kind: "created", text: `You placed the order; the ${formatUsdc(a.fee as bigint)} fee is held by JobMarket.` };
+    case "OrderFilled": {
+      const challengeEnds = new Date(Number(a.challengeEnds) * 1000).toLocaleString();
+      const got =
+        ctx.outcome === 1
+          ? `vault shares worth ${formatAmount(a.amountOut as bigint, ctx.tokenOut)} for you`
+          : `${formatAmount(a.amountOut as bigint, ctx.tokenOut)} out to you`;
       return {
         kind: "filled",
-        text: `Filled through JobHook: ${formatAmount(a.amountIn as bigint, tokens.tokenIn)} in, ${formatAmount(a.amountOut as bigint, tokens.tokenOut)} out to you. The fee is held until ${new Date(Number(a.challengeEnds) * 1000).toLocaleString()}.`,
+        text: `Done, checked by your delegation: ${formatAmount(a.amountIn as bigint, ctx.tokenIn)} in, ${got}. The fee is held until ${challengeEnds}.`,
       };
-    case "OrderSettled":
-      return { kind: "settled", text: `Settled: the ${formatAmount(a.fee as bigint, tokens.tokenIn)} fee went to ${seller}.` };
+    }
+    case "OrderSettled": {
+      const fee = a.fee as bigint;
+      const boughtBack = (a.boughtBack as bigint | undefined) ?? fee;
+      const rest = fee > boughtBack ? ` ${formatUsdc(fee - boughtBack)} went to ${seller} in USDC.` : "";
+      if (boughtBack === 0n) return { kind: "settled", text: `Settled: the ${formatUsdc(fee)} fee was paid to ${seller} in USDC.` };
+      const swap = ctx.revenueSwap;
+      const bought = swap
+        ? `bought ${formatTokens(swap.tokensOut)} ${symbol} for ${seller}; ${pct(swap.burned, swap.tokensOut)}% burned`
+        : `bought ${symbol} for ${seller}; 30% burned`;
+      return { kind: "settled", text: `Settled: the ${formatUsdc(boughtBack)} fee ${bought}.${rest}` };
+    }
+    case "StakeSlashed": {
+      const sold = ctx.penaltySwap ? ` ${formatTokens(ctx.penaltySwap.tokensIn)} were sold into the pool.` : "";
+      return {
+        kind: "slashed",
+        text: `${seller} lost the dispute: ${formatTokens(a.amount as bigint)} ${symbol} of its stake was slashed.${sold} ${formatUsdc(a.usdcToBuyer as bigint)} went to you.`,
+      };
+    }
     case "OrderCancelled":
-      return { kind: "cancelled", text: "You cancelled the order." };
+      return { kind: "cancelled", text: "You cancelled the order. Nothing left your account, and the fee was credited back to you (Claim it)." };
     case "OrderExpired":
-      return { kind: "expired", text: "The deadline passed without a fill; the order closed and no funds moved." };
+      return { kind: "expired", text: "The deadline passed without a fill. Nothing left your account, and the fee was credited back to you (Claim it)." };
     case "DisputeOpened":
       return { kind: "disputed", text: "You opened a dispute; settlement waits for the ruling." };
     case "DisputeResolved":
@@ -54,25 +94,48 @@ export function describeEvent(e: Decoded, tokens: { tokenIn: Token; tokenOut: To
   }
 }
 
-/** All JobMarket events for `orderId` (orderId is every event's first indexed topic). */
+type RawLog = { address: Hex; data: Hex; topics: Hex[]; blockNumber: Hex | null; transactionHash: Hex | null; logIndex: Hex | null };
+
+function decode(log: RawLog): DecodedEvent | null {
+  const abi = log.address.toLowerCase() === jobhookContracts.jobHook.toLowerCase() ? jobHookAbi : jobMarketAbi;
+  try {
+    const d = decodeEventLog({ abi, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
+    return { eventName: d.eventName, args: d.args as unknown as Record<string, unknown> };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * All JobMarket events for `orderId` (orderId is every event's first indexed topic), plus
+ * JobHook's RevenueSwap / PenaltySwap for it (orderId is their third indexed topic).
+ */
 export async function readOrderEvents(
   client: PublicClient,
   orderId: Hex,
   fromBlock: bigint,
-  tokens: { tokenIn: Token; tokenOut: Token },
-  seller: string,
+  ctx: Omit<EventContext, "revenueSwap" | "penaltySwap">,
 ): Promise<ChainEvent[]> {
-  const logs = await client.request({
-    method: "eth_getLogs",
-    params: [
-      {
-        address: jobhookContracts.jobMarket,
-        topics: [null, orderId],
-        fromBlock: `0x${(fromBlock < JOB_MARKET_DEPLOY_BLOCK ? JOB_MARKET_DEPLOY_BLOCK : fromBlock).toString(16)}`,
-        toBlock: "latest",
-      },
-    ],
-  });
+  const from = `0x${(fromBlock < JOB_MARKET_DEPLOY_BLOCK ? JOB_MARKET_DEPLOY_BLOCK : fromBlock).toString(16)}` as Hex;
+  const [marketLogs, hookLogs] = await Promise.all([
+    client.request({
+      method: "eth_getLogs",
+      params: [{ address: jobhookContracts.jobMarket, topics: [null, orderId], fromBlock: from, toBlock: "latest" }],
+    }),
+    client
+      .request({
+        method: "eth_getLogs",
+        params: [{ address: jobhookContracts.jobHook, topics: [null, null, null, orderId], fromBlock: from, toBlock: "latest" }],
+      })
+      .catch(() => []),
+  ]);
+  const swaps = new Map<string, DecodedEvent>();
+  for (const log of hookLogs as RawLog[]) {
+    const d = decode(log);
+    if (d && log.transactionHash) swaps.set(`${d.eventName}:${log.transactionHash}`, d);
+  }
+
+  const logs = marketLogs as RawLog[];
   const blocks = new Map<string, number>();
   await Promise.all(
     [...new Set(logs.map((l) => l.blockNumber!))].map(async (n) => {
@@ -82,13 +145,15 @@ export async function readOrderEvents(
   );
   const out: ChainEvent[] = [];
   for (const log of logs) {
-    let decoded: Decoded;
-    try {
-      decoded = decodeEventLog({ abi: jobMarketAbi, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
-    } catch {
-      continue;
-    }
-    const d = describeEvent(decoded, tokens, seller);
+    const decoded = decode(log);
+    if (!decoded) continue;
+    const rev = swaps.get(`RevenueSwap:${log.transactionHash}`)?.args;
+    const pen = swaps.get(`PenaltySwap:${log.transactionHash}`)?.args;
+    const d = describeEvent(decoded, {
+      ...ctx,
+      revenueSwap: rev ? { tokensOut: rev.tokensOut as bigint, burned: rev.burned as bigint } : undefined,
+      penaltySwap: pen ? { tokensIn: pen.tokensIn as bigint, usdcOut: pen.usdcOut as bigint } : undefined,
+    });
     if (!d) continue;
     out.push({
       ...d,

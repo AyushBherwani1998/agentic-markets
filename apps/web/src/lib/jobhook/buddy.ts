@@ -39,7 +39,7 @@ export function timeLeft(unix: number, now = Math.floor(Date.now() / 1000)): str
 }
 
 /** Progress steps for one order, with the index of the current one (-1: stopped early). */
-export const PROGRESS = ["Hired · permission signed", "Watching the price", "Filled · checked by JobHook", "Fee on hold", "Settled · fee paid"];
+export const PROGRESS = ["Hired · permission signed", "Working on it", "Done · checked by your delegation", "Fee on hold", "Settled · fee bought the agent token"];
 
 export function progressIndex(status: OrderView["status"]): number {
   switch (status) {

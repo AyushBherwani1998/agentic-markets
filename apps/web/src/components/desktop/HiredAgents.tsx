@@ -12,18 +12,20 @@ import { useDesktopWindows } from "./windows";
 
 /** One line under the agent's name: what it's doing for you right now. */
 function buddyLine(o: OrderView): string {
-  const swap = `${formatAmount(o.amountIn, o.tokenIn)} → ${o.tokenOut.symbol}`;
+  const vault = o.outcome === 1;
+  const swap = vault ? `${formatAmount(o.amountIn, o.tokenIn)} → vault` : `${formatAmount(o.amountIn, o.tokenIn)} → ${o.tokenOut.symbol}`;
+  const got = `${vault ? "vault worth " : ""}${formatAmount(o.amountOut, o.tokenOut)}`;
   switch (o.status) {
     case "Open":
-      return `Watching · ${swap} · ${timeLeft(o.deadline)}`;
+      return `${vault ? "Finding a vault" : "Watching"} · ${swap} · ${timeLeft(o.deadline)}`;
     case "Filled": {
       const left = timeLeft(o.challengeEnds);
-      return `Filled ${formatAmount(o.amountOut, o.tokenOut)} · ${left === "passed" ? "fee ready to settle" : `fee settles in ${left.replace(" left", "")}`}`;
+      return `Done: ${got} · ${left === "passed" ? "fee ready to settle" : `fee settles in ${left.replace(" left", "")}`}`;
     }
     case "Disputed":
       return `Disputed · ${swap}`;
     case "Settled":
-      return `Settled · got ${formatAmount(o.amountOut, o.tokenOut)}`;
+      return `Settled · got ${got}`;
     case "Refunded":
       return `Refunded · ${swap}`;
     case "Cancelled":
@@ -55,7 +57,7 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
   if (orders.isError) {
     return (
       <div role="alert" className="rt-inset p-3 text-sm text-ink">
-        Couldn&apos;t read your orders from JobMarket. It retries every 30 seconds.
+        Couldn&apos;t read your orders from JobMarket: {(orders.error as Error).message} It retries every 30 seconds.
       </div>
     );
   }

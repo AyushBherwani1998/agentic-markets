@@ -3,8 +3,8 @@
 // the buyer's smart account placed; getOrder gives each one's current state.
 
 import type { Address, Hex, PublicClient } from "viem";
-import { TOKENS, type Token } from "../bazaar.ts";
-import { jobhookContracts, jobMarketAbi, ORDER_STATUS } from "./contracts.ts";
+import { TOKENS, type OrderOutcome, type Token } from "../bazaar.ts";
+import { jobhookContracts, jobMarketAbi, ORDER_STATUS, requireDeployed, SEPOLIA } from "./contracts.ts";
 import { logWindows } from "./logs.ts";
 
 export type OrderView = {
@@ -13,11 +13,17 @@ export type OrderView = {
   agentId: bigint;
   /** JobMarket status; an Open order past its deadline shows as Expired. */
   status: (typeof ORDER_STATUS)[number];
+  /** Past its deadline but still Open on chain: `expireOrder` closes it and credits the fee back. */
+  unclosed: boolean;
+  /** 0 Balance (tokenOut arrives), 1 VaultValue (vault shares worth at least minAmountOut of tokenOut). */
+  outcome: OrderOutcome;
   tokenIn: Token;
   tokenOut: Token;
   amountIn: bigint;
   minAmountOut: bigint;
+  /** What the enforcer measured: tokens received, or vault value gained for VaultValue orders. */
   amountOut: bigint;
+  /** Flat fee in USDC base units, escrowed at createOrder. */
   fee: bigint;
   /** Unix seconds. */
   deadline: number;
@@ -29,15 +35,19 @@ export type OrderView = {
   blockNumber: bigint;
 };
 
-const tokenFor = (address: Address): Token =>
+/** The fee token: JobMarket's bond token, Circle USDC. */
+export const FEE_TOKEN: Token = TOKENS.USDC;
+
+export const tokenFor = (address: Address): Token =>
   Object.values(TOKENS).find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? {
-    symbol: "WETH",
+    symbol: `${address.slice(0, 6)}…`,
     address,
     decimals: 18,
   };
 
 /** Every order `buyer` placed on JobMarket, newest first. */
 export async function readBuyerOrders(client: PublicClient, buyer: Address): Promise<OrderView[]> {
+  requireDeployed("jobMarket");
   const latest = await client.getBlockNumber();
   const created = (
     await Promise.all(
@@ -67,6 +77,8 @@ export async function readBuyerOrders(client: PublicClient, buyer: Address): Pro
         seller: sellerName.get(log.args.agentId!)!,
         agentId: log.args.agentId!,
         status: status === "Open" && now > Number(o.deadline) ? ("Expired" as const) : status,
+        unclosed: status === "Open" && now > Number(o.deadline),
+        outcome: (o.outcome === 1 ? 1 : 0) as OrderOutcome,
         tokenIn: tokenFor(o.tokenIn),
         tokenOut: tokenFor(o.tokenOut),
         amountIn: o.amountIn,
@@ -83,6 +95,17 @@ export async function readBuyerOrders(client: PublicClient, buyer: Address): Pro
       };
     })
     .sort((a, b) => (a.blockNumber < b.blockNumber ? 1 : -1));
+}
+
+/** USDC credited to `account` on JobMarket (refunds of cancelled or expired orders, dispute payouts). */
+export async function readClaimable(client: PublicClient, account: Address): Promise<bigint> {
+  requireDeployed("jobMarket");
+  return client.readContract({
+    address: jobhookContracts.jobMarket,
+    abi: jobMarketAbi,
+    functionName: "claimable",
+    args: [SEPOLIA.USDC, account],
+  });
 }
 
 /** Orders grouped by seller (the "agents you hired"), most recent activity first. */
