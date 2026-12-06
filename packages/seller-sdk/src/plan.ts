@@ -46,8 +46,6 @@ export type OnboardingState = {
   secret?: Hex;
   /** Set once JobMarket.registerSeller succeeded. The plan also reads `sellerOf` on chain. */
   registerSellerTx?: Hex;
-  /** Seed of the seller's generated picture (`avatar` record), picked once and kept across runs. */
-  avatarSeed?: string;
 };
 
 export type StepId =
@@ -316,7 +314,7 @@ export async function planOnboarding(opts: PlanOptions): Promise<OnboardingPlan>
         ]
       : [{ account: seller, roleBitmap: ALL_ROLES }];
     if (!c.jobHookRecords) warnings.push("Dev mode: the main resolver gives the seller every role. JobMarket.registerSeller will reject it.");
-    const records = sellerRecordCalls(name, seller, sellerTextRecords(profile, { chainId, contracts: c, agentId }));
+    const records = sellerRecordCalls(name, seller, sellerTextRecords(profile, { chainId, contracts: c, agentId, seller }));
     add({
       id: "ens.mainResolver",
       title: mainTitle,

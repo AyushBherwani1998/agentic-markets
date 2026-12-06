@@ -2,17 +2,16 @@
 
 import { useState } from "react";
 import { useSellerAvatar } from "@/hooks/useSellerAvatar";
-import { sellerAvatarUri } from "@/lib/avatar";
 
 /**
- * A seller agent's picture, from its ENS `avatar` record (the robot onboarding generated, or the
- * seller's own image). Falls back to the robot drawn from its name while loading, when there's no
+ * A seller agent's picture, from its ENS `avatar` record (the blockie onboarding wrote, or the
+ * seller's own image). Falls back to the blockie of its address while loading, when there's no
  * record, or when the image fails to load.
  */
 export function AgentAvatar({ name, size = 48, dim = false }: { name: string; size?: number; dim?: boolean }) {
-  const { src } = useSellerAvatar(name);
+  const { src, fallback } = useSellerAvatar(name);
   const [failed, setFailed] = useState<string | null>(null);
-  const shown = failed === src ? sellerAvatarUri(name.includes(".") ? name : `${name}.eth`) : src;
+  const shown = failed === src ? fallback : src;
   return (
     <span
       aria-hidden

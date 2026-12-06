@@ -13,7 +13,8 @@ export const sellerEnsName = (name: string) => {
 
 /**
  * A seller's picture: its ENS `avatar` record (written at onboarding, ENSIP-12) when it has a
- * loadable one, otherwise the robot generated from its name. Cached per name for the session.
+ * loadable one, otherwise the blockie of the address its name resolves to (the blockie of the name
+ * until then). Cached per name for the session.
  */
 export function useSellerAvatar(name: string) {
   const publicClient = usePublicClient({ chainId: chain.id });
@@ -23,8 +24,15 @@ export function useSellerAvatar(name: string) {
     enabled: Boolean(publicClient && name),
     staleTime: 60 * 60_000,
     retry: 1,
-    queryFn: async () => (await publicClient!.getEnsText({ name: ensName, key: "avatar" })) ?? null,
+    queryFn: async () => {
+      const [record, address] = await Promise.all([
+        publicClient!.getEnsText({ name: ensName, key: "avatar" }).catch(() => null),
+        publicClient!.getEnsAddress({ name: ensName }).catch(() => null),
+      ]);
+      return { record: record ?? null, address: address ?? null };
+    },
   });
-  const fromRecord = avatarImageUrl(query.data);
-  return { src: fromRecord ?? sellerAvatarUri(ensName), fromRecord: fromRecord != null, ...query };
+  const fromRecord = avatarImageUrl(query.data?.record);
+  const fallback = sellerAvatarUri(query.data?.address ?? ensName);
+  return { src: fromRecord ?? fallback, fallback, fromRecord: fromRecord != null, ...query };
 }
