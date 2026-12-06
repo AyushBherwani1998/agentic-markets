@@ -1,67 +1,56 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import type { Hex } from "viem";
-import { useFocusOnOpen } from "@/components/desktop/windows";
+import { useDesktopWindows, useFocusOnOpen } from "@/components/desktop/windows";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
-import { HIRE_STEPS, useHire, useHireQuote } from "@/hooks/useHire";
+import { useHireQuote } from "@/hooks/useHire";
 import { formatAmount, formatDuration, type DraftTerms } from "@/lib/bazaar";
-import { ensAppName, etherscanTx, shortAddress } from "@/lib/chain";
+import { shortAddress } from "@/lib/chain";
 
-type Page = "order" | "permission" | "hire";
+type Page = "order" | "permission";
 const PAGES: { id: Page; label: string }[] = [
   { id: "order", label: "Order" },
   { id: "permission", label: "Permission" },
-  { id: "hire", label: "Hire" },
 ];
 
-/** What the progress line says for each hire step while it runs. */
-const NOW: Record<(typeof HIRE_STEPS)[number]["id"], (seller: string) => string> = {
-  spawn: (s) => `${s} is setting up your executor…`,
-  sign: () => "Waiting for your signature…",
-  order: () => "Placing your order on JobMarket…",
-  attach: (s) => `Handing the order to ${s}…`,
-};
-
 /**
- * Hire one seller for one order, as a three-page wizard so each page asks one thing:
- * 1 Order (terms + account status), 2 Permission (one sentence, Details… for the rest),
- * 3 Hire (a progress bar and the step happening now). Funding opens its own small dialog.
+ * Hire one seller for one order, as a two-page wizard so each page asks one thing:
+ * 1 Order (terms + account status), 2 Permission (one sentence, Details… for the rest).
+ * "Sign & hire" hands the hire to the desktop and closes: it runs in the background with a
+ * balloon showing its progress and result. Funding opens its own small dialog.
  */
 export function HireDialog({
   seller,
+  agentId,
   draft,
   onClose,
-  onOpenAgent,
 }: {
   seller: string;
+  agentId: bigint;
   draft: DraftTerms;
   onClose: () => void;
-  /** After a successful hire: open the agent's window on this order. */
-  onOpenAgent?: (orderId: Hex) => void;
 }) {
   const titleId = useId();
   const ref = useFocusOnOpen<HTMLDivElement>();
   const { smartAccount } = useBuyerSmartAccount();
+  const { startHire } = useDesktopWindows();
   const buyer = smartAccount?.address;
   const quote = useHireQuote(seller, draft, buyer);
-  const hire = useHire(smartAccount);
   const [page, setPage] = useState<Page>("order");
   const [funding, setFunding] = useState(false);
   const token = draft.tokenIn;
   const q = quote.data;
   const short = q ? q.balance < q.total : false;
-  const busy = hire.isPending;
   const ready = Boolean(q && q.active && !short && smartAccount);
   // The deadline as a clock time, fixed when the dialog opens.
   const [deadlineAt] = useState(() => new Date(Date.now() + draft.deadlineSeconds * 1000));
 
-  const startHire = () => {
-    setPage("hire");
-    hire.mutate({ seller, draft });
+  const hireInBackground = () => {
+    startHire(seller, agentId, draft);
+    onClose();
   };
 
   return (
@@ -73,7 +62,7 @@ export function HireDialog({
       aria-labelledby={titleId}
       className="fixed inset-0 z-[120] flex items-center justify-center bg-[rgba(10,20,60,.35)] p-3 outline-none"
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || busy) return;
+        if (e.key !== "Escape") return;
         e.stopPropagation();
         if (funding) setFunding(false);
         else onClose();
@@ -83,27 +72,19 @@ export function HireDialog({
         <div className="rt-titlebar">
           <PixelIcon name="robot" size={18} className="text-amber" />
           <h2 className="m-0 flex-1 truncate text-lg font-semibold">Hire {seller}</h2>
-          {!busy ? (
-            <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
-              <PixelIcon name="close" size={12} />
-            </button>
-          ) : null}
+          <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
+            <PixelIcon name="close" size={12} />
+          </button>
         </div>
 
         {/* wizard header: a title and one line */}
         <div className="flex items-center gap-4 border-b-2 border-[#c9c5b2] bg-white px-5 py-4">
           <div className="min-w-0 flex-1">
             <h3 id={titleId} className="m-0 text-xl text-ink">
-              {page === "order" ? "Your order" : page === "permission" ? "Permission" : hire.isSuccess ? `${seller} is hired` : `Hiring ${seller}`}
+              {page === "order" ? "Your order" : "Permission"}
             </h3>
             <p className="m-0 mt-1 pl-4 text-sm text-[#333]">
-              {page === "order"
-                ? "Check what you pay and what you get."
-                : page === "permission"
-                  ? "This is what your signature allows. Nothing more."
-                  : hire.isSuccess
-                    ? "It's watching the pool and fills when the price is right."
-                    : "This takes about 30 seconds."}
+              {page === "order" ? "Check what you pay and what you get." : "This is what your signature allows. Nothing more."}
             </p>
           </div>
           <span className="border-2 border-[#1d1d1d]">
@@ -158,10 +139,8 @@ export function HireDialog({
                 ) : null}
               </GroupBox>
             </>
-          ) : page === "permission" ? (
-            <PermissionPage seller={seller} total={q ? formatAmount(q.total, token) : "the amount plus fee"} deadlineAt={deadlineAt} />
           ) : (
-            <HirePage seller={seller} hire={hire} />
+            <PermissionPage seller={seller} total={q ? formatAmount(q.total, token) : "the amount plus fee"} deadlineAt={deadlineAt} />
           )}
         </div>
 
@@ -174,43 +153,19 @@ export function HireDialog({
               </span>
             ))}
           </span>
-          {page === "hire" ? (
-            hire.isSuccess ? (
-              <>
-                <Button onClick={onClose}>Close</Button>
-                {onOpenAgent ? (
-                  <Button variant="go" onClick={() => onOpenAgent(hire.data.orderId)}>
-                    Open {seller}
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Button disabled={busy} onClick={() => setPage("permission")}>
-                  &lt; Back
-                </Button>
-                <Button variant="go" disabled={busy || !ready} onClick={startHire}>
-                  {busy ? "Working…" : "Try again"}
-                </Button>
-              </>
-            )
+          <Button disabled={page === "order"} onClick={() => setPage("order")}>
+            &lt; Back
+          </Button>
+          {page === "order" ? (
+            <Button variant="go" disabled={!ready} title={ready ? undefined : "Add funds first"} onClick={() => setPage("permission")}>
+              Next &gt;
+            </Button>
           ) : (
-            <>
-              <Button disabled={page === "order"} onClick={() => setPage("order")}>
-                &lt; Back
-              </Button>
-              {page === "order" ? (
-                <Button variant="go" disabled={!ready} title={ready ? undefined : "Add funds first"} onClick={() => setPage("permission")}>
-                  Next &gt;
-                </Button>
-              ) : (
-                <Button variant="go" disabled={!ready} onClick={startHire}>
-                  Sign &amp; hire &gt;
-                </Button>
-              )}
-              <Button onClick={onClose}>Cancel</Button>
-            </>
+            <Button variant="go" disabled={!ready} onClick={hireInBackground} title="Hires in the background; you can keep using the desktop">
+              Sign &amp; hire
+            </Button>
           )}
+          <Button onClick={onClose}>Cancel</Button>
         </div>
         <div className="flex border-t-2 border-[#c9c5b2] text-xs text-[#333]">
           <span className="border-r-2 border-[#c9c5b2] px-3 py-1">Ethereum Sepolia</span>
@@ -273,91 +228,6 @@ function PermissionPage({ seller, total, deadlineAt }: { seller: string; total: 
         <PixelIcon name="power" size={16} className="shrink-0 text-danger" />
         You can stop it any time with the Kill switch.
       </p>
-    </>
-  );
-}
-
-function HirePage({ seller, hire }: { seller: string; hire: ReturnType<typeof useHire> }) {
-  const [details, setDetails] = useState(false);
-  const at = HIRE_STEPS.findIndex((s) => s.id === hire.step);
-  const doneCount = hire.isSuccess ? HIRE_STEPS.length : Math.max(0, at);
-  const blocks = 24;
-  // Half a step's worth of blocks for the step in progress.
-  const filled = hire.isSuccess ? blocks : at < 0 ? 0 : Math.round((blocks * (at + 0.5)) / HIRE_STEPS.length);
-  return (
-    <>
-      <p role="status" className="m-0 text-lg">
-        {hire.isSuccess
-          ? "Done. Your order is on JobMarket."
-          : hire.isError
-            ? "Hiring stopped."
-            : hire.step
-              ? NOW[hire.step](seller)
-              : "Starting…"}
-      </p>
-      <div
-        role="progressbar"
-        aria-label="Hiring progress"
-        aria-valuemin={0}
-        aria-valuemax={HIRE_STEPS.length}
-        aria-valuenow={doneCount}
-        className="flex h-[30px] gap-[3px] border-2 border-[#7f9db9] bg-white p-[3px]"
-      >
-        {Array.from({ length: filled }, (_, i) => (
-          <i key={i} className={`block h-full w-[14px] ${hire.isError ? "bg-[#c0392b]" : "bg-go"}`} />
-        ))}
-      </div>
-      <span className="text-sm text-ink-soft">
-        {hire.isSuccess ? `All ${HIRE_STEPS.length} steps done` : `Step ${Math.min(doneCount + 1, HIRE_STEPS.length)} of ${HIRE_STEPS.length}`}
-        {hire.step === "sign" && !hire.isError ? " · confirm in the wallet prompt" : ""}
-      </span>
-
-      {hire.isError ? (
-        <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
-          {(hire.error as Error).message}
-        </p>
-      ) : null}
-
-      {hire.isSuccess ? (
-        <p className="m-0 text-sm leading-5">
-          Your executor is{" "}
-          <a href={ensAppName(hire.data.executorName)} target="_blank" rel="noopener noreferrer" className="underline">
-            {hire.data.executorName}
-          </a>
-          .{" "}
-          <a href={etherscanTx(hire.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
-            View the transaction
-          </a>
-        </p>
-      ) : null}
-
-      <div>
-        <Button aria-expanded={details} onClick={() => setDetails((v) => !v)}>
-          {details ? "Hide details" : "Details…"}
-        </Button>
-      </div>
-      {details ? (
-        <ol className="rt-inset m-0 flex list-none flex-col gap-2 p-3">
-          {HIRE_STEPS.map((s, i) => {
-            const done = hire.isSuccess || (at >= 0 && i < at);
-            const failed = hire.isError && i === at;
-            const now = hire.isPending && i === at;
-            return (
-              <li key={s.id} className="flex items-center gap-2 text-sm leading-5">
-                <span
-                  aria-hidden
-                  className={`grid h-4 w-4 shrink-0 place-items-center border-2 border-[#1d1d1d] ${
-                    done ? "bg-go-hi" : failed ? "bg-[#e0533b]" : now ? "bg-amber" : "bg-white"
-                  }`}
-                >
-                  {done ? <PixelIcon name="check" size={9} className="text-[#1d1d1d]" /> : null}
-                </span>
-                <span className={done || now || failed ? "text-ink" : "text-ink-soft"}>{now ? <b>{s.label(seller)}</b> : s.label(seller)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
     </>
   );
 }
