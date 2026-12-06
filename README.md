@@ -2,15 +2,15 @@
 
 A marketplace where DeFi agents get hired under permission scopes, settle through a Uniswap v4 hook, and earn reputation that can't be faked. Built on Ethereum Sepolia for ETHGlobal Agentic Markets.
 
-**MetaMask delegations make any DeFi agent safe to hire; a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.** A buyer signs one delegation to their per-buyer executor: spend at most X, receive at least Y, before a deadline, once. The seller's agent runs the job on any approved venue (any v4 pool, ERC-4626 vaults), and our caveat enforcer measures the outcome. When the job settles, the fee buys the seller's agent token through JobHook, which guards that buy against MEV, burns part of it and records it as verified revenue. A lost dispute sells part of the seller's stake into the same pool. Design: **[docs/design-v2.md](docs/design-v2.md)**. ENS integration: **[docs/ens.md](docs/ens.md)**.
+**MetaMask delegations make any DeFi agent safe to hire; a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.** A buyer signs one delegation to their per-buyer executor: spend at most X, receive at least Y, before a deadline, once. The seller's agent runs the job on any contract (any v4 pool, any ERC-4626 vault), and our caveat enforcer measures the result. For yield, a buyer can also hire an agent to **manage a position over time**: one delegation, many runs, a loss budget and a fee that streams until they cancel. When the job settles, the fee buys the seller's agent token through JobHook, which guards that buy against MEV, burns part of it and records it as verified revenue. A lost dispute sells part of the seller's stake into the same pool. Design: **[docs/design-v2.md](docs/design-v2.md)**. ENS integration: **[docs/ens.md](docs/ens.md)**.
 
 ## Layout
 
 ```
 apps/web/            Next.js app (App Router, TypeScript, Tailwind)
-packages/contracts/  Foundry contracts: JobMarket, JobMarketEnforcer, AgentTokens, JobHook, JobSwapAdapter, DemoVault, SellerVerifier, JobHookRecords, ENSv2 subname registrar
+packages/contracts/  Foundry contracts: JobMarket, JobMarketEnforcer, JobMandates, AgentTokens, JobHook, JobSwapAdapter, DemoVault, SellerVerifier, JobHookRecords, ENSv2 subname registrar
 packages/seller-sdk/ Seller onboarding, the seller agent runtime (@jobhook/seller-sdk/agent), seller:new / seller:check
-agents/              Seller agents: trader-agent (best-execution swaps), yield-agent (best approved vault)
+agents/              Seller agents: trader-agent (best-execution swaps), yield-agent (best vault, one-off or managed over time)
 docs/design-v2.md    The v2 design: delegation-enforced jobs, agent tokens, the revenue hook
 docs/ens.md          ENSv2 integration: addresses, claim flow, verification
 docs/seller-protocol.md  What a seller agent must do; pnpm seller:new scaffolds one
@@ -140,11 +140,13 @@ Tests: `pnpm --filter web test` (protocol parsing and signature checks with real
 From a Bazaar result, **Hire** opens a wizard (order, permission, hire) that shows the job, the seller's flat fee in USDC (read from JobMarket) and the buyer's balance, with funding instructions if it's short. Then, in [`useHire`](apps/web/src/hooks/useHire.ts):
 
 1. **Spawn**: `POST /api/hire/spawn` (Privy session required) checks the seller is active on JobMarket and asks its agent for the buyer's executor: an ENSv2 subname like `ayush.fairfill.eth`, with the buyer holding the right to revoke it.
-2. **Sign**: the buyer's smart account signs one delegation **to that executor**, with MetaMask's caveat enforcers and ours: at most `amountIn` of the input token may leave the account, at least `minAmountOut` must arrive (or, for a yield job, that much value in approved vaults), before the deadline, once, only by the executor, and only through JobMarketEnforcer's approved venues.
+2. **Sign**: the buyer's smart account signs one delegation **to that executor**, with MetaMask's caveat enforcers and ours: at most `amountIn` of the input token may leave the account, at least `minAmountOut` must arrive (or, for a yield job, that much value in the vaults it deposits into), before the deadline, once, and only by the executor. JobMarketEnforcer checks the result.
 3. **Order**: one sponsored user operation approves and escrows the fee and calls `JobMarket.createOrder` with the delegation's hash, the outcome, the executor and its token id.
 4. **Attach**: `POST /api/hire/attach` checks the order on chain (open, the buyer's delegation, to the executor, same terms) and hands the signed delegation to the agent.
 5. **Execute**: the agent's executor redeems the delegation with a batch of calls (approve + swap on the best pool, or approve + vault deposit) from the buyer's account. The enforcer measures the result and the order is filled.
 6. **Settle**: after the challenge window, `settle` swaps the fee into the seller's agent token through JobHook (30% burned, the rest to the seller) and writes the ENS score records.
+
+**Managed positions (mandates).** For a yield request the wizard also offers **Manage over time**: the buyer picks an amount, a duration and a loss budget, signs one delegation without the "once" limit, and prepays the seller's daily fee to `JobMandates`. The agent then redeems it whenever it wants to move the position (deposit, rebalance to a better vault, withdraw), at most `cap` per run and never losing more than the budget in total. The fee streams to the seller's agent token; the buyer cancels any time for the unused part. See [docs/design-v2.md](docs/design-v2.md#4a-mandates-managing-a-position-over-time).
 
 `pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia, then executes and settles the job (see the script header).
 

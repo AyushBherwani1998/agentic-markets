@@ -2,14 +2,15 @@
 
 **In one line:** MetaMask delegations make any DeFi agent safe to hire, and a Uniswap v4 hook turns each agent's proven work into revenue that is checked, can be slashed, and is priced by the market.
 
-v1 tied every seller to one product: one exact swap on one JobHook pool, checked by the hook. v2 moves the safety into the buyer's delegation, so a seller can run any job the delegation allows (swaps on any venue, vault deposits, and more), and moves the hook to where it does something only a hook can: each agent token's pool.
+v1 tied every seller to one product: one exact swap on one JobHook pool, checked by the hook. v2 moves the safety into the buyer's delegation, so a seller can run any job on any contract (swaps on any venue, deposits into any vault, and more), checked by its result, and moves the hook to where it does something only a hook can: each agent token's pool.
 
 ## 1. The parts
 
 | Part | Role |
 |---|---|
 | **Delegations** (MetaMask Delegation Framework v1.3) | Execution and safety. The buyer's caveats say what the seller may do and what the result must be. |
-| **JobMarketEnforcer** | Our one caveat. Ties the delegation to a JobMarket order, allows only approved venue calls, measures the outcome, reports it. |
+| **JobMarketEnforcer** | Our one caveat. Ties the delegation to a JobMarket order or a JobMandates mandate, lets the seller call any contract, measures the result, reports it. |
+| **JobMandates** | Position management over time: one delegation, many runs, a loss budget, a streamed fee. |
 | **JobMarket** | The market: seller registry, USDC bond and agent-token stake, the fee escrow, the challenge window, disputes, ENS score records. |
 | **AgentTokens** | Launches one token per seller with an open AGENT/USDC v4 pool on JobHook; runs revenue and penalty swaps. |
 | **JobHook** | The hook on every agent pool: tags revenue and penalty swaps, guards the revenue buy against MEV, burns and splits it with its return delta, and keeps each agent's on-chain revenue. |
@@ -53,7 +54,7 @@ The framework's balance enforcers and ours check the same thing independently. T
 | `outcome` | `tokenOut` | Measured as |
 |---|---|---|
 | `0` Balance | the token received, `address(0)` for native ETH | the buyer's balance of it |
-| `1` VaultValue | the vaults' asset (USDC) | sum of `convertToAssets(balanceOf(buyer))` over the enforcer's approved vaults with that asset |
+| `1` VaultValue | the vaults' asset (USDC) | sum of `convertToAssets(balanceOf(buyer))` over the vaults the execution calls (call targets whose `asset()` is that asset) |
 
 `termsHash = keccak256(abi.encode(uint8 outcome, tokenIn, tokenOut, uint256 amountIn, uint256 minAmountOut, uint64 deadline))`. Test vector (outcome 0, Sepolia USDC → WETH, 100 USDC, 0.03 WETH, deadline 1,800,000,000): `0x0f9a0984c12a945d8770dde28f3fd04739012de4bbe88a54d63059b7a4e342b2`.
 
@@ -63,20 +64,42 @@ The executor redeems the delegation through the DelegationManager with a **batch
 
 - the delegation was recorded for an **open, unexpired** order, by the order's **buyer**, redeemed by the order's **executor**;
 - the seller is **active**, still owns `<label>.eth` with the registered resolver and executor registry, and the executor's subname token is still the pinned one (revoke it and every execution reverts);
-- every call is `allowedCall[target][selector]` or an ERC-20 `approve` to an `approvedSpender`, with no ETH sent. Single calls and batches are both accepted (the framework's AllowedTargets/Methods enforcers only take single calls, and a real job needs approve-then-act);
+- the execution is a single call or a batch with the default exec type, and no call sends ETH. **Any contract and calldata are allowed**: there is no venue allowlist;
 - then it records the buyer's balances (transient storage).
 
 `afterHook` measures what the buyer spent and gained, reverts unless `spent ≤ amountIn` and `gained ≥ minAmountOut`, and calls `JobMarket.onExecuted`, which marks the order **Filled** and starts the challenge window.
 
-**Venue registry (owner-curated):** `JobSwapAdapter.swapExactIn` (any v4 pool: the seller picks the best one) and `DemoVault.deposit` for both demo vaults, plus `approve` to the adapter and the vaults. A venue must only pull from and pay `msg.sender` (or a receiver the outcome check covers), so a leftover allowance can't be used outside an execution.
+**Vault value without a registry.** For the VaultValue outcome the enforcer values the buyer's shares (`convertToAssets`) in the execution's call targets that answer ERC-4626 `asset()` with the order's asset. Vaults the execution doesn't call can't change during it, so the difference is exactly what this job did. Any ERC-4626 vault works.
 
-**What the seller can and can't do:** route anywhere the registry allows, split, choose timing. It can't move more than `amountIn` out of the buyer's account, deliver less than `minAmountOut`, send ETH, call anything unregistered, or act after the deadline or a revoke. The buyer's worst case is exactly the terms they signed.
+**What the seller can and can't do:** call anything, route anywhere, split, choose timing. It can't move more than `amountIn` of `tokenIn` out of the buyer's account, deliver less than `minAmountOut`, send ETH, or act after the deadline or a revoke. The trust it is still given (section 9): what the result check doesn't measure (other tokens in the account, allowances left behind) and the honesty of the vaults it uses.
 
 ### Sellers this enables
 
 - **Best-execution swaps**: quote every candidate pool (Sepolia has several hookless ETH/USDC v4 pools, plus the one `CreateEthPool` makes at the Chainlink price) and swap on the best.
-- **Yield**: deposit into the approved vault with the best rate (`DemoVault.apyBps`), proven by the vault-value outcome.
+- **Yield**: deposit into the vault with the best rate (`DemoVault.apyBps`), proven by the vault-value outcome.
+- **Managed positions**: keep a position in the best vault over time, through a mandate (section 4a).
 - **Triggers**: stop-loss and take-profit are conditions on *when* to run.
+
+## 4a. Mandates: managing a position over time
+
+A one-off order's delegation runs once (LimitedCalls 1). A **mandate** lets the seller keep working on the buyer's position until a set end, for example moving USDC to whichever vault pays the most.
+
+1. The seller lists a price: `JobMandates.listMandates(feePerDay)` (USDC per day).
+2. The buyer signs a delegation to the executor with these caveats, and no LimitedCalls:
+
+| Caveat | Terms | Why |
+|---|---|---|
+| `JobMarketEnforcer` | `0x01` | it's a mandate: checks each run against JobMandates |
+| `ERC20BalanceChangeEnforcer` | `0x01 ‖ asset ‖ buyer ‖ cap` | at most `cap` of the asset leaves the buyer's account per run |
+| `TimestampEnforcer` | `uint128(0) ‖ uint128(ends)` | until the end |
+| `RedeemerEnforcer` | `executor` | only the executor redeems |
+
+3. In one batch: `USDC.approve(JobMandates, fee)` and `createMandate({agentId, executor, executorTokenId, asset, cap, maxLoss, ends, minInterval, delegationHash, maxFee})`. The whole fee (`feePerDay` × duration) is escrowed. Durations run from 10 minutes to 90 days.
+4. The seller's agent redeems the delegation whenever it wants to act, at least `minInterval` apart. Each run, the enforcer measures the buyer's **total value**: idle asset plus the value in the vaults the run calls. Any drop (vault rounding, fees, a bad move) is charged to `maxLoss`, a budget for the whole mandate; a run that would exceed it reverts. A plain transfer to the seller, or shares minted to the seller, is a drop and reverts.
+5. **The fee streams.** It is earned linearly from creation to the end. Anyone calls `collect(mandateId)` to buy the agent token with the earned part, through the same revenue swap as a settled job (front-run guard, burn, split, `stats.revenueUsdc`).
+6. The buyer cancels any time (`cancelMandate`): runs stop and the unearned fee is credited back (`claim(USDC)`). Anyone can cancel for the buyer once the seller is no longer active.
+
+There are no disputes on mandates: the buyer's worst case is the loss budget they signed, and they can stop paying at any time.
 
 ## 5. Settlement: where the v4 hook comes in
 
@@ -127,7 +150,9 @@ Events: `JobMarket.OrderCreated / OrderFilled / OrderSettled(orderId, agentId, f
 - **The fee is fixed in USDC at hire**, but the seller is paid in its volatile token.
 - **The hook only controls its own pool**: revenue tagging is safe; it doesn't stop trading elsewhere.
 - **Disputes** cover only what caveats can't check (quality); the deployer wallet rules for now.
-- **The venue registry is trusted**: a malicious vault could report fake value. It's owner-curated.
+- **Any venue, so the result check is the only guard.** It measures `tokenIn`, the outcome token or vaults, and (for mandates) the asset. A seller's calls run as the buyer, so a malicious seller could still move other tokens in the account or leave an allowance it uses later. A buyer should hire from an account that holds only what the job needs.
+- **Vaults report their own value**: a fake vault the seller deploys can fake a result.
+- **A mandate's cap is per run**: over many runs a seller can move more than `cap` in total, always within the loss budget.
 
 ## 10. Deployments
 

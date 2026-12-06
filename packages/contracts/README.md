@@ -5,9 +5,10 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 | Contract | Status | Role |
 |---|---|---|
 | [`JobHookSubnameRegistrar`](src/JobHookSubnameRegistrar.sol) | deployed | ENSv2 usernames: free, one per account, `<label>.jobhook.eth` minted to the caller in the parent's `UserRegistry`. See [docs/ens.md](../../docs/ens.md) |
-| [`JobMarketEnforcer`](src/JobMarketEnforcer.sol) | v2 | MetaMask Delegation Framework caveat enforcer in every hire delegation. `beforeHook`: the delegation was recorded for an open, unexpired order, by its buyer, redeemed by its executor; the seller is active and its ENSv2 names still check out; the executor's subname token is still the pinned one (the buyer's kill switch); every call is a registered venue call or an `approve` to a registered spender (single or batch). `afterHook`: measures what the buyer spent and gained (token balance, native ETH, or value in approved ERC-4626 vaults) and reports it to `onExecuted`. Owner-curated venue and vault registry |
+| [`JobMarketEnforcer`](src/JobMarketEnforcer.sol) | v2 | MetaMask Delegation Framework caveat enforcer in every hire delegation. `beforeHook`: the delegation was recorded for an open, unexpired order, by its buyer, redeemed by its executor; the seller is active and its ENSv2 names still check out; the executor's subname token is still the pinned one (the buyer's kill switch); any contract and calldata may be called (single or batch, no ETH): there is no venue allowlist. `afterHook`: measures what the buyer spent and gained (token balance, native ETH, or value in the ERC-4626 vaults the execution calls) and reports it to `onExecuted`. For a mandate (caveat terms `0x01`) it measures the buyer's total value and reports it to `JobMandates.onManaged` |
+| [`JobMandates`](src/JobMandates.sol) | v2 | Position management over time: the buyer prepays `feePerDay` × duration and signs one delegation the seller can redeem many times until the end. Each run moves at most `cap` out of the buyer's idle asset; every drop in total value is charged to a loss budget for the whole mandate; runs are `minInterval` apart. The fee streams; anyone `collect`s the earned part, which buys the agent token through JobHook. The buyer cancels any time for the unearned part |
 | [`JobMarket`](src/JobMarket.sol) | v2 | Sellers (USDC bond, agent-token stake, listing at a flat USDC fee, exit), orders with an outcome, the fee escrowed at `createOrder` (refunded on cancel and expiry), challenge window scaled by settled jobs, permissionless `settle` (the fee buys the agent token through JobHook), bonded disputes (a lost one slashes the bond and sells part of the stake for the buyer), pull-payment `claim`, `jobhook.*` score records. Owner can pause new risk, tune bounded config and delist; it can't move escrow, bonds or stakes |
-| [`AgentTokens`](src/AgentTokens.sol) | v2 | Launches each seller's [`AgentToken`](src/AgentToken.sol) (fixed 1e9 supply) with an open, dynamic-fee AGENT/USDC v4 pool on JobHook: 90% single-sided liquidity locked at 1e-5 USDC per token, 10% to the seller. Runs the market's revenue swaps (`buyback`) and penalty swaps (`penaltySell`); sends launch-liquidity LP fees to the seller |
+| [`AgentTokens`](src/AgentTokens.sol) | v2 | Launches each seller's [`AgentToken`](src/AgentToken.sol) (fixed 1e9 supply) with an open, dynamic-fee AGENT/USDC v4 pool on JobHook: 90% single-sided liquidity locked at 1e-5 USDC per token, 10% to the seller. Runs the market's and JobMandates' revenue swaps (`buyback`) and penalty swaps (`penaltySell`); sends launch-liquidity LP fees to the seller |
 | [`JobHook`](src/JobHook.sol) | v2 | Uniswap v4 hook on every agent pool (beforeInitialize, beforeSwap, afterSwap, afterSwapReturnDelta). Records the block-start price on each block's first swap; reverts a revenue swap more than 3% off the recent average (front-run); charges a surge fee on same-block sales after a revenue swap (back-run); takes revenue buys with its return delta, burns 30%, sends 5% to the treasury and the rest to the seller; keeps per-agent revenue, penalty and burn stats |
 | [`JobSwapAdapter`](src/JobSwapAdapter.sol) | v2 | Permissionless exact-input swap on any v4 pool, pulling from and paying the caller: the swap venue sellers call from a buyer's account |
 | [`DemoVault`](src/DemoVault.sol) | v2 | Plain ERC-4626 vault with an advertised rate, for testnet yield-agent demos (named as demos; not a yield source) |
@@ -122,7 +123,7 @@ Market config (deploy defaults): bond 10 USDC, dispute bond 5 USDC, max fee 100 
 
 Same setup as above (`SEPOLIA_RPC_URL`, `DEPLOYER_PRIVATE_KEY` in `packages/contracts/.env`). About 22M gas.
 
-**1. Deploy v2.** JobMarket, AgentTokens, JobHook at a mined CREATE2 address whose low bits are exactly `beforeInitialize | beforeSwap | afterSwap | afterSwapReturnDelta` (`0x20c4`), JobMarketEnforcer with its venue registry filled in (JobSwapAdapter swaps, DemoVault deposits), JobSwapAdapter and two DemoVaults; then `market.setEnforcer`, `market.setAgentTokens`, `agentTokens.setHook` and `records.setMarket`. JobHookRecords and SellerVerifier are reused from v1 (set `JOBHOOK_RECORDS` / `SELLER_VERIFIER` to `0x0000000000000000000000000000000000000000` to deploy fresh ones). Addresses go to `deployments/sepolia/jobhook-contracts.json` (a dry run writes `jobhook-contracts.dry-run.json` instead).
+**1. Deploy v2.** JobMarket, AgentTokens, JobHook at a mined CREATE2 address whose low bits are exactly `beforeInitialize | beforeSwap | afterSwap | afterSwapReturnDelta` (`0x20c4`), JobMarketEnforcer, JobMandates, JobSwapAdapter and two DemoVaults; then `market.setEnforcer`, `market.setAgentTokens`, `agentTokens.setHook`, `agentTokens.setMandates`, `enforcer.setMandates` and `records.setMarket`. JobHookRecords and SellerVerifier are reused from v1 (set `JOBHOOK_RECORDS` / `SELLER_VERIFIER` to `0x0000000000000000000000000000000000000000` to deploy fresh ones). Addresses go to `deployments/sepolia/jobhook-contracts.json` (a dry run writes `jobhook-contracts.dry-run.json` instead).
 
 ```bash
 forge script script/DeployJobHook.s.sol --rpc-url $SEPOLIA_RPC_URL                                   # dry run
@@ -146,19 +147,20 @@ SEED_ETH=300000000000000000 forge script script/CreateEthPool.s.sol --rpc-url $S
 | Role | Can | Can't |
 |---|---|---|
 | JobMarket owner (two-step `Ownable2Step`) | pause new sellers, orders, executions and disputes; change config within hard bounds; delist/relist sellers; set the dispute resolver; set the enforcer and AgentTokens once | move escrowed fees, bonds or stakes; block settle, cancel, expire, rulings or claims (they work while paused) |
-| JobMarketEnforcer owner | curate the venue registry (allowed calls, approved spenders, vaults) | touch any funds; a bad entry is the main trust point: a malicious vault could report fake value |
+| JobMarketEnforcer owner | set JobMandates once | touch any funds or change what an execution may do |
 | JobHook owner | tune fees, the deviation limit, burn and protocol shares within hard bounds; set the treasury | move pool funds; create pools (only AgentTokens can) |
 | Dispute resolver | rule on a disputed order before its deadline, slashing up to the seller's bond and `slashStakeBps` of its stake | touch undisputed orders; rule after the deadline (then the buyer-favouring default applies) |
 | JobHookRecords owner | choose which market may write `jobhook.*` records (can renounce) | write records itself, or any non-`jobhook.` key |
-| Seller (through the executor) | run any registered venue calls from the buyer's account, at any time before the deadline | move more than `amountIn` out, deliver less than `minAmountOut`, send ETH, call unregistered contracts, act after a cancel, expiry or executor revoke |
+| Seller (through the executor) | call any contract from the buyer's account before the deadline (a mandate: many times, `minInterval` apart, until it ends) | move more than `amountIn` (a mandate: `cap` per run) out, deliver less than `minAmountOut` (a mandate: lose more than `maxLoss` in total), send ETH, act after a cancel, expiry or executor revoke. What it still could do: move tokens the check doesn't measure, leave allowances, use a vault that reports a fake value |
 
-**Known trade-offs:** the outcome check is only as good as the venue registry; the front-run guard compares against an 8-block-start average, so slow manipulation over many blocks isn't caught; the surge fee covers same-block back-runs only. See [docs/design-v2.md](../../docs/design-v2.md#9-honest-limits).
+**Known trade-offs:** any venue is allowed, so the result check is the only guard (it measures the order's tokens and the vaults the execution calls, not the rest of the account; vaults report their own value); the front-run guard compares against an 8-block-start average, so slow manipulation over many blocks isn't caught; the surge fee covers same-block back-runs only. See [docs/design-v2.md](../../docs/design-v2.md#9-honest-limits).
 
 ## Layout
 
 ```
 src/JobHookSubnameRegistrar.sol     registrar
-src/JobMarketEnforcer.sol           caveat enforcer: order binding, venue registry, outcome measurement
+src/JobMarketEnforcer.sol           caveat enforcer: order and mandate binding, result measurement
+src/JobMandates.sol                 mandates: position management over time, loss budget, streamed fee
 src/JobMarket.sol                   sellers, orders, escrow, settlement, disputes
 src/AgentTokens.sol                 agent token launches, revenue and penalty swaps
 src/AgentToken.sol                  fixed-supply burnable ERC-20 per agent
@@ -178,7 +180,7 @@ script/base/JobHookEnsSetup.sol     parent setup steps shared by scripts and for
 script/CommitParent.s.sol           step 1: commit
 script/RegisterParent.s.sol         step 2: register + registry + registrar
 script/base/JobHookSepolia.sol      Uniswap, delegation framework, ERC-8004, token addresses
-script/DeployJobHook.s.sol          deploy + wire JobHook v2 (mines the hook address, fills the venue registry)
+script/DeployJobHook.s.sol          deploy + wire JobHook v2 (mines the hook address)
 script/CreateEthPool.s.sol          create and seed an ETH/USDC venue pool at the Chainlink price
 test/JobHookSubnameRegistrar.t.sol  unit tests (mock registry)
 test/mocks/JobHookMocks.sol         ENSv2 .eth registry stand-in
@@ -186,7 +188,8 @@ test/JobMarket.t.sol                registration/verifier, orders, disputes, exi
 test/JobFlow.t.sol                  end to end on a real PoolManager: hire → execute → settle (revenue swap) → disputes (penalty swap), enforcer guards, price guard, surge fee; run with USDC on both sides of the pool
 test/utils/JobStack.sol             the full local stack (real contracts; ENS/8004/delegations mocked)
 test/mocks/JobMarketMocks.sol       ENSv2, ERC-8004 and DelegationManager stand-ins
-test/fork/JobFlowFork.t.sol         Sepolia fork: the whole v2 job on the real PoolManager, DelegationManager + caveat enforcers, Hybrid account (batch execution), ENSv2, ERC-8004
+test/JobMandates.t.sol              mandates: many runs, loss budget, per-run cap, interval, streamed fee, cancel; vault orders on any vault
+test/fork/JobFlowFork.t.sol         Sepolia fork: the whole v2 job and a three-run mandate on the real PoolManager, DelegationManager + caveat enforcers, Hybrid account (batch execution), ENSv2, ERC-8004
 test/utils/V4PoolManager.sol        compiles the 0.8.26 PoolManager for tests
 test/fork/JobHookEnsFork.t.sol      Sepolia fork, end to end with a real Hybrid DeleGator
 test/fork/ffi/claim-userop.mts      runs the Smart Accounts Kit + web claim builder for the fork test
