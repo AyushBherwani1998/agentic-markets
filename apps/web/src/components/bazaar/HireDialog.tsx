@@ -19,6 +19,7 @@ import { formatAmount, formatDuration, formatUsdc, TOKENS, type DraftTerms } fro
 import { ensAppName, shortAddress } from "@/lib/chain";
 import { mandatesDeployed } from "@/lib/jobhook/contracts";
 import { DEFAULT_MANDATE_DURATION, DEFAULT_MANDATE_INTERVAL, defaultMaxLoss, parseMandateForm } from "@/lib/jobhook/mandates";
+import { formatElapsed, SETUP_SLOW_AFTER, setupPercent, setupPhase } from "@/lib/jobhook/setup";
 import { MandateForm, MandatePermissionPage, ModeChooser, type HireMode, type MandateFormState } from "./MandateHire";
 
 type Page = "order" | "permission";
@@ -88,6 +89,20 @@ export function HireDialog({
   const haveSpawned = managing ? Boolean(mSpawned) : Boolean(spawned);
   const spawnState = managing ? mandateSpawn : spawn;
   const quoteState = managing ? mandateQuote : quote;
+  const executorName = managing ? mSpawned?.name : spawned?.name;
+
+  // Setup progress: a clock that ticks while the agent sets up the executor. It stops on
+  // success or failure, so a failed bar stays where it stopped.
+  const settingUp = spawnState.isPending;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!settingUp) return;
+    const id = setInterval(() => setNow(Date.now()), 250);
+    return () => clearInterval(id);
+  }, [settingUp]);
+  const setupSeconds = spawnState.submittedAt ? Math.max(0, (now - spawnState.submittedAt) / 1000) : 0;
+  const setupPct = haveSpawned ? 100 : setupPercent(setupSeconds);
+  const showSetup = settingUp || spawnState.isError || haveSpawned;
 
   const updateForm = (patch: Partial<MandateFormState>) =>
     setForm((f) => {
@@ -100,9 +115,11 @@ export function HireDialog({
       return next;
     });
 
-  // Leaving the order page: the agent sets up (or reuses) the executor, so the permission page can name it.
-  const toPermission = () => {
+  // Leaving the order page: the agent sets up (or reuses) the executor, so the permission page can
+  // name it. The setup box shows progress meanwhile; Permission opens as soon as it's done.
+  const startSetup = () => {
     if (!buyer) return;
+    setNow(Date.now());
     if (managing) mandateSpawn.mutate({ seller, buyer }, { onSuccess: () => setPage("permission") });
     else spawn.mutate({ seller, buyer, draft }, { onSuccess: () => setPage("permission") });
   };
@@ -127,7 +144,8 @@ export function HireDialog({
       aria-labelledby={titleId}
       className="fixed inset-0 z-[120] flex items-center justify-center bg-[rgba(10,20,60,.35)] p-3 outline-none"
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || busy) return;
+        // Leaving during setup is safe: nothing is signed or paid until Sign & hire.
+        if (e.key !== "Escape") return;
         e.stopPropagation();
         if (funding) setFunding(false);
         else onClose();
@@ -137,11 +155,9 @@ export function HireDialog({
         <div className="rt-titlebar">
           <PixelIcon name="robot" size={18} className="text-amber" />
           <h2 className="m-0 flex-1 truncate text-lg font-semibold">Hire {seller}</h2>
-          {!busy ? (
-            <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
-              <PixelIcon name="close" size={12} />
-            </button>
-          ) : null}
+          <button type="button" onClick={onClose} aria-label="Close" className="rt-square rt-press rt-red h-7! w-7!">
+            <PixelIcon name="close" size={12} />
+          </button>
         </div>
 
         {/* wizard header: a title and one line */}
@@ -247,14 +263,15 @@ export function HireDialog({
                   </div>
                 ) : null}
               </GroupBox>
-              {spawnState.isPending ? (
-                <p role="status" className="m-0 text-sm text-ink-soft">
-                  {seller} is setting up your executor (its own ENS name). This can take a few blocks…
-                </p>
-              ) : spawnState.isError ? (
-                <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
-                  {(spawnState.error as Error).message}
-                </p>
+              {showSetup ? (
+                <SetupBox
+                  seller={seller}
+                  seconds={setupSeconds}
+                  percent={setupPct}
+                  done={haveSpawned}
+                  executorName={executorName}
+                  error={spawnState.isError ? (spawnState.error as Error).message : undefined}
+                />
               ) : null}
             </>
           ) : page === "permission" && managing && mSpawned && mandateDraft ? (
@@ -276,14 +293,30 @@ export function HireDialog({
           <Button disabled={page === "order" || busy} onClick={() => setPage("order")}>
             &lt; Back
           </Button>
-          {page === "order" ? (
+          {page === "order" && settingUp ? (
+            // The progress button: fills with the bar; clicking does nothing until setup is done.
             <Button
               variant="go"
-              disabled={!ready || busy}
-              title={ready ? undefined : short ? "Add funds first" : undefined}
-              onClick={haveSpawned ? () => setPage("permission") : toPermission}
+              aria-disabled="true"
+              aria-label={`Setting up, ${setupPct}%`}
+              className="relative min-w-[170px] cursor-progress overflow-hidden"
             >
-              {spawnState.isPending ? "Setting up…" : "Next >"}
+              <span
+                aria-hidden
+                className="absolute inset-y-0 left-0 bg-[#5bb867] opacity-55 transition-[width] duration-200 motion-reduce:transition-none"
+                style={{ width: `${setupPct}%` }}
+              />
+              <span className="relative">Setting up… {setupPct}%</span>
+            </Button>
+          ) : page === "order" ? (
+            <Button
+              variant="go"
+              disabled={!ready}
+              title={ready ? undefined : short ? "Add funds first" : undefined}
+              onClick={haveSpawned ? () => setPage("permission") : startSetup}
+              className="min-w-[170px]"
+            >
+              {spawnState.isError && !haveSpawned ? "Try again" : "Next >"}
             </Button>
           ) : (
             <Button
@@ -295,9 +328,7 @@ export function HireDialog({
               Sign &amp; hire
             </Button>
           )}
-          <Button onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
+          <Button onClick={onClose}>Cancel</Button>
         </div>
         <div className="flex border-t-2 border-[#c9c5b2] text-xs text-[#333]">
           <span className="border-r-2 border-[#c9c5b2] px-3 py-1">Ethereum Sepolia</span>
@@ -320,6 +351,77 @@ export function HireDialog({
         />
       ) : null}
     </div>
+  );
+}
+
+const SETUP_BLOCKS = 24;
+
+/**
+ * "Setting up your executor": the step happening now, an XP block bar and the time so far.
+ * The bar is an estimate from elapsed time (the request reports no steps) and fills only
+ * when the agent answers. On failure the blocks grey out where they stopped.
+ */
+function SetupBox({
+  seller,
+  seconds,
+  percent,
+  done,
+  executorName,
+  error,
+}: {
+  seller: string;
+  seconds: number;
+  percent: number;
+  done: boolean;
+  executorName?: string;
+  error?: string;
+}) {
+  const failed = Boolean(error) && !done;
+  const lit = Math.round((percent / 100) * SETUP_BLOCKS);
+  return (
+    <GroupBox label="Setting up your executor">
+      <div className="flex flex-col gap-2">
+        <p role="status" className="m-0 text-[15px] leading-5">
+          {done
+            ? `Done. Your executor is ${executorName ?? "ready"}.`
+            : failed
+              ? "Setup stopped."
+              : setupPhase(seller, seconds)}
+        </p>
+        <div
+          role="progressbar"
+          aria-label="Setting up your executor"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          className="flex h-[22px] gap-0.5 border-2 border-[#7f9db9] bg-white p-0.5"
+        >
+          {Array.from({ length: SETUP_BLOCKS }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden
+              className={`h-full flex-1 ${i < lit ? (failed ? "bg-[#b5b2a6]" : "bg-[#2f8a3a]") : ""}`}
+            />
+          ))}
+        </div>
+        <div className="flex flex-wrap justify-between gap-x-3 text-[13px] text-[#444]">
+          <span>
+            {formatElapsed(seconds)} elapsed{done ? "" : " · usually 20–40 s"}
+          </span>
+          <span>{done ? "Ready: click Next" : "Nothing signed or paid yet"}</span>
+        </div>
+        {!done && !failed && seconds >= SETUP_SLOW_AFTER ? (
+          <p className="m-0 text-[13px] leading-[18px] text-[#5a4300]">
+            Still working. When Sepolia is busy a new name can take up to 2 minutes.
+          </p>
+        ) : null}
+        {failed ? (
+          <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
+            {error} Nothing was signed and no money moved.
+          </p>
+        ) : null}
+      </div>
+    </GroupBox>
   );
 }
 
