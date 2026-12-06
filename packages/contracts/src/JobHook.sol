@@ -37,7 +37,7 @@ import {AgentToken} from "./AgentToken.sol";
 ///
 /// The price record: on the first swap of each block, before it executes, the hook stores the
 /// pool price in a ring of `OBSERVATIONS` entries. Only a hook sees every swap in the pool, so
-/// only a hook can do this. See docs/design-v2.md.
+/// only a hook can do this.
 contract JobHook is IHooks, Ownable2Step {
     using PoolIdLibrary for PoolKey;
     using StateLibrary for IPoolManager;

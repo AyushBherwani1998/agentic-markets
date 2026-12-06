@@ -1,4 +1,4 @@
-// Agent activity log protocol (docs/design.md, section 5.7).
+// Agent activity log protocol.
 //
 // Seller agents sign each log entry with EIP-712 and POST it to
 // /api/agent-logs. The API accepts an entry only if the signature verifies for
@@ -311,7 +311,7 @@ export function buildAgentLog(input: {
 }
 
 // ---------------------------------------------------------------------------
-// ENS status and log anchoring (docs/design.md, section 5.7, options B and C).
+// ENS status and log anchoring.
 //
 // One executor subname serves all of a buyer's orders with a seller. The
 // trader agent writes each order's milestones to `jobhook.order.<id>.status`

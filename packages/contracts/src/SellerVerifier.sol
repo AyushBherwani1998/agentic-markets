@@ -15,7 +15,7 @@ import {EnsNameLib} from "./libraries/EnsNameLib.sol";
 
 /// @title SellerVerifier
 /// @notice Stateless checks that a seller's ERC-8004 identity and ENSv2 setup are what JobHook
-///         requires (docs/design.md, section 5.1). JobMarket runs `verify` at `registerSeller`;
+///         requires. JobMarket runs `verify` at `registerSeller`;
 ///         apps can call `check` for a per-item checklist.
 contract SellerVerifier {
     /// @notice One item per check, in this order.

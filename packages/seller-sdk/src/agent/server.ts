@@ -67,7 +67,7 @@ export type AgentServerOptions = {
 };
 
 /**
- * The seller agent's HTTP API (design doc section 5.6, docs/seller-protocol.md):
+ * The seller agent's HTTP API (docs/seller-protocol.md):
  *   POST /spawn                          {buyer, terms?} → the buyer's executor (created or reused) + termsHash;
  *                                        without terms (a mandate hire) the executor alone
  *   POST /executors/:label/order         {orderId, delegationHash, termsHash?, delegation?} after JobMarket.createOrder

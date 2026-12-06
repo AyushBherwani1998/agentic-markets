@@ -41,7 +41,7 @@ const withAdmin = (...roles: bigint[]) =>
 const R = ResolverRoles;
 
 /**
- * Seller's root roles on its main resolver (design doc section 5.1): every setter
+ * Seller's root roles on its main resolver: every setter
  * except text, plus their admins. No ROLE_SET_TEXT(_ADMIN), ROLE_LINK or
  * ROLE_UPGRADE, so the `jobhook.*` score records stay JobHookRecords' alone.
  */

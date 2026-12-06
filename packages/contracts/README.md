@@ -19,7 +19,7 @@ Foundry project for JobHook's Solidity contracts on Ethereum Sepolia.
 | `UmaDisputeAdapter` / `JobHookEscalationManager` | planned | Layer 2 disputes on UMA Optimistic Oracle V3 |
 | `Receipts` | planned | Soulbound ERC-721 + ERC-5192 receipts |
 
-v2 is described in [docs/design-v2.md](../../docs/design-v2.md). v1's JobRouter and router-only JobHook are retired: v1 tied every seller to one swap on one pool; v2 enforces jobs through the buyer's delegation and moves the hook onto each agent's token pool.
+v1's JobRouter and router-only JobHook are retired: v1 tied every seller to one swap on one pool; v2 enforces jobs through the buyer's delegation and moves the hook onto each agent's token pool.
 
 Uniswap v4-core is a submodule pinned to `v4.0.0` (`lib/v4-core`). Our code compiles with solc 0.8.30; v4-core's `PoolManager` pins 0.8.26, so it is only compiled for tests and deployed there from its artifact (see `compilation_restrictions` in `foundry.toml`).
 
@@ -170,7 +170,7 @@ SEED_ETH=300000000000000000 forge script script/CreateEthPool.s.sol --rpc-url $S
 | JobHookRecords owner | choose which market may write `jobhook.*` records (can renounce) | write records itself, or any non-`jobhook.` key |
 | Seller (through the executor) | call any contract from the buyer's account before the deadline (a mandate: many times, `minInterval` apart, until it ends) | move more than `amountIn` (a mandate: `cap` per run) out, deliver less than `minAmountOut` (a mandate: lose more than `maxLoss` in total), send ETH, act after a cancel, expiry or executor revoke. What it still could do: move tokens the check doesn't measure, leave allowances, use a vault that reports a fake value |
 
-**Known trade-offs:** any venue is allowed, so the result check is the only guard (it measures the order's tokens and the vaults the execution calls, not the rest of the account; vaults report their own value); the front-run guard compares against an 8-block-start average, so slow manipulation over many blocks isn't caught; the surge fee covers same-block back-runs only. See [docs/design-v2.md](../../docs/design-v2.md#9-honest-limits).
+**Known trade-offs:** any venue is allowed, so the result check is the only guard (it measures the order's tokens and the vaults the execution calls, not the rest of the account; vaults report their own value); the front-run guard compares against an 8-block-start average, so slow manipulation over many blocks isn't caught; the surge fee covers same-block back-runs only.
 
 ## Layout
 

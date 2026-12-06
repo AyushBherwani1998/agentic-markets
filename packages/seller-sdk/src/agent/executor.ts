@@ -230,7 +230,7 @@ export function serialized<T>(fn: () => Promise<T>): Promise<T> {
 const max = (a: bigint, b: bigint) => (a > b ? a : b);
 
 /**
- * Design doc section 5.6, one executor per buyer. Idempotent: each step reads
+ * One executor per buyer. Idempotent: each step reads
  * the chain first, so a retry resumes.
  *   1. find the buyer's executor (findExecutorSlot) and mark revoked ones
  *   2. register <label>.<seller> → executor if it isn't live, or renew it so

@@ -14,7 +14,7 @@ import {IPermissionedResolver} from "./interfaces/ens/IENSv2.sol";
 /// current JobMarket can write through it, and only keys under `jobhook.`, so a seller can't
 /// plant or edit its own score. Seller resolvers fix this contract's address at deployment;
 /// keeping it separate from JobMarket lets the market be redeployed without re-onboarding every
-/// seller (see docs/design.md, section 5.1).
+/// seller.
 ///
 /// The owner chooses which market may write. It can renounce that power once the market is final.
 contract JobHookRecords is Ownable2Step {

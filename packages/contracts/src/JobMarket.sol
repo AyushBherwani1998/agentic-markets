@@ -42,8 +42,6 @@ import {IPermissionedRegistry} from "./interfaces/ens/IENSv2.sol";
 ///
 /// **Score records.** After each settled or lost job the market writes `jobhook.fills`,
 /// `jobhook.disputes` and `jobhook.score` to the seller's ENS name through `JobHookRecords`.
-///
-/// See docs/design-v2.md.
 contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -354,7 +352,7 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
 
     /// @notice Registers the caller as a seller and locks `config.minBond` of the bond token
     ///         (approve it first). `SellerVerifier.verify` must pass for the caller (identity,
-    ///         name, resolver roles, ENSIP-25 link, executor registry; docs/design.md section 5.1).
+    ///         name, resolver roles, ENSIP-25 link, executor registry).
     ///         Then resets the `jobhook.*` records the seller could have planted at deployment.
     function registerSeller(
         uint256 agentId,

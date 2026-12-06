@@ -32,7 +32,7 @@ import {IPermissionedRegistry} from "./interfaces/ens/IENSv2.sol";
 ///
 /// Sellers are JobMarket's sellers: the same registration, bond, stake and ENS checks apply.
 /// There are no disputes: the buyer's worst case is the loss budget they signed, and cancelling
-/// stops the fee. See docs/design-v2.md.
+/// stops the fee.
 contract JobMandates is IJobMandates, ReentrancyGuard {
     using SafeERC20 for IERC20;
 

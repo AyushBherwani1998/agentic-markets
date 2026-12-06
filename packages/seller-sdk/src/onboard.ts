@@ -29,7 +29,7 @@ export type OnboardOptions = Omit<PlanOptions, "client" | "seller" | "state"> & 
 };
 
 /**
- * Runs seller onboarding (design doc section 5.1) with the seller agent's own wallet.
+ * Runs seller onboarding with the seller agent's own wallet.
  * Idempotent: it reads chain state, skips what is done, sends what is ready,
  * waits out the 60 s `.eth` commitment, and re-plans after every step. Safe to
  * re-run after a crash or once JobHook's contracts are deployed.

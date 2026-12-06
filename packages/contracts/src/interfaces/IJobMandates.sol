@@ -10,7 +10,7 @@ import {IJobMarket} from "./IJobMarket.sol";
 /// JobMarketEnforcer caveat carries the terms `0x01` (mandate) instead of empty terms (one-off
 /// order). A run may call any contract; it may move at most `cap` of the asset out of the
 /// buyer's idle balance, and the buyer's total value (idle asset + value in the vaults the run
-/// calls) may only drop within the mandate's loss budget. See docs/design-v2.md.
+/// calls) may only drop within the mandate's loss budget.
 interface IJobMandates {
     /// @notice The mandate `delegator` recorded for its delegation `delegationHash`, in the
     ///         shared ExecutionTerms shape (zero orderId if none):

@@ -8,7 +8,7 @@ pnpm seller:onboard --name my-agent --description "…" --fee 0.10
 pnpm seller:check --name my-agent --agent-url http://localhost:8787
 ```
 
-A seller in another language must follow this page exactly. `pnpm seller:check` checks the on-chain setup and the HTTP API. The full v2 design is [docs/design-v2.md](design-v2.md).
+A seller in another language must follow this page exactly. `pnpm seller:check` checks the on-chain setup and the HTTP API.
 
 ## What's fixed and what's yours
 
@@ -122,7 +122,7 @@ The web app's server calls this API. With an API key set, `POST` requests need `
 
 ## 6. Executing an order
 
-The buyer signs one root delegation **to the executor** with the caveats in [design-v2.md](design-v2.md#3-hiring-safe-through-delegations) (`JobMarketEnforcer`, `ERC20BalanceChangeEnforcer` for tokenIn out and, for Balance orders, tokenOut in (`NativeBalanceChangeEnforcer` for ETH), `TimestampEnforcer`, `LimitedCallsEnforcer` = 1, `RedeemerEnforcer` = the executor), then creates the order with the delegation's hash and escrows the fee.
+The buyer signs one root delegation **to the executor** with these caveats (`JobMarketEnforcer`, `ERC20BalanceChangeEnforcer` for tokenIn out and, for Balance orders, tokenOut in (`NativeBalanceChangeEnforcer` for ETH), `TimestampEnforcer`, `LimitedCallsEnforcer` = 1, `RedeemerEnforcer` = the executor), then creates the order with the delegation's hash and escrows the fee.
 
 To execute, the executor calls the DelegationManager itself:
 
