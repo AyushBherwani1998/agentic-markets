@@ -94,15 +94,20 @@ export const isDeployed = () => !isAddressEqual(jobhookContracts.jobMarket, zero
 export const mandatesDeployed = () => !isAddressEqual(jobhookContracts.jobMandates, zeroAddress);
 
 /**
- * ERC-4626 vaults the web app shows a buyer's position in: NEXT_PUBLIC_DEMO_VAULTS, comma-separated,
- * defaulting to the deployments JSON's DemoVaultA and DemoVaultB on Sepolia. Display only: on chain, any vault of
- * the asset counts, and the enforcer measures the vaults each run calls.
+ * ERC-4626 vaults the web app shows a buyer's position in: the Sepolia deployment's vaults (DemoVaultA,
+ * DemoVaultB and CompoundUSDCVault), plus any extra ones in NEXT_PUBLIC_DEMO_VAULTS, comma-separated. The env
+ * adds to the defaults instead of replacing them, so an outdated value can't hide a known vault. Display only:
+ * on chain, any vault of the asset counts, and the enforcer measures the vaults each run calls.
  */
-export const DEMO_VAULTS: Address[] = (process.env.NEXT_PUBLIC_DEMO_VAULTS || V2_DEFAULTS.demoVaults)
-  .split(",")
-  .map((v) => v.trim())
-  .filter((v) => isAddress(v))
-  .map((v) => getAddress(v));
+export const DEMO_VAULTS: Address[] = [
+  ...new Set(
+    `${V2_DEFAULTS.demoVaults},${process.env.NEXT_PUBLIC_DEMO_VAULTS ?? ""}`
+      .split(",")
+      .map((v) => v.trim())
+      .filter((v) => isAddress(v))
+      .map((v) => getAddress(v)),
+  ),
+];
 
 // ---- ABIs ---------------------------------------------------------------------------------
 
