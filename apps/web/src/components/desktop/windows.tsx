@@ -47,16 +47,21 @@ export type AgentWin = {
   minimized: boolean;
 };
 
+/** The Bazaar's id in the stack. It's always open and never minimized; agent windows stack with it. */
+export const BAZAAR_ID = "bazaar";
+
 type Api = {
   windows: AgentWin[];
-  /** Back to front: the last id is the focused window. */
+  /** Back to front: the last id is the focused window. Holds BAZAAR_ID and agent window ids. */
   stack: string[];
   openAgent: (seller: string, agentId: bigint, opts?: { tab?: AgentTab; orderId?: Hex; mandateId?: Hex }) => void;
   update: (id: string, patch: Partial<Pick<AgentWin, "tab" | "orderId" | "mandateId">>) => void;
   focus: (id: string) => void;
   close: (id: string) => void;
-  /** Taskbar click: restore and focus, or minimize when it's already in front. */
-  toggle: (id: string) => void;
+  /** Taskbar click: restore if minimized and bring to the front. Never minimizes. */
+  raise: (id: string) => void;
+  /** Titlebar minimize: hide the window; its taskbar button brings it back. */
+  minimize: (id: string) => void;
   jobs: HireJob[];
   startHire: (request: HireRequest) => void;
   updateJob: (id: string, patch: Partial<HireJobState>) => void;
@@ -75,7 +80,7 @@ const idFor = (seller: string) => `agent:${seller.toLowerCase()}`;
  */
 export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
   const [windows, setWindows] = useState<AgentWin[]>([]);
-  const [stack, setStack] = useState<string[]>([]);
+  const [stack, setStack] = useState<string[]>([BAZAAR_ID]);
   const [jobs, setJobs] = useState<HireJob[]>([]);
 
   const toFront = useCallback((id: string) => setStack((s) => [...s.filter((x) => x !== id), id]), []);
@@ -157,17 +162,14 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
         setWindows((ws) => ws.filter((w) => w.id !== id));
         setStack((s) => s.filter((x) => x !== id));
       },
-      toggle: (id) => {
-        const w = windows.find((x) => x.id === id);
-        if (!w) return;
-        const front = stack.at(-1) === id;
-        if (!w.minimized && front) {
-          setWindows((ws) => ws.map((x) => (x.id === id ? { ...x, minimized: true } : x)));
-          setStack((s) => [id, ...s.filter((x) => x !== id)]);
-        } else {
-          setWindows((ws) => ws.map((x) => (x.id === id ? { ...x, minimized: false } : x)));
-          toFront(id);
-        }
+      raise: (id) => {
+        setWindows((ws) => ws.map((x) => (x.id === id && x.minimized ? { ...x, minimized: false } : x)));
+        toFront(id);
+      },
+      minimize: (id) => {
+        setWindows((ws) => ws.map((x) => (x.id === id ? { ...x, minimized: true } : x)));
+        // To the bottom, so whatever was behind it is in front now.
+        setStack((s) => [id, ...s.filter((x) => x !== id)]);
       },
       jobs,
       startHire,

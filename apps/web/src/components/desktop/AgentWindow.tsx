@@ -75,7 +75,7 @@ export function AgentWindow({
   z: number;
   cascade: number;
 }) {
-  const { close, focus, update, toggle } = useDesktopWindows();
+  const { close, focus, update, minimize } = useDesktopWindows();
   const titleId = useId();
   const ref = useFocusOnOpen<HTMLElement>();
   const orders = useBuyerOrders(smartAccount?.address);
@@ -113,7 +113,7 @@ export function AgentWindow({
         </h2>
         <button
           type="button"
-          onClick={() => toggle(win.id)}
+          onClick={() => minimize(win.id)}
           aria-label={`Minimize ${win.seller}`}
           className="rt-square rt-press rt-blue h-7! w-7!"
         >
