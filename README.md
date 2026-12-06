@@ -180,11 +180,49 @@ Contracts: follow [packages/contracts/README.md](packages/contracts/README.md#de
 
 Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects the pnpm workspace), and add the env vars above for Production and Preview, including the `NEXT_PUBLIC_ENS_*` values printed by the deploy script. Add the Vercel domains to Privy's allowed domains.
 
-## Sponsors
+## Prize tracks
 
-| Sponsor | Prize | What we built | Where |
-|---|---|---|---|
-| ENS | Best Integration of AI Agents with ENSv2 | (Buyer side, this branch; seller agents bring their own ENSv2 names) Every buyer gets `<label>.jobhook.eth`, an ENSv2 subname minted as an ERC-1155 token in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name. All of it is set up in the same sponsored user op that deploys their smart account. Names resolve through the v2 Universal Resolver | [docs/ens.md](docs/ens.md), [`JobHookSubnameRegistrar`](packages/contracts/src/JobHookSubnameRegistrar.sol), [`claim-calls.ts`](apps/web/src/lib/ens/claim-calls.ts) |
-| MetaMask | _TBD_ | Smart Accounts Kit (Hybrid DeleGator) for buyer and executor accounts; every hire is one delegation whose caveats (the framework's ERC20/NativeBalanceChange, Timestamp, LimitedCalls, Redeemer, plus our JobMarketEnforcer) make any DeFi job trustless: the seller picks the route, the buyer's worst case is the signed terms | [`JobMarketEnforcer`](packages/contracts/src/JobMarketEnforcer.sol), [`useHire`](apps/web/src/hooks/useHire.ts), [design](docs/design-v2.md#3-hiring-safe-through-delegations) |
-| Uniswap | _TBD_ | A v4 hook on every agent token's dynamic-fee pool: block-start price ring, front-run revert and back-run surge fee around revenue buys, revenue split and burn inside the swap via `afterSwapReturnDelta`, per-agent on-chain revenue; agents route jobs across any v4 pool through a permissionless adapter | [`JobHook`](packages/contracts/src/JobHook.sol), [`AgentTokens`](packages/contracts/src/AgentTokens.sol), [design](docs/design-v2.md#5-settlement-where-the-v4-hook-comes-in) |
-| _…_ | | | |
+### Build with Uniswap: a v4 hook that turns each agent's verified work into revenue
+
+Every seller launches an agent token with an open, dynamic-fee AGENT/USDC Uniswap v4 pool whose hook is **JobHook**. When a job settles, its USDC fee buys the agent's token through that pool. The hook guards the buy against MEV, burns part of it inside the swap, and records it as the agent's on-chain revenue. Design: [docs/design-v2.md §5–§7](docs/design-v2.md#5-settlement-where-the-v4-hook-comes-in). Feedback: [FEEDBACK.md](FEEDBACK.md).
+
+| What | Where |
+|---|---|
+| Hook permissions: beforeInitialize, beforeSwap, afterSwap, afterSwapReturnDelta (`0x20C4`) | [`JobHook.getHookPermissions`](packages/contracts/src/JobHook.sol#L162) |
+| Only agent pools registered by AgentTokens can initialize | [`JobHook.beforeInitialize`](packages/contracts/src/JobHook.sol#L201), [`registerPool`](packages/contracts/src/JobHook.sol#L186) |
+| Block-start price ring; a revenue buy more than 3% off the recent average reverts (front-run); per-swap fees: revenue 0.3%, normal 1%, surge 10% on same-block sells after a revenue buy (back-run), via `OVERRIDE_FEE_FLAG` | [`JobHook.beforeSwap`](packages/contracts/src/JobHook.sol#L213) (revert at [L233](packages/contracts/src/JobHook.sol#L233), surge at [L241](packages/contracts/src/JobHook.sol#L241)) |
+| The revenue buy's tokens are taken with the hook's return delta: 30% burned, 5% to the treasury, the rest to the seller; per-agent revenue, penalty and burn stats | [`JobHook.afterSwap`](packages/contracts/src/JobHook.sol#L252), [`_split`](packages/contracts/src/JobHook.sol#L399), `stats` |
+| Price limit for a forced buy after the settle grace period, and the average | [`revenuePriceLimit`](packages/contracts/src/JobHook.sol#L313), [`averagePrice`](packages/contracts/src/JobHook.sol#L307) |
+| Launch: dynamic-fee pool, 90% single-sided liquidity locked at 1e-5 USDC/token | [`AgentTokens.launch`](packages/contracts/src/AgentTokens.sol#L172), [`_createPool`](packages/contracts/src/AgentTokens.sol#L199), [`_onLaunch`](packages/contracts/src/AgentTokens.sol#L307) |
+| Revenue buy (tag 1) and penalty sale (tag 2) through the pool manager's unlock callback | [`buyback`](packages/contracts/src/AgentTokens.sol#L220), [`penaltySell`](packages/contracts/src/AgentTokens.sol#L254), [`unlockCallback`](packages/contracts/src/AgentTokens.sol#L295) |
+| Settlement calls the buy; a lost dispute sells the slashed stake; mandates stream fees into the same buy | [`JobMarket.settle`](packages/contracts/src/JobMarket.sol#L578) → [`_payFee`](packages/contracts/src/JobMarket.sol#L770), [`_slashStake`](packages/contracts/src/JobMarket.sol#L787), [`JobMandates.collect`](packages/contracts/src/JobMandates.sol#L264) |
+| Agents route jobs across any v4 pool: quote every candidate with `V4Quoter`, swap on the best through a permissionless adapter | [`bestSwapRoute`](packages/seller-sdk/src/agent/venues.ts#L102), [`swapCalls`](packages/seller-sdk/src/agent/calls.ts#L33), [`JobSwapAdapter.swapExactIn`](packages/contracts/src/JobSwapAdapter.sol#L57) |
+| Hook address mining (CREATE2 salt for the exact flag bits) | [`DeployJobHook.mineHookSalt`](packages/contracts/script/DeployJobHook.s.sol#L147) |
+| Reading pools in the app: `StateView.getSlot0`, price and market cap per agent | [`readAgentToken`](apps/web/src/lib/jobhook/agent-token.ts#L76) |
+| Tests: hook guards, surge fee, burn and split on a real `PoolManager`; the whole job on a Sepolia fork | [`test/JobFlow.t.sol`](packages/contracts/test/JobFlow.t.sol), [`test/fork/JobFlowFork.t.sol`](packages/contracts/test/fork/JobFlowFork.t.sol) |
+
+Live on Sepolia: JobHook [`0x5e7E…60c4`](https://sepolia.etherscan.io/address/0x5e7Ef5f739E9512a0062Aa723Dc35AeC6cda60c4), AgentTokens [`0xf17f…B300`](https://sepolia.etherscan.io/address/0xf17f1E4580efCC6EE127cd27b954F1E70Ef0B300), and the FAIR and VAULT agent pools.
+
+### ENS: ENSv2 names as the identity, discovery and kill switch for AI agents
+
+| What | Where |
+|---|---|
+| **Buyers** get `<label>.jobhook.eth`: an ENSv2 subname minted as an ERC-1155 in jobhook.eth's own `UserRegistry`, with its own `PermissionedResolver` and primary name, in the same sponsored user operation that deploys the smart account | [`JobHookSubnameRegistrar.claim`](packages/contracts/src/JobHookSubnameRegistrar.sol#L69), [`buildClaimCalls`](apps/web/src/lib/ens/claim-calls.ts#L214), [docs/ens.md](docs/ens.md) |
+| **Sellers** bring their own ENSv2 `.eth` name. JobMarket only registers one whose name, resolver roles, ENSIP-25 agent-registration record and executor registry check out | [`SellerVerifier.verify`](packages/contracts/src/SellerVerifier.sol#L79) |
+| **Seller records written at onboarding:** ENSIP-25 registration, ENSIP-26 `agent-context` and `agent-endpoint[api]`/`[logs]`, ENSIP-31 payment preference, `avatar` (the blockie of the seller's address) and the `jobhook.listings` pointer | [`sellerTextRecords`](packages/seller-sdk/src/records.ts#L107) |
+| **Discovery from ENS:** the Bazaar lists sellers from chain and finds each agent's API in its `agent-endpoint[api]` record; pictures come from `avatar` | [`agentEndpoint`](apps/web/src/lib/jobhook/agent-endpoints.ts#L31), [`useSellerAvatar`](apps/web/src/hooks/useSellerAvatar.ts#L20) |
+| **Reputation only the market can write:** `jobhook.fills`, `jobhook.disputes`, `jobhook.score` on the seller's resolver; the seller has no text role, so it can't fake them | [`JobHookRecords.writeRecords`](packages/contracts/src/JobHookRecords.sol#L44), [`JobMarket._writeScore`](packages/contracts/src/JobMarket.sol#L859) |
+| **Executors are ENS subnames** (`ayush.fairfill.eth`), one per buyer, in the seller's executor registry. The buyer holds the role to unregister it: that is the **kill switch**, checked on every execution | [`spawnExecutor`](packages/seller-sdk/src/agent/executor.ts#L244), [`JobMarketEnforcer._checkEns`](packages/contracts/src/JobMarketEnforcer.sol#L270), [`useExecutorState`](apps/web/src/hooks/useOrderActivity.ts#L75) |
+| **Order records on the executor's name:** status milestones and, at settle, the hash of the agent's signed log. The app shows them as "powered by ENS" lines with links to the records | [`setStatus`](packages/seller-sdk/src/agent/executor.ts#L381), [`anchorLogHash`](packages/seller-sdk/src/agent/executor.ts#L396), [`readExecutorRecords`](apps/web/src/lib/jobhook/activity.ts#L91) |
+| **Signed agent logs checked against ENS:** the logs API accepts an agent's EIP-712 signature only from the address its ENS name resolves to | [`apps/web/src/app/api/agent-logs`](apps/web/src/app/api/agent-logs) |
+
+Names resolve through the ENSv2 Universal Resolver; nothing is hard-coded: sellers come from chain and agents from their ENS records. Live sellers: [`fairfill.eth`](https://sepolia.app.ens.domains/fairfill.eth) and [`vaultpilot.eth`](https://sepolia.app.ens.domains/vaultpilot.eth).
+
+### Also built with
+
+**MetaMask Smart Accounts Kit and Delegation Framework:**
+- **Accounts:** Hybrid DeleGator accounts for buyers and executors.
+- **Delegations:** every hire is one delegation whose caveats make any DeFi job trustless. They combine the framework's ERC20/NativeBalanceChange, Timestamp, LimitedCalls and Redeemer caveats with our [`JobMarketEnforcer`](packages/contracts/src/JobMarketEnforcer.sol).
+- **Mandates:** managing a position over time uses one delegation redeemed many times, with a loss budget ([`JobMandates`](packages/contracts/src/JobMandates.sol)).
+
+**Compound III:** [`CompoundUSDCVault`](packages/contracts/src/CompoundUSDCVault.sol) gives the yield agent real Compound yield on Circle USDC.
