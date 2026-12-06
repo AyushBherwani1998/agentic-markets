@@ -27,8 +27,7 @@ The seller address needs Sepolia ETH for gas. The ENS registration fee is paid i
 |---|---|
 | `--fee <usdc>` | flat fee per job for `listService`, in USDC (default `0.10`); replaces v1's `--fee-bps` |
 | `--mandate-fee <usdc>` | price per day for mandates (position management over time) for `JobMandates.listMandates`, in USDC; `0` stops offering them. Without the flag the mandate price is left as it is |
-| `--avatar <url>` | your own ENS picture for the `avatar` record (ENSIP-12: `https://`, `ipfs://` or a `data:image/…` URL). Without it onboarding generates a random pixel robot, prints its traits and saves a preview to `.jobhook/seller-<label>-avatar.svg`; its seed is kept in the state file so a re-run writes the same one |
-| `--new-avatar` | pick a different random robot. The `avatar` record is written once, with the main resolver, so this only matters before that step |
+| `--avatar <url>` | your own ENS picture for the `avatar` record (ENSIP-12: `https://`, `ipfs://` or a `data:image/…` URL). Without it onboarding writes the blockie of the seller's address (what MetaMask shows for it) and saves a preview to `.jobhook/seller-<label>-avatar.svg`. The record is written once, with the main resolver |
 | `--token-name <name>` | agent token name (default `<label>.eth`) |
 | `--token-symbol <sym>` | agent token symbol (default: the label, uppercase, letters and digits, at most 8 characters) |
 

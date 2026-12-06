@@ -29,13 +29,8 @@ export type SellerProfile = {
   apiEndpoint?: string;
   /** Image for the 8004 registration file (NFT tooling). */
   image?: string;
-  /** ENS `avatar` record (ENSIP-12): your own picture URL. Defaults to the generated robot. */
+  /** ENS `avatar` record (ENSIP-12): your own picture URL. Defaults to the blockie of the seller's address. */
   avatar?: string;
-  /**
-   * Seed of the generated robot picture (onboarding picks a random one and keeps it in the
-   * state file). Without it the robot is drawn from `<label>.eth`.
-   */
-  avatarSeed?: string;
   /**
    * ENSIP-31 payment preference. Defaults to Circle USDC on Sepolia as a
    * CAIP-19 asset id. The exact ENSIP-31 value format is not verified yet.
@@ -111,12 +106,13 @@ export function agentURIFor(
  */
 export function sellerTextRecords(
   profile: SellerProfile,
-  ctx: { chainId: number; contracts: SellerContracts; agentId: bigint },
+  ctx: { chainId: number; contracts: SellerContracts; agentId: bigint; seller?: Address },
 ): [key: string, value: string][] {
   const records: [string, string][] = [
     [agentRegistrationKey(ctx.chainId, ctx.contracts.identityRegistry, ctx.agentId), "1"],
     ["agent-context", profile.description],
-    ["avatar", profile.avatar ?? sellerAvatarUri(profile.avatarSeed ?? `${profile.label}.eth`)],
+    // The blockie of the seller's address (what MetaMask shows for it), unless it brings its own.
+    ["avatar", profile.avatar ?? sellerAvatarUri(ctx.seller ?? `${profile.label}.eth`)],
     [
       "payment-preference",
       profile.paymentPreference ?? defaultPaymentPreference(ctx.chainId, ctx.contracts.usdc),

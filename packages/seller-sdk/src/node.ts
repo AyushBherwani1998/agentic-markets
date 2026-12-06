@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import type { Hex } from "viem";
 import type { OnboardingState } from "./plan.ts";
 
-type StoredState = { agentId?: string; secret?: Hex; registerSellerTx?: Hex; avatarSeed?: string };
+type StoredState = { agentId?: string; secret?: Hex; registerSellerTx?: Hex };
 
 /** Reads the onboarding state file; a missing file is an empty state. */
 export async function loadState(path: string): Promise<OnboardingState> {
@@ -19,7 +19,6 @@ export async function loadState(path: string): Promise<OnboardingState> {
     agentId: s.agentId === undefined ? undefined : BigInt(s.agentId),
     secret: s.secret,
     registerSellerTx: s.registerSellerTx,
-    avatarSeed: s.avatarSeed,
   };
 }
 
@@ -29,7 +28,6 @@ export async function saveState(path: string, state: OnboardingState) {
     agentId: state.agentId?.toString(),
     secret: state.secret,
     registerSellerTx: state.registerSellerTx,
-    avatarSeed: state.avatarSeed,
   };
   await mkdir(dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;

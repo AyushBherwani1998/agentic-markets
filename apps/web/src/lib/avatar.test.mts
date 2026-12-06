@@ -6,17 +6,18 @@ const web = await import("./avatar.ts");
 // The seller SDK writes the record at onboarding; the web fallback must draw the same robot.
 const sdk = await import("../../../../packages/seller-sdk/src/avatar.ts");
 
-describe("seller robots", () => {
+describe("seller blockies", () => {
   it("match the seller SDK's generator for any seed", () => {
-    for (const seed of ["fairfill.eth", "a2at.eth", "trader-agent.eth", "0f3c9a", "seed-42"]) {
+    for (const seed of ["0xaDe0060d3777B213B79Ab886eedbC4b2c32780eD", "0xAfD0AeDb40DcDd5E725b487DaB40a8A5dBB60Dd9", "fairfill.eth", "seed-42"]) {
       assert.equal(web.sellerAvatarSvg(seed), sdk.sellerAvatarSvg(seed), seed);
     }
     assert.equal(web.sellerAvatarUri("fairfill.eth"), sdk.sellerAvatarUri("fairfill.eth"));
   });
 
-  it("are pixel SVGs on a palette background", () => {
-    const svg = web.sellerAvatarSvg("fairfill.eth");
-    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 16 16"/);
+  it("are 8x8 pixel SVGs, the same for any casing of the address", () => {
+    const svg = web.sellerAvatarSvg("0xaDe0060d3777B213B79Ab886eedbC4b2c32780eD");
+    assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" viewBox="0 0 8 8"/);
+    assert.equal(svg, web.sellerAvatarSvg("0xade0060d3777b213b79ab886eedbc4b2c32780ed"));
     assert.ok(svg.length < 1200);
   });
 });

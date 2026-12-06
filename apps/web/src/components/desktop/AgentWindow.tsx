@@ -93,7 +93,7 @@ export function AgentWindow({
   const myOrderIds = new Set(mine.map((o) => o.orderId.toLowerCase()));
   // New orders start in the Bazaar: step this window aside and put the cursor in its search box.
   const newOrder = () => {
-    toggle(win.id);
+    minimize(win.id);
     requestAnimationFrame(() => document.querySelector<HTMLInputElement>("[data-bazaar-search]")?.focus());
   };
 

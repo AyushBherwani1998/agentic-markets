@@ -176,20 +176,23 @@ test("v2 addresses: the Sepolia deployment by default, JOBHOOK_* env overrides, 
   assert.throws(() => contractsFromEnv({ JOBHOOK_MARKET: "nope" }), /JOBHOOK_MARKET is not an address/);
 });
 
-test("seller picture: a robot drawn from a seed, small enough for a text record", async () => {
-  const { sellerAvatarSvg, sellerAvatarUri, avatarTraits, randomAvatarSeed } = await import("../src/avatar.ts");
-  // Same seed, same robot; the web app's fallback draws the same one from the name.
-  assert.equal(sellerAvatarSvg("fairfill.eth"), sellerAvatarSvg("FairFill.eth "));
-  assert.deepEqual(avatarTraits("fairfill.eth"), {
-    background: "#2c55c4", face: "#d6e6ff", accent: "#f08a24",
-    head: "tall", corners: "round", eyes: "sleepy", mouth: "grin", antenna: "none", ears: "bolts", cheeks: "none",
-  });
-  const seeds = Array.from({ length: 200 }, randomAvatarSeed);
-  assert.equal(new Set(seeds).size, 200);
-  assert.ok(new Set(seeds.map(sellerAvatarSvg)).size > 190, "random seeds give different robots");
-  for (const s of seeds.slice(0, 20)) assert.ok(sellerAvatarUri(s).length < 1500);
-  // The onboarding seed goes into the avatar record; an explicit avatar still wins.
-  const profile = { label: "trader-agent", description: "d", avatarSeed: seeds[0] };
-  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
-  assert.equal(texts.find(([k]) => k === "avatar")![1], sellerAvatarUri(seeds[0]));
+test("seller picture: the blockie of the seller's address, small enough for a text record", async () => {
+  const { blockie, sellerAvatarSvg, sellerAvatarUri } = await import("../src/avatar.ts");
+  const addr = "0xaDe0060d3777B213B79Ab886eedbC4b2c32780eD";
+  // MetaMask seeds with the lowercased address.
+  assert.equal(sellerAvatarSvg(addr), sellerAvatarSvg(addr.toLowerCase()));
+  const b = blockie(addr);
+  assert.equal(b.cells.length, 64);
+  for (let y = 0; y < 8; y++) {
+    const row = b.cells.slice(y * 8, y * 8 + 8);
+    assert.deepEqual(row, [...row].reverse(), "each row is mirrored");
+    assert.ok(row.every((v) => v === 0 || v === 1 || v === 2));
+  }
+  assert.match(b.color, /^hsl\(\d+,[\d.]+%,[\d.]+%\)$/);
+  assert.notEqual(sellerAvatarSvg(addr), sellerAvatarSvg("0x000000000000000000000000000000000000dEaD"));
+  assert.ok(sellerAvatarUri(addr).length < 1500);
+  // Onboarding passes the seller's address; an explicit avatar still wins.
+  const profile = { label: "trader-agent", description: "d" };
+  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n, seller: addr });
+  assert.equal(texts.find(([k]) => k === "avatar")![1], sellerAvatarUri(addr));
 });
