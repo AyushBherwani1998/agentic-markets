@@ -169,6 +169,7 @@ SEED_ETH=300000000000000000 forge script script/CreateEthPool.s.sol --rpc-url $S
 | Dispute resolver | rule on a disputed order before its deadline, slashing up to the seller's bond and `slashStakeBps` of its stake | touch undisputed orders; rule after the deadline (then the buyer-favouring default applies) |
 | JobHookRecords owner | choose which market may write `jobhook.*` records (can renounce) | write records itself, or any non-`jobhook.` key |
 | Seller (through the executor) | call any contract from the buyer's account before the deadline (a mandate: many times, `minInterval` apart, until it ends) | move more than `amountIn` (a mandate: `cap` per run) out, deliver less than `minAmountOut` (a mandate: lose more than `maxLoss` in total), send ETH, act after a cancel, expiry or executor revoke |
+
 ## Layout
 
 ```
