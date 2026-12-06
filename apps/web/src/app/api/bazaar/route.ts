@@ -35,11 +35,21 @@ async function load(): Promise<BazaarAgent[]> {
       .filter((s) => s.listed && !s.delisted)
       .map(async (s): Promise<BazaarAgent> => {
         const url = await agentEndpoint(s.name);
-        const [h, description, token, offer] = await Promise.all([
+        const [h, description, tokenRead, offer] = await Promise.all([
           health(s.name, url),
           agentDescription(s.name),
-          readAgentToken(serverClient(), s.agentId).catch(() => null),
-          readMandateOffer(serverClient(), s.agentId).catch(() => null),
+          readAgentToken(serverClient(), s.agentId).then(
+            (token) => ({ token, error: undefined }),
+            (e: unknown) => {
+              const error = e instanceof Error ? (e as Error & { shortMessage?: string }).shortMessage ?? e.message : String(e);
+              console.error(`bazaar: couldn't read ${s.name}'s agent token`, e);
+              return { token: null, error };
+            },
+          ),
+          readMandateOffer(serverClient(), s.agentId).catch((e: unknown) => {
+            console.error(`bazaar: couldn't read ${s.name}'s mandate offer`, e);
+            return null;
+          }),
         ]);
         const { services, ...status } = h;
         return {
@@ -50,7 +60,8 @@ async function load(): Promise<BazaarAgent[]> {
           fee: s.fee.toString(),
           bond: s.bond.toString(),
           stake: s.stake.toString(),
-          token,
+          token: tokenRead.token,
+          tokenError: tokenRead.error,
           settledJobs: s.settledJobs,
           disputesLost: s.disputesLost,
           active: s.active,

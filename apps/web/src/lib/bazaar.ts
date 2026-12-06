@@ -281,8 +281,10 @@ export type BazaarAgent = AgentStatus & {
   bond: string;
   /** The seller's staked agent tokens (18 decimals), as a decimal string. */
   stake: string;
-  /** The agent token, its pool price and its verified revenue; null before launch. */
+  /** The agent token, its pool price and its verified revenue; null before launch (or if unreadable). */
   token: AgentTokenView | null;
+  /** Why the token couldn't be read, when the read failed (as opposed to "not launched"). */
+  tokenError?: string;
   settledJobs: number;
   disputesLost: number;
   /** Listed and in good standing on JobMarket: takes new orders. */
@@ -298,7 +300,7 @@ export type BazaarAgent = AgentStatus & {
 /** What /api/bazaar reports for one seller, from its agent and its ENS records. */
 export type AgentStatus = {
   name: string;
-  /** The agent's /health answered ok with seller protocol v1 for this name. */
+  /** The agent's /health answered ok with the current seller protocol for this name. */
   online: boolean;
   strategy?: string;
   /** Executors on file: one per buyer the seller has served. */
@@ -317,14 +319,24 @@ export function parseServices(v: unknown): AgentService[] {
   return v.filter((s): s is AgentService => typeof s === "string" && (AGENT_SERVICES as readonly string[]).includes(s));
 }
 
-export const SELLER_PROTOCOL_VERSION = "1";
+/**
+ * The seller protocol the web app speaks: v2 (JobMarket v2 orders, mandates). Must equal the seller
+ * SDK's `SELLER_PROTOCOL_VERSION` (packages/seller-sdk/src/agent/server.ts); a test checks it.
+ */
+export const SELLER_PROTOCOL_VERSION = "2";
 
-/** Reads an agent's GET /health body. Online only for protocol v1 and this seller. */
+/** Reads an agent's GET /health body. Online only for the current protocol and this seller. */
 export function parseHealth(name: string, status: number, body: unknown): Omit<AgentStatus, "description"> {
   const h = (typeof body === "object" && body ? body : {}) as Record<string, unknown>;
   if (status !== 200 || h.ok !== true) return { name, online: false, problem: `/health answered ${status}` };
   if (h.seller !== name) return { name, online: false, problem: `the agent serves ${String(h.seller)}` };
-  if (h.protocol !== SELLER_PROTOCOL_VERSION) return { name, online: false, problem: "the agent doesn't report seller protocol v1" };
+  if (h.protocol !== SELLER_PROTOCOL_VERSION) {
+    return {
+      name,
+      online: false,
+      problem: `the agent speaks seller protocol ${h.protocol === undefined ? "v1" : `v${String(h.protocol)}`}, not v${SELLER_PROTOCOL_VERSION}: it needs the current seller SDK`,
+    };
+  }
   return {
     name,
     online: true,

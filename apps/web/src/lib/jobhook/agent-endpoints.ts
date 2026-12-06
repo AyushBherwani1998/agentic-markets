@@ -9,8 +9,17 @@ import { getServerEnv } from "../server-env";
 export const AGENT_API_RECORD = "agent-endpoint[api]";
 
 let client: PublicClient | undefined;
+/**
+ * The server's Sepolia client. Reads made together are batched into Multicall3 calls (and JSON-RPC
+ * batches), so one Bazaar request costs a few RPC calls instead of dozens: rate-limited RPCs were
+ * dropping some of them, and the agent-token read (the most calls) came back empty.
+ */
 export const serverClient = () =>
-  (client ??= createPublicClient({ chain: sepolia, transport: http(getServerEnv().sepoliaRpcUrl) }) as PublicClient);
+  (client ??= createPublicClient({
+    chain: sepolia,
+    batch: { multicall: { wait: 16 } },
+    transport: http(getServerEnv().sepoliaRpcUrl, { batch: { wait: 16 }, retryCount: 4 }),
+  }) as PublicClient);
 
 const ensText = (name: string, key: string) =>
   serverClient()

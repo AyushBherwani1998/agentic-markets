@@ -81,6 +81,7 @@ export async function readAgentToken(
   const at = { address: jobhookContracts.agentTokens, abi: agentTokensAbi } as const;
   const agent = await client.readContract({ ...at, functionName: "getAgent", args: [agentId] });
   if (isAddressEqual(agent.token, zeroAddress)) return null;
+  // poolKey is rebuilt from the launched agent's data, so it can't be read before launch.
   const key = await client.readContract({ ...at, functionName: "poolKey", args: [agentId] });
   const poolId = poolIdOf(key);
   const [slot0, symbol, totalSupply, stats, launch] = await Promise.all([

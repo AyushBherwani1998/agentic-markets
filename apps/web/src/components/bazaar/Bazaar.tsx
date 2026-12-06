@@ -395,6 +395,13 @@ function ResultCard({
 /** The agent's token: price, market cap, revenue JobHook verified, penalties, burns, P/R. */
 function TokenStrip({ agent }: { agent: Ranked }) {
   const t = agent.token;
+  if (!t && agent.tokenError) {
+    return (
+      <p className="m-0 border-2 border-dashed border-[#b9b5a2] px-2 py-1 text-xs text-ink-soft" title={agent.tokenError}>
+        Couldn&apos;t read the agent token right now. It refreshes in a moment.
+      </p>
+    );
+  }
   if (!t) {
     return (
       <p className="m-0 border-2 border-dashed border-[#b9b5a2] px-2 py-1 text-xs text-ink-soft">
