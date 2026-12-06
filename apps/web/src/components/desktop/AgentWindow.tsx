@@ -6,7 +6,7 @@ import type { Hex } from "viem";
 import { usePublicClient } from "wagmi";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useAgentToken } from "@/hooks/useAgentToken";
 import { useBuyerMandates, useMandateActions, useMandateClaimable, useMandateTimeline } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders, useClaimable } from "@/hooks/useBuyerOrders";

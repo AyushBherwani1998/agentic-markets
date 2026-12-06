@@ -46,6 +46,8 @@ export type OnboardingState = {
   secret?: Hex;
   /** Set once JobMarket.registerSeller succeeded. The plan also reads `sellerOf` on chain. */
   registerSellerTx?: Hex;
+  /** Seed of the seller's generated picture (`avatar` record), picked once and kept across runs. */
+  avatarSeed?: string;
 };
 
 export type StepId =

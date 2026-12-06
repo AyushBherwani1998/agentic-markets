@@ -5,7 +5,7 @@ import { formatUnits, type Hex } from "viem";
 import { useFocusOnOpen } from "@/components/desktop/windows";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
 import {
   HIRE_STEPS,

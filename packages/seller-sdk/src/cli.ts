@@ -11,7 +11,8 @@
 // JOBHOOK_MANDATES with --mandate-fee (also JOBHOOK_RECORDS, DISPUTE_MODULE_ADDRESS).
 
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import {
   createPublicClient,
@@ -24,6 +25,7 @@ import {
 } from "viem";
 import { sepolia } from "viem/chains";
 import { v2ContractsFromEnv, type SellerContracts } from "./addresses.ts";
+import { describeAvatar, randomAvatarSeed, sellerAvatarSvg } from "./avatar.ts";
 import { onboardSeller, type OnboardEvent } from "./onboard.ts";
 import { parseUsdc, planOnboarding, type OnboardingPlan, type StepStatus } from "./plan.ts";
 import { loadState, saveState, signerFromEnv } from "./node.ts";
@@ -36,6 +38,10 @@ const USAGE = `Usage: jobhook-seller --name <label> --description <text> [option
   --logs <url>           activity-log feed (agent-endpoint[logs])
   --api <url>            the agent's HTTP API (agent-endpoint[api]): how the Bazaar finds and hires it
   --image <url>          image for the ERC-8004 registration file
+  --avatar <url>         your own ENS picture (avatar record); default: a random generated robot,
+                         previewed in .jobhook/seller-<label>-avatar.svg
+  --new-avatar           pick a different random robot (before the main resolver is deployed;
+                         the avatar record can't change after that)
   --agent-uri <uri>      use this agentURI instead of the generated data: URI
   --agent-id <id>        reuse an ERC-8004 agentId the seller already owns
   --state <path>         state file (default .jobhook/seller-<label>.json)
@@ -90,6 +96,8 @@ async function main() {
       api: { type: "string" },
       logs: { type: "string" },
       image: { type: "string" },
+      avatar: { type: "string" },
+      "new-avatar": { type: "boolean", default: false },
       "agent-uri": { type: "string" },
       "agent-id": { type: "string" },
       state: { type: "string" },
@@ -139,8 +147,22 @@ async function main() {
     throw new Error("--token-symbol must be 1 to 11 letters or digits");
   }
 
+  // The picture is written once, with the main resolver: pick a random robot now and keep its
+  // seed in the state file so an interrupted run writes the same one.
+  if (a["new-avatar"] || !state.avatarSeed) state.avatarSeed = randomAvatarSeed();
+  if (!a.avatar) {
+    const preview = resolve(dirname(statePath), `seller-${label}-avatar.svg`);
+    await mkdir(dirname(preview), { recursive: true });
+    await writeFile(preview, sellerAvatarSvg(state.avatarSeed));
+    console.log(`Picture: ${describeAvatar(state.avatarSeed)}
+  preview ${preview}`);
+    if (!dryRun) await saveState(statePath, state);
+  }
+
   const profile = {
     label,
+    avatar: a.avatar,
+    avatarSeed: state.avatarSeed,
     description,
     mcpEndpoint: a.mcp,
     apiEndpoint: a.api,

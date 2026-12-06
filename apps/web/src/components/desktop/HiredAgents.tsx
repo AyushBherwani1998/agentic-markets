@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useBuyerMandates } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders } from "@/hooks/useBuyerOrders";
 import { formatAmount } from "@/lib/bazaar";

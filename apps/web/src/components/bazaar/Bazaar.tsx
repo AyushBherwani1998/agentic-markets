@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
-import { AgentAvatar } from "@/components/retro/Tile";
+import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { Window } from "@/components/retro/Window";
 import { useDesktopWindows } from "@/components/desktop/windows";
 import { HireDialog } from "./HireDialog";

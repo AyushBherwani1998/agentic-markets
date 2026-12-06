@@ -175,3 +175,21 @@ test("v2 addresses: the Sepolia deployment by default, JOBHOOK_* env overrides, 
   assert.equal(contractsFromEnv({ JOB_MARKET_ADDRESS: "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC" }).jobMarket, "0xF16F21b9F34665Dc6f91f3cd312421881ba87DdC", "the v1 name still works");
   assert.throws(() => contractsFromEnv({ JOBHOOK_MARKET: "nope" }), /JOBHOOK_MARKET is not an address/);
 });
+
+test("seller picture: a robot drawn from a seed, small enough for a text record", async () => {
+  const { sellerAvatarSvg, sellerAvatarUri, avatarTraits, randomAvatarSeed } = await import("../src/avatar.ts");
+  // Same seed, same robot; the web app's fallback draws the same one from the name.
+  assert.equal(sellerAvatarSvg("fairfill.eth"), sellerAvatarSvg("FairFill.eth "));
+  assert.deepEqual(avatarTraits("fairfill.eth"), {
+    background: "#2c55c4", face: "#d6e6ff", accent: "#f08a24",
+    head: "tall", corners: "round", eyes: "sleepy", mouth: "grin", antenna: "none", ears: "bolts", cheeks: "none",
+  });
+  const seeds = Array.from({ length: 200 }, randomAvatarSeed);
+  assert.equal(new Set(seeds).size, 200);
+  assert.ok(new Set(seeds.map(sellerAvatarSvg)).size > 190, "random seeds give different robots");
+  for (const s of seeds.slice(0, 20)) assert.ok(sellerAvatarUri(s).length < 1500);
+  // The onboarding seed goes into the avatar record; an explicit avatar still wins.
+  const profile = { label: "trader-agent", description: "d", avatarSeed: seeds[0] };
+  const texts = sellerTextRecords(profile, { chainId: 11155111, contracts: sepoliaContracts, agentId: 7n });
+  assert.equal(texts.find(([k]) => k === "avatar")![1], sellerAvatarUri(seeds[0]));
+});
