@@ -237,15 +237,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
         <span>Ethereum Sepolia</span>
       </div>
       {hiring && intent?.draft ? (
-        <HireDialog
-          seller={hiring.name}
-          draft={intent.draft}
-          onClose={() => setHiring(null)}
-          onOpenAgent={(orderId) => {
-            openAgent(hiring.name, hiring.agentId, { tab: "chat", orderId });
-            setHiring(null);
-          }}
-        />
+        <HireDialog seller={hiring.name} agentId={hiring.agentId} draft={intent.draft} onClose={() => setHiring(null)} />
       ) : null}
     </Window>
   );
