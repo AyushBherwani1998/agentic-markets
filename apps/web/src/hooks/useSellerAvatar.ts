@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { usePublicClient } from "wagmi";
-import { avatarImageUrl, sellerAvatarUri } from "@/lib/avatar";
+import { sellerAvatarUri, sellerOwnImage } from "@/lib/avatar";
 import { chain } from "@/lib/chain";
 
 /** `fairfill` and `fairfill.eth` both mean the seller name `fairfill.eth`. */
@@ -12,9 +12,10 @@ export const sellerEnsName = (name: string) => {
 };
 
 /**
- * A seller's picture: its ENS `avatar` record (written at onboarding, ENSIP-12) when it has a
- * loadable one, otherwise the blockie of the address its name resolves to (the blockie of the name
- * until then). Cached per name for the session.
+ * A seller's picture: the blockie of its address (what MetaMask shows for it), for every seller.
+ * Its ENS `avatar` record is used only when it's the seller's own image (`https://` or `ipfs://`);
+ * generated `data:` pictures from older onboarding (robots) are replaced by the blockie. Until the
+ * name resolves, the blockie of the name. Cached per name for the session.
  */
 export function useSellerAvatar(name: string) {
   const publicClient = usePublicClient({ chainId: chain.id });
@@ -32,7 +33,7 @@ export function useSellerAvatar(name: string) {
       return { record: record ?? null, address: address ?? null };
     },
   });
-  const fromRecord = avatarImageUrl(query.data?.record);
+  const own = sellerOwnImage(query.data?.record);
   const fallback = sellerAvatarUri(query.data?.address ?? ensName);
-  return { src: fromRecord ?? fallback, fallback, fromRecord: fromRecord != null, ...query };
+  return { src: own ?? fallback, fallback, fromRecord: own != null, ...query };
 }

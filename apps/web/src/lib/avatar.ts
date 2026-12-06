@@ -134,6 +134,16 @@ export function avatarImageUrl(value: string | null | undefined): string | null 
   return null;
 }
 
+/**
+ * A seller's own picture from its ENS `avatar` record: an `https://` or `ipfs://` image. Generated
+ * `data:` pictures (written by older onboarding) and anything else give null, so the app shows the
+ * seller's address blockie instead.
+ */
+export function sellerOwnImage(value: string | null | undefined): string | null {
+  const url = avatarImageUrl(value);
+  return url && !url.startsWith("data:") ? url : null;
+}
+
 /** `data:` URL for an SVG, small enough to store on-chain as the ENS avatar. */
 export function svgDataUri(svg: string): string {
   const b64 =

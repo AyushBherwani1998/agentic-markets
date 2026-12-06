@@ -35,3 +35,13 @@ describe("avatarImageUrl", () => {
     assert.equal(web.avatarImageUrl(null), null);
   });
 });
+
+describe("sellerOwnImage", () => {
+  it("keeps a seller's own https/ipfs image and drops generated data: pictures", () => {
+    assert.equal(web.sellerOwnImage("https://x.example/me.png"), "https://x.example/me.png");
+    assert.equal(web.sellerOwnImage("ipfs://bafy123"), "https://ipfs.io/ipfs/bafy123");
+    assert.equal(web.sellerOwnImage(web.sellerAvatarUri("fairfill.eth")), null);
+    assert.equal(web.sellerOwnImage("data:image/png;base64,AAAA"), null);
+    assert.equal(web.sellerOwnImage(null), null);
+  });
+});
