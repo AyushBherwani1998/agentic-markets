@@ -129,7 +129,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
           Home
         </Button>
         <span className="hidden text-sm sm:inline">Address</span>
-        <div className="rt-inset min-w-0 flex-1 truncate px-2 font-mono text-lg">{address}</div>
+        <div className="rt-inset min-w-0 flex-1 truncate px-2 font-mono text-base">{address}</div>
       </div>
 
       <div className="m-2 flex min-h-0 flex-1 flex-col overflow-auto border-2 border-[#7f9db9] bg-white">
@@ -153,7 +153,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                   onChange={(e) => setQuery(e.target.value)}
                   autoComplete="off"
                   placeholder="e.g. swap 1 ETH to USDC at 3,200 within 24 hours"
-                  className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-2xl text-ink outline-none"
+                  className="min-w-0 flex-1 bg-transparent px-3 py-2 font-mono text-xl text-ink outline-none"
                 />
               </div>
               <div className="flex flex-wrap justify-center gap-3">
@@ -195,7 +195,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="swap 1 ETH to USDC at 3,200 within 24 hours"
-                className="rt-inset min-w-0 flex-1 px-2 py-1 font-mono text-xl outline-none"
+                className="rt-inset min-w-0 flex-1 px-2 py-1 font-mono text-lg outline-none"
               />
               <Button type="submit" variant="go">
                 Search
@@ -251,15 +251,7 @@ export function Bazaar({ className = "" }: { className?: string }) {
         <span>Ethereum Sepolia</span>
       </div>
       {hiring && intent?.draft ? (
-        <HireDialog
-          seller={hiring.name}
-          draft={intent.draft}
-          onClose={() => setHiring(null)}
-          onOpenAgent={({ orderId, mandateId }) => {
-            openAgent(hiring.name, hiring.agentId, mandateId ? { tab: "mandates", mandateId } : { tab: "chat", orderId });
-            setHiring(null);
-          }}
-        />
+        <HireDialog seller={hiring.name} agentId={hiring.agentId} draft={intent.draft} onClose={() => setHiring(null)} />
       ) : null}
     </Window>
   );
@@ -303,7 +295,7 @@ function Term({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex min-w-0 flex-col">
       <dt className="text-xs text-ink-soft">{label}</dt>
-      <dd className="m-0 font-mono text-base text-ink">{value}</dd>
+      <dd className="m-0 font-mono text-sm text-ink">{value}</dd>
     </div>
   );
 }
@@ -379,7 +371,7 @@ function ResultCard({
           {stats.map(([value, label, title]) => (
             <div key={label} className="flex min-w-0 flex-col" title={title}>
               <dt className="order-2 text-xs text-ink-soft">{label}</dt>
-              <dd className="m-0 truncate font-mono text-lg leading-6 text-ink">{value}</dd>
+              <dd className="m-0 truncate font-mono text-base leading-6 text-ink">{value}</dd>
             </div>
           ))}
         </dl>

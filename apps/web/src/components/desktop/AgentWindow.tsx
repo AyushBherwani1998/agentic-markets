@@ -216,7 +216,7 @@ function Header({
         {target ? (
           <span className="text-sm text-ink-soft">
             Your executor{" "}
-            <span className="font-mono text-lg text-ink">{executor?.name ?? shortAddress(target.executor)}</span>
+            <span className="font-mono text-base text-ink">{executor?.name ?? shortAddress(target.executor)}</span>
             {executor ? (executor.live ? " · live" : " · revoked") : ""}
           </span>
         ) : (
@@ -251,7 +251,7 @@ function ChatPanel({ order }: { order: OrderView }) {
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#e3e0d2] px-3 py-2 text-sm text-ink">
-        Order <span className="font-mono text-lg">{order.orderId.slice(0, 10)}…</span> ·{" "}
+        Order <span className="font-mono text-base">{order.orderId.slice(0, 10)}…</span> ·{" "}
         {formatAmount(order.amountIn, order.tokenIn)} → {order.outcome === 1 ? "vault worth " : ""}at least{" "}
         {formatAmount(order.minAmountOut, order.tokenOut)}
         <span className={`ml-auto border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
@@ -282,7 +282,7 @@ function TimelineRow({ item }: { item: TimelineItem }) {
   const stamp = <span className="text-[#6a6a6a]">[{time(item.timestamp)}]</span>;
   if (item.source === "chain") {
     return (
-      <li className="font-mono text-xl leading-6 text-[#6a4fa0]">
+      <li className="font-mono text-lg leading-6 text-[#6a4fa0]">
         {stamp} on-chain: <span className="text-ink">{item.text}</span>{" "}
         <a href={etherscanTx(item.txHash)} target="_blank" rel="noopener noreferrer" className="underline">
           tx
@@ -292,7 +292,7 @@ function TimelineRow({ item }: { item: TimelineItem }) {
   }
   const tone = item.level === "error" ? "text-bad-ink" : item.level === "warn" ? "text-[#8a6412]" : "text-ink";
   return (
-    <li className="font-mono text-xl leading-6">
+    <li className="font-mono text-lg leading-6">
       {stamp} <span className="font-bold text-[#0f7d70]">{item.seller.split(".")[0]}:</span>{" "}
       <span className={tone}>{item.text}</span>{" "}
       <span className="font-sans text-xs text-[#6a6a6a]" title="EIP-712 signed by the seller's key">
@@ -328,7 +328,7 @@ function OrdersPanel({ orders, selected, onPick }: { orders: OrderView[]; select
               }`}
             >
               <span className={`border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
-              <span className="flex-1 font-mono text-xl">
+              <span className="flex-1 font-mono text-lg">
                 {formatAmount(o.amountIn, o.tokenIn)} →{" "}
                 {o.outcome === 1 ? "vault " : ""}
                 {o.amountOut ? formatAmount(o.amountOut, o.tokenOut) : `≥ ${formatAmount(o.minAmountOut, o.tokenOut)}`}
@@ -566,7 +566,7 @@ function KillSwitchDialog({
           <div className="flex min-w-0 flex-col gap-2.5 text-base leading-6">
             <strong className="text-xl">Stop {seller} working for you?</strong>
             <Point bad>
-              Revokes your executor <span className="font-mono text-lg">{executorName}</span>
+              Revokes your executor <span className="font-mono text-base">{executorName}</span>
             </Point>
             {n ? (
               <Point bad>
@@ -690,7 +690,7 @@ function MandateDetail({ mandate: m }: { mandate: MandateView }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto">
       <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#e3e0d2] px-3 py-2 text-sm text-ink">
-        Mandate <span className="font-mono text-lg">{m.mandateId.slice(0, 10)}…</span> · manages up to {formatAmount(m.cap, m.asset)} per run
+        Mandate <span className="font-mono text-base">{m.mandateId.slice(0, 10)}…</span> · manages up to {formatAmount(m.cap, m.asset)} per run
         <span className={`ml-auto border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
       </div>
       <dl className="m-0 grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
@@ -744,7 +744,7 @@ function MandateDetail({ mandate: m }: { mandate: MandateView }) {
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5 border-2 border-[#7f9db9] bg-white px-2 py-1.5">
-      <dd className="m-0 truncate font-mono text-lg leading-6 text-ink" title={value}>
+      <dd className="m-0 truncate font-mono text-base leading-6 text-ink" title={value}>
         {value}
       </dd>
       <dt className="order-first text-xs text-ink-soft">{label}</dt>
@@ -997,7 +997,7 @@ function AgentTokenSection({ agentId }: { agentId: bigint }) {
 function Big({ value, label }: { value: string; label: string }) {
   return (
     <div className="flex flex-col gap-0.5 border-2 border-[#7f9db9] bg-white px-3 py-2">
-      <b className="font-mono text-3xl leading-7 font-normal text-ink">{value}</b>
+      <b className="font-mono text-2xl leading-7 font-normal text-ink">{value}</b>
       <span className="text-xs text-ink-soft">{label}</span>
     </div>
   );
@@ -1019,7 +1019,7 @@ function Grid({ rows }: { rows: [string, string][] }) {
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-ink-soft">{k}</dt>
-          <dd className="m-0 min-w-0 font-mono text-base break-all text-ink">
+          <dd className="m-0 min-w-0 font-mono text-sm break-all text-ink">
             {/^https:\/\//.test(v) ? (
               <a href={v} target="_blank" rel="noopener noreferrer" className="underline">
                 {v}

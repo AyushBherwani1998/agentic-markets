@@ -1,17 +1,13 @@
 "use client";
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { formatUnits, type Hex } from "viem";
-import { useFocusOnOpen } from "@/components/desktop/windows";
+import { formatUnits } from "viem";
+import { useDesktopWindows, useFocusOnOpen } from "@/components/desktop/windows";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useBuyerSmartAccount } from "@/hooks/useBuyerSmartAccount";
 import {
-  HIRE_STEPS,
-  MANDATE_HIRE_STEPS,
-  useHire,
-  useHireMandate,
   useHireQuote,
   useMandateQuote,
   useMandateSpawn,
@@ -20,51 +16,43 @@ import {
   type Spawned,
 } from "@/hooks/useHire";
 import { formatAmount, formatDuration, formatUsdc, TOKENS, type DraftTerms } from "@/lib/bazaar";
-import { ensAppName, etherscanTx, shortAddress } from "@/lib/chain";
+import { ensAppName, shortAddress } from "@/lib/chain";
 import { mandatesDeployed } from "@/lib/jobhook/contracts";
 import { DEFAULT_MANDATE_DURATION, DEFAULT_MANDATE_INTERVAL, defaultMaxLoss, parseMandateForm } from "@/lib/jobhook/mandates";
 import { MandateForm, MandatePermissionPage, ModeChooser, type HireMode, type MandateFormState } from "./MandateHire";
 
-type Page = "order" | "permission" | "hire";
+type Page = "order" | "permission";
 const PAGES: { id: Page; label: string }[] = [
   { id: "order", label: "Order" },
   { id: "permission", label: "Permission" },
-  { id: "hire", label: "Hire" },
 ];
-
-/** What the progress line says for each hire step while it runs. */
-const NOW: Record<string, (seller: string) => string> = {
-  spawn: (s) => `${s} is setting up your executor…`,
-  sign: () => "Waiting for your signature…",
-  order: () => "Placing your order on JobMarket…",
-  mandate: () => "Creating your mandate on JobMandates…",
-  attach: (s) => `Handing it to ${s}…`,
-};
 
 const usdcInput = (units: bigint) => formatUnits(units, TOKENS.USDC.decimals);
 
 /**
- * Hire one seller, as a three-page wizard so each page asks one thing:
- * 1 Order (terms + account status), 2 Permission (one sentence, Details… for the rest),
- * 3 Hire (a progress bar and the step happening now). Funding opens its own small dialog.
+ * Hire one seller, as a two-page wizard so each page asks one thing:
+ * 1 Order (terms + account status), 2 Permission (what the signature allows, Details… for the rest).
+ * Leaving the order page, the agent sets up (or reuses) the buyer's executor so the permission page
+ * can name it. "Sign & hire" hands the hire to the desktop and closes: it runs in the background
+ * with a balloon showing its progress and result. Funding opens its own small dialog.
  * For a yield request the buyer picks a one-time deposit (a JobMarket order) or managing the
  * position over time (a JobMandates mandate, when the seller lists a price per day).
  */
 export function HireDialog({
   seller,
+  agentId,
   draft,
   onClose,
-  onOpenAgent,
 }: {
   seller: string;
+  agentId: bigint;
   draft: DraftTerms;
   onClose: () => void;
-  /** After a successful hire: open the agent's window on this order or mandate. */
-  onOpenAgent?: (target: { orderId?: Hex; mandateId?: Hex }) => void;
 }) {
   const titleId = useId();
   const ref = useFocusOnOpen<HTMLDivElement>();
   const { smartAccount } = useBuyerSmartAccount();
+  const { startHire: hireInBackground } = useDesktopWindows();
   const buyer = smartAccount?.address;
   const canManage = draft.outcome === 1 && mandatesDeployed();
   const [mode, setMode] = useState<HireMode>("order");
@@ -83,8 +71,6 @@ export function HireDialog({
   const mandateQuote = useMandateQuote(seller, mandateDraft, buyer, canManage);
   const spawn = useSpawn();
   const mandateSpawn = useMandateSpawn();
-  const hire = useHire(smartAccount);
-  const hireMandate = useHireMandate(smartAccount);
   const [page, setPage] = useState<Page>("order");
   const [funding, setFunding] = useState(false);
   const token = draft.tokenIn;
@@ -92,7 +78,7 @@ export function HireDialog({
   const mq = mandateQuote.data;
   const shortfalls = (managing ? mq?.shortfalls : q?.shortfalls) ?? [];
   const short = shortfalls.length > 0;
-  const busy = hire.isPending || spawn.isPending || hireMandate.isPending || mandateSpawn.isPending;
+  const busy = spawn.isPending || mandateSpawn.isPending;
   const activeQuote = managing ? mq : q;
   const ready = managing
     ? Boolean(mq && mq.active && mq.feePerDay > 0n && mandateDraft && !short && smartAccount)
@@ -100,7 +86,6 @@ export function HireDialog({
   const spawned = spawn.data;
   const mSpawned = mandateSpawn.data;
   const haveSpawned = managing ? Boolean(mSpawned) : Boolean(spawned);
-  const run = managing ? hireMandate : hire;
   const spawnState = managing ? mandateSpawn : spawn;
   const quoteState = managing ? mandateQuote : quote;
 
@@ -121,21 +106,16 @@ export function HireDialog({
     if (managing) mandateSpawn.mutate({ seller, buyer }, { onSuccess: () => setPage("permission") });
     else spawn.mutate({ seller, buyer, draft }, { onSuccess: () => setPage("permission") });
   };
-  const startHire = () => {
+  // Hands the hire to the desktop, which runs it in the background with a balloon.
+  const signAndHire = () => {
     if (managing) {
       if (!mSpawned || !mandateDraft) return;
-      setPage("hire");
-      hireMandate.mutate({ seller, spawned: mSpawned, draft: mandateDraft });
-      return;
+      hireInBackground({ kind: "mandate", seller, agentId, draft, spawned: mSpawned, mandate: mandateDraft });
+    } else {
+      if (!spawned) return;
+      hireInBackground({ kind: "order", seller, agentId, draft, spawned });
     }
-    if (!spawned) return;
-    setPage("hire");
-    hire.mutate({ seller, spawned });
-  };
-  const openAgent = () => {
-    if (!onOpenAgent) return;
-    if (managing && hireMandate.data) onOpenAgent({ mandateId: hireMandate.data.mandateId });
-    else if (hire.data) onOpenAgent({ orderId: hire.data.orderId });
+    onClose();
   };
 
   return (
@@ -172,26 +152,14 @@ export function HireDialog({
                 ? managing
                   ? "Your mandate"
                   : "Your order"
-                : page === "permission"
-                  ? "Permission"
-                  : run.isSuccess
-                    ? `${seller} is hired`
-                    : `Hiring ${seller}`}
+                : "Permission"}
             </h3>
             <p className="m-0 mt-1 pl-4 text-sm text-[#333]">
               {page === "order"
                 ? managing
                   ? "Pick how much it manages, for how long, and the most it may lose."
                   : "Check what you pay and what you get."
-                : page === "permission"
-                  ? "This is what your signature allows. Nothing more."
-                  : run.isSuccess
-                    ? managing
-                      ? "It's managing your USDC: it deposits in the best vault and moves it when a better one appears."
-                      : draft.outcome === 1
-                        ? "It's picking the best vault for your deposit."
-                        : "It's watching the venues and fills when the price is right."
-                    : "This takes about 30 seconds."}
+                : "This is what your signature allows. Nothing more."}
             </p>
           </div>
           <span className="border-2 border-[#1d1d1d]">
@@ -293,15 +261,7 @@ export function HireDialog({
             <MandatePermissionPage seller={seller} draft={mandateDraft} spawned={mSpawned} fee={mq?.fee} />
           ) : page === "permission" && !managing && spawned ? (
             <PermissionPage seller={seller} draft={draft} spawned={spawned} />
-          ) : (
-            <HirePage
-              seller={seller}
-              steps={managing ? MANDATE_HIRE_STEPS : HIRE_STEPS}
-              run={run}
-              doneText={managing ? "Done. Your mandate is on JobMandates." : "Done. Your order is on JobMarket."}
-              result={run.data}
-            />
-          )}
+          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center gap-2 border-t-2 border-[#c9c5b2] px-4 py-3">
@@ -313,50 +273,31 @@ export function HireDialog({
               </span>
             ))}
           </span>
-          {page === "hire" ? (
-            run.isSuccess ? (
-              <>
-                <Button onClick={onClose}>Close</Button>
-                {onOpenAgent ? (
-                  <Button variant="go" onClick={openAgent}>
-                    Open {seller}
-                  </Button>
-                ) : null}
-              </>
-            ) : (
-              <>
-                <Button disabled={busy} onClick={() => setPage("permission")}>
-                  &lt; Back
-                </Button>
-                <Button variant="go" disabled={busy || !ready} onClick={startHire}>
-                  {busy ? "Working…" : "Try again"}
-                </Button>
-              </>
-            )
+          <Button disabled={page === "order" || busy} onClick={() => setPage("order")}>
+            &lt; Back
+          </Button>
+          {page === "order" ? (
+            <Button
+              variant="go"
+              disabled={!ready || busy}
+              title={ready ? undefined : short ? "Add funds first" : undefined}
+              onClick={haveSpawned ? () => setPage("permission") : toPermission}
+            >
+              {spawnState.isPending ? "Setting up…" : "Next >"}
+            </Button>
           ) : (
-            <>
-              <Button disabled={page === "order" || busy} onClick={() => setPage("order")}>
-                &lt; Back
-              </Button>
-              {page === "order" ? (
-                <Button
-                  variant="go"
-                  disabled={!ready || busy}
-                  title={ready ? undefined : short ? "Add funds first" : undefined}
-                  onClick={haveSpawned ? () => setPage("permission") : toPermission}
-                >
-                  {spawnState.isPending ? "Setting up…" : "Next >"}
-                </Button>
-              ) : (
-                <Button variant="go" disabled={!ready || !haveSpawned} onClick={startHire}>
-                  Sign &amp; hire &gt;
-                </Button>
-              )}
-              <Button onClick={onClose} disabled={busy}>
-                Cancel
-              </Button>
-            </>
+            <Button
+              variant="go"
+              disabled={!ready || !haveSpawned}
+              onClick={signAndHire}
+              title="Hires in the background; you can keep using the desktop"
+            >
+              Sign &amp; hire
+            </Button>
           )}
+          <Button onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
         </div>
         <div className="flex border-t-2 border-[#c9c5b2] text-xs text-[#333]">
           <span className="border-r-2 border-[#c9c5b2] px-3 py-1">Ethereum Sepolia</span>
@@ -469,105 +410,6 @@ function Allow({ children }: { children: ReactNode }) {
   );
 }
 
-type HireRun = {
-  step: string | null;
-  isSuccess: boolean;
-  isError: boolean;
-  isPending: boolean;
-  error: unknown;
-};
-
-function HirePage({
-  seller,
-  steps,
-  run,
-  doneText,
-  result,
-}: {
-  seller: string;
-  steps: { id: string; label: (seller: string) => string }[];
-  run: HireRun;
-  doneText: string;
-  result?: { executorName: string; transactionHash: Hex };
-}) {
-  const [details, setDetails] = useState(false);
-  const at = steps.findIndex((s) => s.id === run.step);
-  const doneCount = run.isSuccess ? steps.length : Math.max(0, at);
-  const blocks = 24;
-  // Half a step's worth of blocks for the step in progress.
-  const filled = run.isSuccess ? blocks : at < 0 ? 0 : Math.round((blocks * (at + 0.5)) / steps.length);
-  return (
-    <>
-      <p role="status" className="m-0 text-lg">
-        {run.isSuccess ? doneText : run.isError ? "Hiring stopped." : run.step ? NOW[run.step](seller) : "Starting…"}
-      </p>
-      <div
-        role="progressbar"
-        aria-label="Hiring progress"
-        aria-valuemin={0}
-        aria-valuemax={steps.length}
-        aria-valuenow={doneCount}
-        className="flex h-[30px] gap-[3px] border-2 border-[#7f9db9] bg-white p-[3px]"
-      >
-        {Array.from({ length: filled }, (_, i) => (
-          <i key={i} className={`block h-full w-[14px] ${run.isError ? "bg-[#c0392b]" : "bg-go"}`} />
-        ))}
-      </div>
-      <span className="text-sm text-ink-soft">
-        {run.isSuccess ? `All ${steps.length} steps done` : `Step ${Math.min(doneCount + 1, steps.length)} of ${steps.length}`}
-        {run.step === "sign" && !run.isError ? " · confirm in the wallet prompt" : ""}
-      </span>
-
-      {run.isError ? (
-        <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
-          {(run.error as Error).message}
-        </p>
-      ) : null}
-
-      {run.isSuccess && result ? (
-        <p className="m-0 text-sm leading-5">
-          Your executor is{" "}
-          <a href={ensAppName(result.executorName)} target="_blank" rel="noopener noreferrer" className="underline">
-            {result.executorName}
-          </a>
-          .{" "}
-          <a href={etherscanTx(result.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
-            View the transaction
-          </a>
-        </p>
-      ) : null}
-
-      <div>
-        <Button aria-expanded={details} onClick={() => setDetails((v) => !v)}>
-          {details ? "Hide details" : "Details…"}
-        </Button>
-      </div>
-      {details ? (
-        <ol className="rt-inset m-0 flex list-none flex-col gap-2 p-3">
-          {steps.map((s, i) => {
-            const done = run.isSuccess || (at >= 0 && i < at);
-            const failed = run.isError && i === at;
-            const now = run.isPending && i === at;
-            return (
-              <li key={s.id} className="flex items-center gap-2 text-sm leading-5">
-                <span
-                  aria-hidden
-                  className={`grid h-4 w-4 shrink-0 place-items-center border-2 border-[#1d1d1d] ${
-                    done ? "bg-go-hi" : failed ? "bg-[#e0533b]" : now ? "bg-amber" : "bg-white"
-                  }`}
-                >
-                  {done ? <PixelIcon name="check" size={9} className="text-[#1d1d1d]" /> : null}
-                </span>
-                <span className={done || now || failed ? "text-ink" : "text-ink-soft"}>{now ? <b>{s.label(seller)}</b> : s.label(seller)}</span>
-              </li>
-            );
-          })}
-        </ol>
-      ) : null}
-    </>
-  );
-}
-
 /** Small child dialog, only when the buyer is short: where to send, how to get test USDC. */
 function AddFundsDialog({
   buyer,
@@ -618,7 +460,7 @@ function AddFundsDialog({
             <dd className="m-0">Ethereum Sepolia</dd>
             <dt className="text-[#333]">To:</dt>
             <dd className="m-0 flex min-w-0 items-center gap-2">
-              <span className="rt-inset min-w-0 flex-1 truncate px-2 py-1 font-mono text-xl" title={buyer}>
+              <span className="rt-inset min-w-0 flex-1 truncate px-2 py-1 font-mono text-lg" title={buyer}>
                 {shortAddress(buyer as `0x${string}`)}
               </span>
               <Button

@@ -2,6 +2,35 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Hex } from "viem";
+import type { HireStep, MandateHireStep, MandateSpawned, Spawned } from "@/hooks/useHire";
+import type { DraftTerms } from "@/lib/bazaar";
+import type { MandateDraft } from "@/lib/jobhook/mandates";
+
+/**
+ * What the hire dialog hands to the desktop: a one-off order, or a mandate (managing a position
+ * over time). The agent already set up the executor (`spawned`) before the permission page.
+ */
+export type HireRequest =
+  | { kind: "order"; seller: string; agentId: bigint; draft: DraftTerms; spawned: Spawned }
+  | { kind: "mandate"; seller: string; agentId: bigint; draft: DraftTerms; spawned: MandateSpawned; mandate: MandateDraft };
+
+/** A background hire's progress, reported by its runner. */
+export type HireJobState = {
+  id: string;
+  /** Bumped by Try again: remounts the runner, which starts the hire afresh. */
+  attempt: number;
+  status: "running" | "done" | "error";
+  step: HireStep | MandateHireStep | null;
+  error?: string;
+  orderId?: Hex;
+  mandateId?: Hex;
+  executorName?: string;
+  /** The buyer closed its balloon; the job keeps going. */
+  hidden: boolean;
+};
+
+/** A hire running in the background after the hire dialog closed. */
+export type HireJob = HireRequest & HireJobState;
 
 export type AgentTab = "chat" | "orders" | "mandates" | "profile" | "activity";
 
@@ -28,6 +57,12 @@ type Api = {
   close: (id: string) => void;
   /** Taskbar click: restore and focus, or minimize when it's already in front. */
   toggle: (id: string) => void;
+  jobs: HireJob[];
+  startHire: (request: HireRequest) => void;
+  updateJob: (id: string, patch: Partial<HireJobState>) => void;
+  retryJob: (id: string) => void;
+  /** Forget a finished or failed job (a running one is only hidden). */
+  dismissJob: (id: string) => void;
 };
 
 const Ctx = createContext<Api | null>(null);
@@ -41,6 +76,7 @@ const idFor = (seller: string) => `agent:${seller.toLowerCase()}`;
 export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
   const [windows, setWindows] = useState<AgentWin[]>([]);
   const [stack, setStack] = useState<string[]>([]);
+  const [jobs, setJobs] = useState<HireJob[]>([]);
 
   const toFront = useCallback((id: string) => setStack((s) => [...s.filter((x) => x !== id), id]), []);
 
@@ -72,6 +108,44 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
     [toFront],
   );
 
+  // Job functions only use functional updates, so they keep one identity: runners list
+  // updateJob in effect deps, and a changing identity would re-run those effects forever.
+  const startHire = useCallback<Api["startHire"]>(
+    (request) =>
+      setJobs((js) => [
+        ...js,
+        {
+          ...request,
+          id: `hire:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
+          attempt: 0,
+          status: "running",
+          step: null,
+          hidden: false,
+        },
+      ]),
+    [],
+  );
+  const updateJob = useCallback<Api["updateJob"]>(
+    (id, patch) =>
+      setJobs((js) => {
+        const j = js.find((x) => x.id === id);
+        if (!j || (Object.keys(patch) as (keyof HireJobState)[]).every((k) => j[k] === patch[k])) return js;
+        return js.map((x) => (x.id === id ? ({ ...x, ...patch } as HireJob) : x));
+      }),
+    [],
+  );
+  const retryJob = useCallback<Api["retryJob"]>(
+    (id) =>
+      setJobs((js) =>
+        js.map((j) => (j.id === id ? { ...j, attempt: j.attempt + 1, status: "running", step: null, error: undefined, hidden: false } : j)),
+      ),
+    [],
+  );
+  const dismissJob = useCallback<Api["dismissJob"]>(
+    (id) => setJobs((js) => js.flatMap((j) => (j.id !== id ? [j] : j.status === "running" ? [{ ...j, hidden: true }] : []))),
+    [],
+  );
+
   const api = useMemo<Api>(
     () => ({
       windows,
@@ -95,8 +169,13 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
           toFront(id);
         }
       },
+      jobs,
+      startHire,
+      updateJob,
+      retryJob,
+      dismissJob,
     }),
-    [windows, stack, openAgent, toFront],
+    [windows, stack, jobs, openAgent, toFront, startHire, updateJob, retryJob, dismissJob],
   );
 
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;

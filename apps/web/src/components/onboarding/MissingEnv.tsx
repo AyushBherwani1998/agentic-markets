@@ -46,8 +46,8 @@ export function MissingEnv() {
           bodyClassName="flex flex-col gap-3 p-4"
         >
           <p className="m-0 text-base leading-6">
-            Copy <code className="font-mono text-lg">apps/web/.env.example</code> to{" "}
-            <code className="font-mono text-lg">apps/web/.env.local</code>, fill in the values and
+            Copy <code className="font-mono text-base">apps/web/.env.example</code> to{" "}
+            <code className="font-mono text-base">apps/web/.env.local</code>, fill in the values and
             restart the app.
           </p>
           <ul className="rt-inset m-0 flex list-none flex-col gap-3 p-3">
@@ -65,7 +65,7 @@ export function MissingEnv() {
                   />
                 </span>
                 <div className="min-w-0">
-                  <code className="font-mono text-lg break-all">{row.name}</code>
+                  <code className="font-mono text-base break-all">{row.name}</code>
                   <span className="sr-only">
                     {row.ok ? " is set" : row.ok === false ? " is missing" : " status unknown"}
                   </span>
@@ -75,8 +75,8 @@ export function MissingEnv() {
             ))}
           </ul>
           <p className="m-0 text-sm leading-5 text-ink-soft">
-            Optional: <code className="font-mono text-base">NEXT_PUBLIC_SEPOLIA_RPC_URL</code> (falls
-            back to a public RPC) and <code className="font-mono text-base">PIMLICO_SPONSORSHIP_POLICY_ID</code>.
+            Optional: <code className="font-mono text-sm">NEXT_PUBLIC_SEPOLIA_RPC_URL</code> (falls
+            back to a public RPC) and <code className="font-mono text-sm">PIMLICO_SPONSORSHIP_POLICY_ID</code>.
           </p>
         </Window>
       }

@@ -5,6 +5,7 @@ import type { Hex } from "viem";
 import { Bazaar } from "@/components/bazaar/Bazaar";
 import { AgentWindow } from "@/components/desktop/AgentWindow";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
+import { HireBalloon, HireRunners, HireTray, useVisibleJob } from "@/components/desktop/HireJobs";
 import { DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
 import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { useBuyerOrders } from "@/hooks/useBuyerOrders";
@@ -145,6 +146,7 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
   const menuId = useId();
   const desk = useDesktopWindows();
   const { note, dismiss } = useOrderNotes(smartAccount);
+  const job = useVisibleJob();
   const buyerLabel = name.split(".")[0];
 
   return (
@@ -190,7 +192,11 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
           </ErrorBoundary>
         ))}
 
-      {note ? (
+      <HireRunners smartAccount={smartAccount} />
+
+      {job ? (
+        <HireBalloon job={job} />
+      ) : note ? (
         <div
           role="status"
           className="absolute right-3 bottom-[60px] left-3 z-[150] flex gap-3 border-2 border-[#1d1d1d] bg-[#ffffe1] p-3 text-ink shadow-[4px_4px_0_rgba(0,0,0,.35)] sm:left-auto sm:w-[360px]"
@@ -346,11 +352,12 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
         })}
         <span className="flex-1" />
         <div className="flex h-11 items-center gap-3 bg-tray px-3 text-base text-white shadow-[inset_3px_0_0_#0b5fa0]">
+          <HireTray />
           <span className="flex items-center gap-1.5">
             <span aria-hidden className="h-2 w-2 bg-[#a8f0b0]" />
             Sepolia
           </span>
-          <span className="font-mono text-xl">{clock ?? ""}</span>
+          <span className="font-mono text-lg">{clock ?? ""}</span>
         </div>
       </nav>
     </div>

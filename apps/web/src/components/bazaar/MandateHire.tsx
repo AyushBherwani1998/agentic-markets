@@ -105,7 +105,7 @@ export function MandateForm({
   feePerDay: bigint | undefined;
 }) {
   const ids = { amount: useId(), loss: useId(), duration: useId(), interval: useId() };
-  const input = "rt-inset min-w-0 px-2 py-1 font-mono text-lg outline-none";
+  const input = "rt-inset min-w-0 px-2 py-1 font-mono text-base outline-none";
   return (
     <div className="flex flex-col gap-3">
       <div className="grid grid-cols-[150px_minmax(0,1fr)] items-center gap-x-4 gap-y-3 leading-5">
