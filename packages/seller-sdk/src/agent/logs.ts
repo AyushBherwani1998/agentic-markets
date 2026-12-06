@@ -13,7 +13,7 @@ type LoggerOptions = {
 };
 
 /**
- * Signed activity log (design doc section 5.7). Every entry goes to the console;
+ * Signed activity log. Every entry goes to the console;
  * with `apiUrl` set it is also EIP-712 signed by the seller's wallet and POSTed
  * to /api/agent-logs. Posting is best effort and sequential, so seq order
  * holds. It never throws into the agent's main work.

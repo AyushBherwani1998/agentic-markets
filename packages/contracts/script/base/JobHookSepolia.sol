@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 /// @notice Third-party contracts JobHook uses on Ethereum Sepolia, checked against each
-///         project's official deployment list (docs/design.md, section 15). Every value can be
+///         project's official deployment list. Every value can be
 ///         overridden with the matching env var in the scripts.
 library JobHookSepolia {
     // Uniswap v4 (developers.uniswap.org/docs/protocols/v4/deployments)

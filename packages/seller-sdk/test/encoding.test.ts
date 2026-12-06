@@ -27,7 +27,7 @@ import {
 
 const SELLER = "0x00000000000000000000000000000000000000a1";
 
-test("ERC-7930 address of the Sepolia IdentityRegistry matches design doc section 15", () => {
+test("ERC-7930 address of the Sepolia IdentityRegistry matches the official deployment list", () => {
   assert.equal(
     erc7930Address(11155111, sepoliaContracts.identityRegistry),
     "0x0001000003aa36a7148004a818bfb912233c491871b3d84c89a494bd9e",
@@ -67,7 +67,7 @@ test("registry salt matches contracts-v2 computeUserRegistrySalt / JobHookEnsSet
   assert.notEqual(sellerSalts("trader-agent.eth", 1n).mainResolver, s.mainResolver);
 });
 
-test("main resolver role split (design doc section 5.1)", () => {
+test("main resolver role split", () => {
   const R = ResolverRoles;
   // Seller: no text, text admin, link or upgrade
   assert.equal(SELLER_MAIN_RESOLVER_ROLES & FORBIDDEN_SELLER_RESOLVER_ROLES, 0n);

@@ -1,7 +1,7 @@
 // Bazaar search: turns a plain-English request into a JobHook order draft and
 // ranks the seller agents that can take it.
 //
-// A JobHook v2 order (docs/design-v2.md) spends at most `amountIn` of one token and must
+// A JobHook v2 order spends at most `amountIn` of one token and must
 // deliver an outcome: at least `minAmountOut` of a token (Balance: a swap on any venue) or of
 // vault value (VaultValue: a deposit into the best vault, any ERC-4626 vault of the asset), before
 // a deadline. So two services can be hired today: limit-order swaps and yield. A yield agent that

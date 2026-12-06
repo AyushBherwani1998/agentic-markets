@@ -49,7 +49,7 @@ export type MandateRecord = {
 };
 
 /**
- * One executor per buyer (design doc section 5.6), reused for every order.
+ * One executor per buyer, reused for every order.
  * A cache: spawn re-derives it from the chain. Bigints are decimal strings.
  */
 export type ExecutorRecord = {

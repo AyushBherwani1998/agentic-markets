@@ -6,7 +6,7 @@ pragma solidity ^0.8.24;
 /// JobMarket stores sellers, orders and the fee escrow. The buyer's delegation to their executor
 /// carries a JobMarketEnforcer caveat. Before the seller's calls run, the enforcer reads the order
 /// the delegation was recorded for (`executionTerms`). After they run, it measures what the buyer
-/// spent and received and reports it (`onExecuted`). See docs/design-v2.md.
+/// spent and received and reports it (`onExecuted`).
 interface IJobMarket {
     /// @dev Append-only: the enforcer and off-chain readers decode them by position.
     enum OrderStatus {

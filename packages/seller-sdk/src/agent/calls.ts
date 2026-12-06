@@ -8,7 +8,7 @@ import { isDeployed, sepoliaContracts } from "../addresses.ts";
  * (an ERC-7579 execution: the Smart Accounts Kit's ExecutionStruct). JobMarketEnforcer has no
  * venue registry: any contract and calldata may be called, with no ETH. What protects the buyer
  * is the result check (spent at most `amountIn`, outcome up by `minAmountOut`; for a mandate, at
- * most `cap` out of the idle balance per run and losses within the budget). See docs/design-v2.md.
+ * most `cap` out of the idle balance per run and losses within the budget).
  */
 export type JobCall = ExecutionStruct;
 

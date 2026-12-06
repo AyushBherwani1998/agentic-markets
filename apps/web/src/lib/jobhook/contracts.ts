@@ -1,9 +1,8 @@
 // JobHook v2 contracts on Sepolia, and the buyer's hire delegation.
 // Shared by the browser and the server routes; no React or server-only imports.
 //
-// docs/design-v2.md is the spec. The hire delegation's caveats are the ones from its section 3
-// table, which the Sepolia fork test (packages/contracts/test/fork/JobFlowFork.t.sol) runs
-// against the real enforcers.
+// The hire delegation's caveats are the ones the Sepolia fork test
+// (packages/contracts/test/fork/JobFlowFork.t.sol) runs against the real enforcers.
 
 import { getSmartAccountsEnvironment, ROOT_AUTHORITY } from "@metamask/smart-accounts-kit";
 import {
@@ -302,7 +301,7 @@ export function frameworkEnforcers() {
 }
 
 /**
- * The hire delegation, buyer → executor (docs/design-v2.md section 3):
+ * The hire delegation, buyer → executor:
  * JobMarketEnforcer (empty terms: ties it to the order, measures the result and reports it; any
  * contract may be called, no ETH may be sent);
  * ERC20BalanceChange: at most `amountIn` of `tokenIn` leaves the buyer (0x01 ‖ token ‖ buyer ‖ amount);

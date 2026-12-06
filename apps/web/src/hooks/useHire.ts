@@ -146,9 +146,9 @@ export function useSpawn() {
 
 /**
  * Hires `seller` for one order after spawn, in three steps:
- *   2. sign: the buyer's smart account signs a delegation to its executor with the caveats from
- *      docs/design-v2.md (JobMarketEnforcer, at most amountIn of tokenIn out, at least
- *      minAmountOut in for Balance orders, before the deadline, once, redeemed only by the executor);
+ *   2. sign: the buyer's smart account signs a delegation to its executor with the hire caveats
+ *      (JobMarketEnforcer, at most amountIn of tokenIn out, at least minAmountOut in for Balance
+ *      orders, before the deadline, once, redeemed only by the executor);
  *   3. order: one sponsored user operation runs USDC.approve(JobMarket, fee) and
  *      JobMarket.createOrder with the delegation's hash (the fee is escrowed now);
  *   4. attach: the signed delegation goes to the agent (checked on chain by the server).

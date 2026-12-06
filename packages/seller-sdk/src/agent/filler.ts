@@ -48,7 +48,7 @@ export const delegationManagerFor = (chainId: number = SEPOLIA_CHAIN_ID): Addres
   getSmartAccountsEnvironment(chainId).DelegationManager;
 
 /**
- * The executor's redemption (docs/design-v2.md section 4):
+ * The executor's redemption:
  *   DelegationManager.redeemDelegations([abi.encode([buyerDelegation])], [BATCH], [abi.encode(Execution[])])
  * sent by the order's executor. The calls then run from the buyer's account, checked and
  * measured by JobMarketEnforcer. Always batch-encoded (the kit's encodeExecutionCalldata would

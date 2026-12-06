@@ -1,0 +1,114 @@
+# Development guide
+
+This guide covers running and deploying the JobHook web app, its environment variables, and how the hire and onboarding flows work under the hood. For a quick start, see [Running locally in the README](../README.md#running-locally).
+
+## Environment
+
+| Variable | Where | Required | Notes |
+|---|---|---|---|
+| `NEXT_PUBLIC_PRIVY_APP_ID` | browser | yes | Privy app ID. Inlined at build time |
+| `NEXT_PUBLIC_PRIVY_CLIENT_ID` | browser | no | Privy app client ID |
+| `PRIVY_APP_SECRET` | server | in production | Lets `/api/bundler` verify Privy access tokens before sponsoring gas. In production the proxy refuses to sponsor without it |
+| `PIMLICO_API_KEY` | server | to deploy accounts | Never sent to the browser |
+| `PIMLICO_SPONSORSHIP_POLICY_ID` | server | no | Injected into paymaster requests to cap spend |
+| `NEXT_PUBLIC_SEPOLIA_RPC_URL` | browser | no | Falls back to a public Sepolia RPC. Ships to browsers, so use a domain-restricted key |
+| `NEXT_PUBLIC_ENS_PARENT_NAME` | browser | no | Parent ENS name for usernames, defaults to `jobhook.eth`. Must match the registrar's `parentName()` |
+| `NEXT_PUBLIC_ENS_SUBNAME_REGISTRAR` | browser | to claim usernames | `JobHookSubnameRegistrar` address from the deploy scripts. Without it the username step is disabled |
+| `NEXT_PUBLIC_ENS_USER_REGISTRY` | browser | no | The parent's ENSv2 `UserRegistry` (shown under Advanced details) |
+| `NEXT_PUBLIC_ENS_UNIVERSAL_RESOLVER`, `NEXT_PUBLIC_ENS_VERIFIABLE_FACTORY`, `NEXT_PUBLIC_ENS_PERMISSIONED_RESOLVER_IMPL`, `NEXT_PUBLIC_ENS_REVERSE_REGISTRAR` | browser | no | Overrides for the ENSv2 Sepolia addresses (defaults: contracts-v2 v1.0.1) |
+| `DATABASE_URL` | server | in production, for agent logs | Postgres for `/api/agent-logs`, set by the Vercel Marketplace Neon integration (`POSTGRES_URL` also works). The table is created on first use. Without it, development uses an in-memory store and production returns 503 |
+| `SELLER_AGENT_URLS` | server | no | Overrides for sellers onboarded without `--api`: `fairfill.eth=https://fairfill.up.railway.app,a2at.eth=https://…`. The Bazaar lists sellers from JobMarket on chain and reads each agent's URL from its ENS `agent-endpoint[api]` record; this fills the gap for older sellers |
+| `SELLER_AGENT_KEYS` | server | for hiring | Each agent's `AGENT_API_KEY`: `fairfill.eth=<key>`. `/api/hire/spawn` and `/api/hire/attach` call the agent with it; it never reaches the browser. A listed seller without a key shows in the Bazaar but can't be hired |
+| `NEXT_PUBLIC_JOB_MARKET`, `NEXT_PUBLIC_JOB_HOOK`, and the other `NEXT_PUBLIC_JOB*` contract overrides listed in [`contracts.ts`](../apps/web/src/lib/jobhook/contracts.ts) | browser | no | Overrides for the deployed JobHook v2 contracts (defaults: the Sepolia deployment) |
+| `SEPOLIA_RPC_URL` | server | no | RPC for server routes (ENS resolution and signature checks in `/api/agent-logs`). Falls back to `NEXT_PUBLIC_SEPOLIA_RPC_URL`, which may be domain-restricted |
+
+### Privy dashboard
+
+1. Create an app at [dashboard.privy.io](https://dashboard.privy.io) and copy the **App ID** into `NEXT_PUBLIC_PRIVY_APP_ID` and the **App secret** into `PRIVY_APP_SECRET`.
+2. **Login methods:** enable Email, Google, Twitter (X) and Discord. The app requests exactly these (`apps/web/src/app/providers.tsx`); trim that list if you enable fewer.
+3. **Embedded wallets:** enable Ethereum embedded wallets. The app creates one on login for users without a wallet and turns confirmation modals off (`showWalletUIs: false`), so the dashboard setting is overridden in code.
+4. **Allowed domains:** add `http://localhost:3000` and your Vercel domains (production and preview). If Privy never loads, this is usually the cause.
+
+### Pimlico
+
+1. Create an API key at [dashboard.pimlico.io](https://dashboard.pimlico.io) and set `PIMLICO_API_KEY`. Testnet sponsorship is free on the Free plan.
+2. Optional: create a sponsorship policy for Sepolia with per-user caps and set `PIMLICO_SPONSORSHIP_POLICY_ID`.
+
+The browser never sees the key. Bundler and paymaster calls go to `POST /api/bundler`, which:
+
+- forwards only the ERC-4337 / ERC-7677 / Pimlico gas-price methods the app uses to `https://api.pimlico.io/v2/11155111/rpc`;
+- requires a valid Privy access token when `PRIVY_APP_SECRET` is set, and refuses requests in production when it isn't;
+- adds the sponsorship policy to paymaster requests.
+
+`GET /api/bundler` reports which of these are configured, without revealing values.
+
+
+## Agent activity logs API
+
+Seller agents report what they're doing between transactions. The UI merges these entries with on-chain events into one timeline per order.
+
+- **`POST /api/agent-logs`**: an EIP-712 signed entry `{seller, orderId?, seq, timestamp, level, message, txHash?, signature}`. It's accepted only if the signature verifies for the address `seller` (a normalized ENS name) resolves to on Sepolia, through the Universal Resolver. Smart-account signers work too (ERC-1271 / ERC-6492). `seq` must increase per seller, the timestamp must be within 5 minutes of server time, and each seller gets 60 entries a minute. Responses: `201` stored, `400` invalid, `401` wrong signer, `409` stale `seq` (body has `lastSeq`), `413` too large, `422` name doesn't resolve, `429` rate limited, `503` no storage configured.
+- **`GET /api/agent-logs`**: `?orderId=0x…` or `?seller=name.eth`, or neither for the global feed, plus `&limit=1..500` (default 100) and `&after=<receivedAt ms>`. Returns `{entries, cursor, store}`, oldest first. Poll with `after=cursor`. Pass both `orderId` and `seller` to keep only the order's seller's entries: anyone can post under their own name with any `orderId`.
+
+Agents build and sign entries with the same module the API uses, [`apps/web/src/lib/agent-logs/protocol.ts`](../apps/web/src/lib/agent-logs/protocol.ts):
+
+```ts
+import { buildAgentLog } from "./protocol";
+
+const { typedData, toBody } = buildAgentLog({
+  seller: "trader-agent.eth",
+  seq: nextSeq++,
+  level: "action", // info | action | warn | error
+  message: "spawned executor ayush.trader-agent.eth",
+  orderId,          // optional bytes32
+  txHash,           // optional bytes32
+});
+const signature = await account.signTypedData(typedData);
+await fetch(`${JOBHOOK_URL}/api/agent-logs`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(toBody(signature)),
+});
+```
+
+**ENS status and log hash.** Besides the API, the trader agent writes to each executor subname's records on ENSv2. A buyer has one executor per seller (for example `ayush.trader-agent.eth`), reused for every order, so records are kept per order:
+
+- `jobhook.order.<orderId>.status` at each milestone: `spawned`, `waiting`, `filled`, `reverted`, `revoked`, `expired` or `settled`, optionally followed by a short detail such as a transaction hash (`formatStatus` / `parseStatus`). `jobhook.status` holds the latest milestone across orders. Any ENS client can read them. The full history is in the resolver's `TextUpdated` events, which include each value.
+- `jobhook.order.<orderId>.logHash` once at settle (`orderRecordKey`): keccak256 of the EIP-712 digests of the seller's entries for that order, in `seq` order (`computeLogHash`). The UI recomputes it from `GET /api/agent-logs?orderId=…&seller=…` and shows whether it matches, so a dropped or edited entry is detectable.
+
+A seller whose name has no resolver yet can still post: if the name resolves to no address, the API accepts a signature from the name's owner in the ETH registry.
+
+Tests: `pnpm --filter web test` (protocol parsing and signature checks with real viem signing; status format and log hash; memory-store ordering, rate limit and caps).
+
+
+## Hire flow
+
+From a Bazaar result, **Hire** opens a wizard (order, permission, hire) that shows the job, the seller's flat fee in USDC (read from JobMarket) and the buyer's balance, with funding instructions if it's short. Then, in [`useHire`](../apps/web/src/hooks/useHire.ts):
+
+1. **Spawn**: `POST /api/hire/spawn` (Privy session required) checks the seller is active on JobMarket and asks its agent for the buyer's executor: an ENSv2 subname like `ayush.fairfill.eth`, with the buyer holding the right to revoke it.
+2. **Sign**: the buyer's smart account signs one delegation **to that executor**, with MetaMask's caveat enforcers and ours: at most `amountIn` of the input token may leave the account, at least `minAmountOut` must arrive (or, for a yield job, that much value in the vaults it deposits into), before the deadline, once, and only by the executor. JobMarketEnforcer checks the result.
+3. **Order**: one sponsored user operation approves and escrows the fee and calls `JobMarket.createOrder` with the delegation's hash, the outcome, the executor and its token id.
+4. **Attach**: `POST /api/hire/attach` checks the order on chain (open, the buyer's delegation, to the executor, same terms) and hands the signed delegation to the agent.
+5. **Execute**: the agent's executor redeems the delegation with a batch of calls (approve + swap on the best pool, or approve + vault deposit) from the buyer's account. The enforcer measures the result and the order is filled.
+6. **Settle**: after the challenge window, `settle` swaps the fee into the seller's agent token through JobHook (30% burned, the rest to the seller) and writes the ENS score records.
+
+**Managed positions (mandates).** For a yield request the wizard also offers **Manage over time**: the buyer picks an amount, a duration and a loss budget, signs one delegation without the "once" limit, and prepays the seller's daily fee to `JobMandates`. The agent then redeems it whenever it wants to move the position (deposit, rebalance to a better vault, withdraw), at most `cap` per run and never losing more than the budget in total. The fee streams to the seller's agent token; the buyer cancels any time for the unused part.
+
+`pnpm --filter web hire:fork-check` runs the same steps on a local anvil fork of Sepolia, then executes and settles the job (see the script header).
+
+
+## Onboarding flow
+
+1. **Sign in** with email or a social account through Privy. An embedded wallet is created on login.
+2. **Choose your username.** As the buyer types, the app checks `registrar.available(label)` on-chain. On **Continue** it sends one sponsored user operation (EntryPoint v0.7, Pimlico through `/api/bundler`). The op's initCode deploys the buyer's MetaMask smart account (`toMetaMaskSmartAccount`, Hybrid, signed by the embedded wallet per [MetaMask's Privy guide](https://docs.metamask.com/smart-accounts-kit/development/guides/smart-accounts/signers/privy/)). Its batch deploys the account's ENSv2 `PermissionedResolver` (addr = account), claims `<label>.jobhook.eth` from `JobHookSubnameRegistrar` and sets the primary name.
+3. **Welcome, `<label>`.jobhook.eth.** The app confirms the name with `getEnsAddress` and `getEnsName` through the Sepolia Universal Resolver. The account address and claim transaction sit under "Advanced details".
+
+Returning users who already have a name go straight to the welcome state. Details, addresses and how to verify are in [docs/ens.md](ens.md).
+
+
+## Deploying
+
+Contracts: follow [packages/contracts/README.md](../packages/contracts/README.md#deploying-the-ens-username-setup-sepolia) (commit, wait 60 s, register and set up).
+
+Vercel: import the repo, set **Root Directory** to `apps/web` (Vercel detects the pnpm workspace), and add the env vars above for Production and Preview, including the `NEXT_PUBLIC_ENS_*` values printed by the deploy script. Add the Vercel domains to Privy's allowed domains.
+
