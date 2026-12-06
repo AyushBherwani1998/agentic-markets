@@ -202,7 +202,7 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
                               : openAgent(b.seller, b.agentId, { tab: "orders", orderId: b.top!.orderId })
                           }
                           title={b.showMandate ? `Open ${b.seller}'s mandates` : `Open ${b.seller}'s orders`}
-                          className={`rt-press flex min-h-[52px] min-w-0 flex-1 items-center gap-2.5 py-1.5 pr-2.5 text-left text-ink hover:bg-[#dbe6fb] ${tree ? "pl-0.5" : "pl-2.5"}`}
+                          className={`rt-press flex min-h-[52px] min-w-0 flex-1 items-start gap-2.5 py-1.5 pr-2.5 text-left text-ink hover:bg-[#dbe6fb] ${tree ? "pl-0.5" : "pl-2.5"}`}
                         >
                           <span className="relative shrink-0">
                             <AgentAvatar name={b.seller} size={32} />
