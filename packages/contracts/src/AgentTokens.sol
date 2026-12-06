@@ -66,6 +66,8 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
     /// @notice Share of the supply put into the pool at launch; the rest goes to the seller.
     uint16 public constant POOL_SHARE_BPS = 9_000;
     int24 public constant TICK_SPACING = 200;
+    // Rounds toward zero to the tick spacing, on purpose.
+    // forge-lint: disable-next-line(divide-before-multiply)
     int24 internal constant MAX_USABLE_TICK = (TickMath.MAX_TICK / TICK_SPACING) * TICK_SPACING;
 
     struct Agent {
@@ -123,8 +125,10 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
     }
 
     constructor(IPoolManager poolManager, IERC20 usdc, address market, int24 launchTick) {
-        if (address(poolManager) == address(0) || address(usdc) == address(0) || market == address(0))
-        {
+        if (
+            address(poolManager) == address(0) || address(usdc) == address(0)
+                || market == address(0)
+        ) {
             revert ZeroAddress();
         }
         if (
@@ -378,7 +382,12 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
     /// @notice The agent's JobHook pool key (zero values if it hasn't launched).
     function poolKey(uint256 agentId) external view returns (PoolKey memory) {
         Agent storage a = _agents[agentId];
-        if (a.token == address(0)) return PoolKey(Currency.wrap(address(0)), Currency.wrap(address(0)), 0, 0, IHooks(address(0)));
+        if (a.token == address(0)) {
+            return
+                PoolKey(
+                    Currency.wrap(address(0)), Currency.wrap(address(0)), 0, 0, IHooks(address(0))
+                );
+        }
         return _key(a);
     }
 

@@ -22,8 +22,8 @@ struct Execution {
 ///         (Timestamp, LimitedCalls, ERC20BalanceChange) in a hire delegation.
 ///
 /// `beforeHook`, before the seller's calls run from the buyer's account:
-/// - the delegation was recorded for an open, unexpired order, by the order's buyer, and is
-///   redeemed by the order's executor;
+/// - the delegator recorded this delegation for an open, unexpired order (orders are keyed by
+///   delegator and delegation hash), and the order's executor is redeeming it;
 /// - the seller is active (bonded, staked, listed) and its ENS names still check out, and the
 ///   executor's subname is still the pinned one (the buyer's kill switch: revoke it and every
 ///   execution reverts);
@@ -150,15 +150,25 @@ contract JobMarketEnforcer is Ownable2Step {
     // ICaveatEnforcer
     // ---------------------------------------------------------------------------------------
 
-    function beforeAllHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
-        external
-        pure
-    {}
+    function beforeAllHook(
+        bytes calldata,
+        bytes calldata,
+        bytes32,
+        bytes calldata,
+        bytes32,
+        address,
+        address
+    ) external pure {}
 
-    function afterAllHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
-        external
-        pure
-    {}
+    function afterAllHook(
+        bytes calldata,
+        bytes calldata,
+        bytes32,
+        bytes calldata,
+        bytes32,
+        address,
+        address
+    ) external pure {}
 
     function beforeHook(
         bytes calldata,
@@ -170,7 +180,8 @@ contract JobMarketEnforcer is Ownable2Step {
         address redeemer
     ) external {
         if (msg.sender != DELEGATION_MANAGER) revert NotDelegationManager();
-        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegationHash);
+        // Keyed by the delegator: an order someone else recorded for this hash never matches.
+        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegator, delegationHash);
         if (t.orderId == bytes32(0) || t.status != IJobMarket.OrderStatus.Open) {
             revert CheckFailed(t.orderId, Check.Order);
         }
@@ -192,13 +203,13 @@ contract JobMarketEnforcer is Ownable2Step {
         bytes32,
         bytes calldata,
         bytes32 delegationHash,
-        address,
+        address delegator,
         address
     ) external {
         if (msg.sender != DELEGATION_MANAGER) revert NotDelegationManager();
         if (_tload(delegationHash, 2) != 1) revert NotMeasured();
         _tstore(delegationHash, 2, 0);
-        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegationHash);
+        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegator, delegationHash);
 
         uint256 inBefore = _tload(delegationHash, 0);
         uint256 inAfter = _balance(t.tokenIn, t.buyer);
@@ -210,7 +221,7 @@ contract JobMarketEnforcer is Ownable2Step {
         uint256 received = outAfter > outBefore ? outAfter - outBefore : 0;
         if (received < t.minAmountOut) revert ReceivedTooLittle(received, t.minAmountOut);
 
-        MARKET.onExecuted(delegationHash, spent, received);
+        MARKET.onExecuted(delegator, delegationHash, spent, received);
     }
 
     // ---------------------------------------------------------------------------------------

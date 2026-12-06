@@ -11,9 +11,13 @@ contract AgentToken is ERC20, ERC20Burnable {
     /// @notice The agent's ERC-8004 agentId.
     uint256 public immutable AGENT_ID;
 
-    constructor(string memory name_, string memory symbol_, uint256 agentId, uint256 supply, address to)
-        ERC20(name_, symbol_)
-    {
+    constructor(
+        string memory name_,
+        string memory symbol_,
+        uint256 agentId,
+        uint256 supply,
+        address to
+    ) ERC20(name_, symbol_) {
         AGENT_ID = agentId;
         _mint(to, supply);
     }

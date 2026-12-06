@@ -191,25 +191,51 @@ contract MockDelegationManager {
         used[h] = true;
 
         for (uint256 i; i < d.caveats.length; ++i) {
-            IMockEnforcer(d.caveats[i].enforcer).beforeHook(
-                d.caveats[i].terms, d.caveats[i].args, modes[0], executionCallDatas[0], h,
-                d.delegator, msg.sender
-            );
+            IMockEnforcer(d.caveats[i].enforcer)
+                .beforeHook(
+                    d.caveats[i].terms,
+                    d.caveats[i].args,
+                    modes[0],
+                    executionCallDatas[0],
+                    h,
+                    d.delegator,
+                    msg.sender
+                );
         }
         MockSmartAccount(payable(d.delegator)).executeFromExecutor(modes[0], executionCallDatas[0]);
         for (uint256 i = d.caveats.length; i > 0; --i) {
-            IMockEnforcer(d.caveats[i - 1].enforcer).afterHook(
-                d.caveats[i - 1].terms, d.caveats[i - 1].args, modes[0], executionCallDatas[0], h,
-                d.delegator, msg.sender
-            );
+            IMockEnforcer(d.caveats[i - 1].enforcer)
+                .afterHook(
+                    d.caveats[i - 1].terms,
+                    d.caveats[i - 1].args,
+                    modes[0],
+                    executionCallDatas[0],
+                    h,
+                    d.delegator,
+                    msg.sender
+                );
         }
     }
 }
 
 interface IMockEnforcer {
-    function beforeHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
-        external;
+    function beforeHook(
+        bytes calldata,
+        bytes calldata,
+        bytes32,
+        bytes calldata,
+        bytes32,
+        address,
+        address
+    ) external;
 
-    function afterHook(bytes calldata, bytes calldata, bytes32, bytes calldata, bytes32, address, address)
-        external;
+    function afterHook(
+        bytes calldata,
+        bytes calldata,
+        bytes32,
+        bytes calldata,
+        bytes32,
+        address,
+        address
+    ) external;
 }

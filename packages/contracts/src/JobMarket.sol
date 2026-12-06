@@ -179,8 +179,8 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     /// @dev agentId + 1 (0 = not a seller), so agentId 0 is usable.
     mapping(address account => uint256) internal _sellerKey;
     mapping(bytes32 orderId => Order) internal _orders;
-    /// @notice The order each delegation was recorded for (one order per delegation).
-    mapping(bytes32 delegationHash => bytes32 orderId) public orderOf;
+    /// @dev keccak256(buyer, delegationHash) => the order recorded for it (one per delegation).
+    mapping(bytes32 key => bytes32 orderId) internal _orderOf;
     mapping(address buyer => uint256) public nonces;
     /// @notice Credited payouts, withdrawn with `claim`.
     mapping(address token => mapping(address account => uint256)) public claimable;
@@ -464,16 +464,16 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     {
         Seller storage s = _sellers[p.agentId];
         if (!_isActive(s)) revert SellerNotActive(p.agentId);
-        bool badTokens = p.outcome == Outcome.Balance
-            ? p.tokenIn == p.tokenOut
-            : p.tokenOut == address(0);
+        bool badTokens =
+            p.outcome == Outcome.Balance ? p.tokenIn == p.tokenOut : p.tokenOut == address(0);
         if (
             badTokens || p.tokenIn == address(0) || p.amountIn == 0 || p.minAmountOut == 0
                 || p.executor == address(0) || p.delegationHash == bytes32(0)
                 || p.deadline <= block.timestamp
                 || p.deadline > block.timestamp + MAX_ORDER_DURATION
         ) revert InvalidOrder();
-        if (orderOf[p.delegationHash] != bytes32(0)) revert DelegationUsed();
+        bytes32 delegationKey = _delegationKey(msg.sender, p.delegationHash);
+        if (_orderOf[delegationKey] != bytes32(0)) revert DelegationUsed();
         if (IPermissionedRegistry(s.executorRegistry).ownerOf(p.executorTokenId) != p.executor) {
             revert ExecutorNotOwner();
         }
@@ -498,7 +498,7 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
         o.termsHash =
             termsHash(p.outcome, p.tokenIn, p.tokenOut, p.amountIn, p.minAmountOut, p.deadline);
         o.delegationHash = p.delegationHash;
-        orderOf[p.delegationHash] = orderId;
+        _orderOf[delegationKey] = orderId;
         ++s.activeOrders;
 
         _pull(BOND_TOKEN, msg.sender, fee);
@@ -545,12 +545,12 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     // ---------------------------------------------------------------------------------------
 
     /// @inheritdoc IJobMarket
-    function onExecuted(bytes32 delegationHash, uint256 spent, uint256 received)
+    function onExecuted(address delegator, bytes32 delegationHash, uint256 spent, uint256 received)
         external
         whenNotPaused
     {
         if (msg.sender != enforcer) revert NotEnforcer();
-        bytes32 orderId = orderOf[delegationHash];
+        bytes32 orderId = _orderOf[_delegationKey(delegator, delegationHash)];
         if (orderId == bytes32(0)) revert UnknownDelegation();
         Order storage o = _orders[orderId];
         if (o.status != OrderStatus.Open) revert WrongStatus(o.status);
@@ -643,12 +643,12 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     // ---------------------------------------------------------------------------------------
 
     /// @inheritdoc IJobMarket
-    function executionTerms(bytes32 delegationHash)
+    function executionTerms(address delegator, bytes32 delegationHash)
         external
         view
         returns (ExecutionTerms memory t)
     {
-        bytes32 orderId = orderOf[delegationHash];
+        bytes32 orderId = _orderOf[_delegationKey(delegator, delegationHash)];
         Order storage o = _orders[orderId];
         Seller storage s = _sellers[o.agentId];
         t.orderId = orderId;
@@ -667,6 +667,11 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
         t.sellerResolver = s.resolver;
         t.executorRegistry = s.executorRegistry;
         t.executorTokenId = o.executorTokenId;
+    }
+
+    /// @notice The order `buyer` recorded for its delegation `delegationHash` (zero if none).
+    function orderOf(address buyer, bytes32 delegationHash) external view returns (bytes32) {
+        return _orderOf[_delegationKey(buyer, delegationHash)];
     }
 
     function getOrder(bytes32 orderId) external view returns (Order memory) {
@@ -749,6 +754,10 @@ contract JobMarket is IJobMarket, Ownable2Step, Pausable, ReentrancyGuard {
     function _isActive(Seller storage s) internal view returns (bool) {
         return s.account != address(0) && s.listed && !s.delisted && s.exitAt == 0
             && s.bond >= config.minBond && s.stake >= config.minStake;
+    }
+
+    function _delegationKey(address buyer, bytes32 delegationHash) internal pure returns (bytes32) {
+        return keccak256(abi.encode(buyer, delegationHash));
     }
 
     function _agentToken(uint256 agentId) internal view returns (address) {

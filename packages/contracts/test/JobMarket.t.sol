@@ -280,9 +280,11 @@ contract JobMarketTest is JobStack {
         assertEq(market.nonces(address(buyer)), 1);
         // The fee is escrowed at creation.
         assertEq(usdc.balanceOf(address(market)), MIN_BOND + FEE);
-        assertEq(market.orderOf(o.delegationHash), orderId);
+        assertEq(market.orderOf(address(buyer), o.delegationHash), orderId);
+        // Keyed by the buyer: the same hash under another account finds nothing.
+        assertEq(market.orderOf(stranger, o.delegationHash), bytes32(0));
 
-        IJobMarket.ExecutionTerms memory t = market.executionTerms(o.delegationHash);
+        IJobMarket.ExecutionTerms memory t = market.executionTerms(address(buyer), o.delegationHash);
         assertEq(t.orderId, orderId);
         assertTrue(t.sellerActive);
         assertEq(t.sellerLabel, LABEL);
@@ -378,7 +380,8 @@ contract JobMarketTest is JobStack {
     }
 
     function test_executionTermsOfUnknownDelegationAreEmpty() public view {
-        IJobMarket.ExecutionTerms memory t = market.executionTerms(bytes32(uint256(123)));
+        IJobMarket.ExecutionTerms memory t =
+            market.executionTerms(address(buyer), bytes32(uint256(123)));
         assertEq(t.orderId, bytes32(0));
         assertEq(uint8(t.status), uint8(IJobMarket.OrderStatus.None));
         assertFalse(t.sellerActive);
@@ -388,16 +391,18 @@ contract JobMarketTest is JobStack {
         _registerSeller();
         (bytes32 orderId,) = _order(AMOUNT_IN, MIN_OUT);
         bytes32 h = market.getOrder(orderId).delegationHash;
+        address b = address(buyer);
         vm.expectRevert(JobMarket.NotEnforcer.selector);
-        market.onExecuted(h, AMOUNT_IN, MIN_OUT);
-        vm.prank(address(enforcer));
-        vm.expectRevert(JobMarket.UnknownDelegation.selector);
-        market.onExecuted(bytes32(uint256(7)), AMOUNT_IN, MIN_OUT);
+        market.onExecuted(b, h, AMOUNT_IN, MIN_OUT);
         vm.startPrank(address(enforcer));
+        vm.expectRevert(JobMarket.UnknownDelegation.selector);
+        market.onExecuted(b, bytes32(uint256(7)), AMOUNT_IN, MIN_OUT);
+        vm.expectRevert(JobMarket.UnknownDelegation.selector);
+        market.onExecuted(stranger, h, AMOUNT_IN, MIN_OUT); // right hash, wrong delegator
         vm.expectRevert(JobMarket.FillMismatch.selector);
-        market.onExecuted(h, AMOUNT_IN + 1, MIN_OUT);
+        market.onExecuted(b, h, AMOUNT_IN + 1, MIN_OUT);
         vm.expectRevert(JobMarket.FillMismatch.selector);
-        market.onExecuted(h, AMOUNT_IN, MIN_OUT - 1);
+        market.onExecuted(b, h, AMOUNT_IN, MIN_OUT - 1);
         vm.stopPrank();
     }
 
@@ -420,8 +425,7 @@ contract JobMarketTest is JobStack {
         assertGt(penaltyUsdc, 0);
         assertEq(penaltySwaps, 1);
         assertEq(
-            market.claimable(address(usdc), address(buyer)),
-            FEE + DISPUTE_BOND + 4e18 + penaltyUsdc
+            market.claimable(address(usdc), address(buyer)), FEE + DISPUTE_BOND + 4e18 + penaltyUsdc
         );
         assertEq(market.getSeller(AGENT_ID).stake, MIN_STAKE / 2);
         assertEq(market.getSeller(AGENT_ID).bond, MIN_BOND - 4e18);

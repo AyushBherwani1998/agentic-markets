@@ -16,11 +16,13 @@ contract DemoVault is ERC4626, Ownable {
 
     event ApySet(uint16 apyBps);
 
-    constructor(IERC20 asset_, string memory name_, string memory symbol_, uint16 apyBps_, address owner_)
-        ERC20(name_, symbol_)
-        ERC4626(asset_)
-        Ownable(owner_)
-    {
+    constructor(
+        IERC20 asset_,
+        string memory name_,
+        string memory symbol_,
+        uint16 apyBps_,
+        address owner_
+    ) ERC20(name_, symbol_) ERC4626(asset_) Ownable(owner_) {
         apyBps = apyBps_;
         emit ApySet(apyBps_);
     }

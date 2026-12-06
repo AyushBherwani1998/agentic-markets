@@ -90,6 +90,7 @@ contract CreateEthPool is Script {
         int24 tick = TickMath.getTickAtSqrtPrice(sqrtPrice);
         int24 floor = tick >= 0 ? tick / TICK_SPACING : (tick - TICK_SPACING + 1) / TICK_SPACING;
         lower = (floor + 1) * TICK_SPACING;
+        // forge-lint: disable-next-line(divide-before-multiply)
         upper = lower + (range / TICK_SPACING) * TICK_SPACING;
     }
 
@@ -125,8 +126,8 @@ contract CreateEthPool is Script {
         price = vm.envOr("POOL_ETH_PRICE", uint256(0));
         if (price == 0) {
             (, int256 answer,, uint256 updatedAt,) = IChainlinkFeed(
-                vm.envOr("CHAINLINK_ETH_USD", JobHookSepolia.CHAINLINK_ETH_USD)
-            ).latestRoundData();
+                    vm.envOr("CHAINLINK_ETH_USD", JobHookSepolia.CHAINLINK_ETH_USD)
+                ).latestRoundData();
             require(answer > 0 && block.timestamp - updatedAt < 1 days, "stale Chainlink price");
             // forge-lint: disable-next-line(unsafe-typecast)
             price = uint256(answer) / 1e8;

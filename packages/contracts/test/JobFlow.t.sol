@@ -59,14 +59,19 @@ contract JobFlowTest is JobStack {
 
     function test_vaultJobDepositsForTheBuyer() public {
         Delegation memory d = _rootDelegation(executor, ++saltNonce);
-        JobMarket.CreateOrderParams memory p = _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
+        JobMarket.CreateOrderParams memory p =
+            _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
         p.outcome = IJobMarket.Outcome.VaultValue;
         p.tokenOut = address(usdc);
         bytes32 orderId = _create(p);
 
         Execution[] memory calls = new Execution[](2);
-        calls[0] = Execution(address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN)));
-        calls[1] = Execution(address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, address(buyer))));
+        calls[0] = Execution(
+            address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN))
+        );
+        calls[1] = Execution(
+            address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, address(buyer)))
+        );
         _redeem(_context(d), BATCH, abi.encode(calls));
 
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
@@ -75,13 +80,16 @@ contract JobFlowTest is JobStack {
 
     function test_vaultJobFailsIfSharesGoElsewhere() public {
         Delegation memory d = _rootDelegation(executor, ++saltNonce);
-        JobMarket.CreateOrderParams memory p = _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
+        JobMarket.CreateOrderParams memory p =
+            _params(AMOUNT_IN, AMOUNT_IN - 1, dm.getDelegationHash(d));
         p.outcome = IJobMarket.Outcome.VaultValue;
         p.tokenOut = address(usdc);
         _create(p);
 
         Execution[] memory calls = new Execution[](2);
-        calls[0] = Execution(address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN)));
+        calls[0] = Execution(
+            address(usdc), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN))
+        );
         // The seller tries to deposit the buyer's USDC for itself.
         calls[1] = Execution(address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, seller)));
         vm.expectRevert(
@@ -103,7 +111,9 @@ contract JobFlowTest is JobStack {
         vm.deal(address(this), 1_000e18);
         liquidityRouter.modifyLiquidity{value: 500e18}(
             ethKey,
-            IPoolManager.ModifyLiquidityParams({tickLower: -600, tickUpper: 600, liquidityDelta: 1e22, salt: 0}),
+            IPoolManager.ModifyLiquidityParams({
+                tickLower: -600, tickUpper: 600, liquidityDelta: 1e22, salt: 0
+            }),
             ""
         );
 
@@ -113,9 +123,12 @@ contract JobFlowTest is JobStack {
         bytes32 orderId = _create(p);
 
         Execution[] memory calls = new Execution[](2);
-        calls[0] = Execution(address(usdc), 0, abi.encodeCall(IERC20.approve, (address(adapter), 10e18)));
+        calls[0] =
+            Execution(address(usdc), 0, abi.encodeCall(IERC20.approve, (address(adapter), 10e18)));
         calls[1] = Execution(
-            address(adapter), 0, abi.encodeCall(JobSwapAdapter.swapExactIn, (ethKey, false, 10e18, 0, ""))
+            address(adapter),
+            0,
+            abi.encodeCall(JobSwapAdapter.swapExactIn, (ethKey, false, 10e18, 0, ""))
         );
         uint256 before = address(buyer).balance;
         _redeem(_context(d), BATCH, abi.encode(calls));
@@ -140,26 +153,34 @@ contract JobFlowTest is JobStack {
         bytes memory approveSeller = abi.encodePacked(
             address(usdc), uint256(0), abi.encodeCall(IERC20.approve, (seller, AMOUNT_IN))
         );
-        vm.expectRevert(abi.encodeWithSelector(JobMarketEnforcer.SpenderNotApproved.selector, seller));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.SpenderNotApproved.selector, seller)
+        );
         _redeem(ctx, SINGLE, approveSeller);
 
         // Sending ETH from the buyer's account.
         bytes memory withValue = abi.encodePacked(
-            address(adapter), uint256(1), abi.encodeCall(JobSwapAdapter.swapExactIn, (jobKey, true, 1, 0, ""))
+            address(adapter),
+            uint256(1),
+            abi.encodeCall(JobSwapAdapter.swapExactIn, (jobKey, true, 1, 0, ""))
         );
         vm.expectRevert(JobMarketEnforcer.ValueNotAllowed.selector);
         _redeem(ctx, SINGLE, withValue);
 
         // Try-mode executions (failures swallowed) are refused.
         bytes32 tryBatch = bytes32(uint256(0x0101) << 240);
-        vm.expectRevert(abi.encodeWithSelector(JobMarketEnforcer.UnsupportedMode.selector, tryBatch));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.UnsupportedMode.selector, tryBatch)
+        );
         _redeem(ctx, tryBatch, _swapCalls(AMOUNT_IN));
     }
 
     function test_rejectsOverspendAndUnderdelivery() public {
         // The order allows 50 USDC; the seller swaps 100.
         (, bytes memory ctx) = _order(50e18, 1);
-        vm.expectRevert(abi.encodeWithSelector(JobMarketEnforcer.SpentTooMuch.selector, 100e18, 50e18));
+        vm.expectRevert(
+            abi.encodeWithSelector(JobMarketEnforcer.SpentTooMuch.selector, 100e18, 50e18)
+        );
         _redeem(ctx, BATCH, _swapCalls(100e18));
 
         // The buyer asked for more WETH than the pool gives.
@@ -186,21 +207,25 @@ contract JobFlowTest is JobStack {
         );
         dm.redeemDelegations(ctxs, modes, execs);
 
-        // A delegation recorded for an order by someone who isn't its delegator.
+        // Someone else records an order for the buyer's delegation hash (e.g. copied from a
+        // pending createOrder). It doesn't block the buyer, and it never matches the delegation.
         MockSmartAccount other = new MockSmartAccount(address(dm));
         usdc.mint(address(other), FEE);
         d = _rootDelegation(executor, ++saltNonce); // delegator: buyer
         JobMarket.CreateOrderParams memory p = _params(AMOUNT_IN, MIN_OUT, dm.getDelegationHash(d));
         vm.startPrank(address(other));
         usdc.approve(address(market), FEE);
-        orderId = market.createOrder(p);
+        market.createOrder(p);
         vm.stopPrank();
         vm.expectRevert(
             abi.encodeWithSelector(
-                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.Delegator
+                JobMarketEnforcer.CheckFailed.selector, bytes32(0), JobMarketEnforcer.Check.Order
             )
         );
         _redeem(_context(d), BATCH, _swapCalls(AMOUNT_IN));
+        bytes32 own = _create(p); // the buyer can still record its own order for it
+        _redeem(_context(d), BATCH, _swapCalls(AMOUNT_IN));
+        assertEq(uint8(market.getOrder(own).status), uint8(IJobMarket.OrderStatus.Filled));
 
         // A delegation with no order.
         d = _rootDelegation(executor, ++saltNonce);
@@ -238,7 +263,9 @@ contract JobFlowTest is JobStack {
         executorRegistry.setOwner(EXECUTOR_TOKEN_ID, address(0));
         vm.expectRevert(
             abi.encodeWithSelector(
-                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.ExecutorName
+                JobMarketEnforcer.CheckFailed.selector,
+                orderId,
+                JobMarketEnforcer.Check.ExecutorName
             )
         );
         _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
@@ -249,7 +276,9 @@ contract JobFlowTest is JobStack {
         market.delistSeller(AGENT_ID, "test");
         vm.expectRevert(
             abi.encodeWithSelector(
-                JobMarketEnforcer.CheckFailed.selector, orderId, JobMarketEnforcer.Check.SellerInactive
+                JobMarketEnforcer.CheckFailed.selector,
+                orderId,
+                JobMarketEnforcer.Check.SellerInactive
             )
         );
         _redeem(ctx, BATCH, _swapCalls(AMOUNT_IN));
@@ -268,11 +297,17 @@ contract JobFlowTest is JobStack {
 
     function test_venueRegistryIsOwnerOnly() public {
         vm.startPrank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
         enforcer.setAllowedCall(address(usdc), IERC20.transfer.selector, true);
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
         enforcer.setApprovedSpender(stranger, true);
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
         enforcer.addVault(stranger);
         vm.stopPrank();
 
@@ -334,7 +369,9 @@ contract JobFlowTest is JobStack {
         uint256 usdcBefore = usdc.balanceOf(seller);
         uint256 tokensBefore = _agentToken().balanceOf(seller);
         agentTokens.collectFees(AGENT_ID);
-        assertGt(usdc.balanceOf(seller) + _agentToken().balanceOf(seller), usdcBefore + tokensBefore);
+        assertGt(
+            usdc.balanceOf(seller) + _agentToken().balanceOf(seller), usdcBefore + tokensBefore
+        );
     }
 
     // ---------------------------------------------------------------------------------------
@@ -415,7 +452,9 @@ contract JobFlowTest is JobStack {
     function test_hookParamsAreBoundedAndOwnerOnly() public {
         JobHook.Params memory p = defaultHookParams();
         vm.prank(stranger);
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger));
+        vm.expectRevert(
+            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
+        );
         hook.setParams(p);
         p.burnBps = 5_000;
         p.protocolBps = 1;

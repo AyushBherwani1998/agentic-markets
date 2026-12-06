@@ -144,9 +144,12 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
 
     function test_fork_vaultJob() public {
         Caveat[] memory c = _caveats(AMOUNT_IN, 0);
-        (bytes32 orderId, bytes memory ctx) = _order(c, IJobMarket.Outcome.VaultValue, AMOUNT_IN - 1);
+        (bytes32 orderId, bytes memory ctx) =
+            _order(c, IJobMarket.Outcome.VaultValue, AMOUNT_IN - 1);
         Execution[] memory calls = new Execution[](2);
-        calls[0] = Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN)));
+        calls[0] = Execution(
+            address(USDC), 0, abi.encodeCall(IERC20.approve, (address(vault), AMOUNT_IN))
+        );
         calls[1] = Execution(address(vault), 0, abi.encodeCall(vault.deposit, (AMOUNT_IN, buyer)));
         _redeem(ctx, abi.encode(calls));
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
@@ -237,7 +240,10 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         hook = JobHook(hookAddress);
         agentTokens.setHook(IHooks(hookAddress));
         enforcer = new JobMarketEnforcer(
-            owner, IJobMarket(address(market)), address(DM), IPermissionedRegistry(EnsSepolia.ETH_REGISTRY)
+            owner,
+            IJobMarket(address(market)),
+            address(DM),
+            IPermissionedRegistry(EnsSepolia.ETH_REGISTRY)
         );
         adapter = new JobSwapAdapter(POOL_MANAGER);
         vault = new DemoVault(USDC, "Demo Vault", "dv", 500, owner);
@@ -472,9 +478,13 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
 
     function _swapCalls(uint128 amountIn) internal view returns (bytes memory) {
         Execution[] memory calls = new Execution[](2);
-        calls[0] = Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(adapter), amountIn)));
+        calls[0] = Execution(
+            address(USDC), 0, abi.encodeCall(IERC20.approve, (address(adapter), amountIn))
+        );
         calls[1] = Execution(
-            address(adapter), 0, abi.encodeCall(JobSwapAdapter.swapExactIn, (venue, true, amountIn, 0, ""))
+            address(adapter),
+            0,
+            abi.encodeCall(JobSwapAdapter.swapExactIn, (venue, true, amountIn, 0, ""))
         );
         return abi.encode(calls);
     }

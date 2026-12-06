@@ -148,7 +148,10 @@ abstract contract JobStack is Test {
         hook = JobHook(hookAddress);
         agentTokens.setHook(IHooks(hookAddress));
         enforcer = new JobMarketEnforcer(
-            owner, IJobMarket(address(market)), address(dm), IPermissionedRegistry(address(ethRegistry))
+            owner,
+            IJobMarket(address(market)),
+            address(dm),
+            IPermissionedRegistry(address(ethRegistry))
         );
         adapter = new JobSwapAdapter(manager);
         vault = new DemoVault(IERC20(address(usdc)), "Demo Vault A", "dvA", 600, owner);

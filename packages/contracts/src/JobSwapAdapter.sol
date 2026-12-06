@@ -70,13 +70,7 @@ contract JobSwapAdapter is IUnlockCallback, ReentrancyGuard {
             ),
             (uint256)
         );
-        emit Swapped(
-            msg.sender,
-            keccak256(abi.encode(key)),
-            zeroForOne,
-            amountIn,
-            amountOut
-        );
+        emit Swapped(msg.sender, keccak256(abi.encode(key)), zeroForOne, amountIn, amountOut);
     }
 
     /// @inheritdoc IUnlockCallback

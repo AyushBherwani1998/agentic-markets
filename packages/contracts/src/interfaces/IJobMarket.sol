@@ -63,12 +63,17 @@ interface IJobMarket {
         uint256 executorTokenId;
     }
 
-    /// @notice The order recorded for `delegationHash` (zero orderId if none).
-    function executionTerms(bytes32 delegationHash) external view returns (ExecutionTerms memory);
+    /// @notice The order `delegator` recorded for its delegation `delegationHash` (zero orderId if
+    ///         none). Keyed by both, so nobody else can claim a buyer's delegation hash first.
+    function executionTerms(address delegator, bytes32 delegationHash)
+        external
+        view
+        returns (ExecutionTerms memory);
 
     /// @notice Called by JobMarketEnforcer after an execution passed every check. Marks the order
     ///         filled and starts the challenge window. Must revert unless called by the enforcer.
-    function onExecuted(bytes32 delegationHash, uint256 spent, uint256 received) external;
+    function onExecuted(address delegator, bytes32 delegationHash, uint256 spent, uint256 received)
+        external;
 }
 
 /// @notice The part of AgentTokens that JobMarket depends on.

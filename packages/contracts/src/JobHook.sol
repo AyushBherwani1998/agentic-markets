@@ -275,17 +275,13 @@ contract JobHook is IHooks, Ownable2Step {
             // forge-lint: disable-next-line(unsafe-typecast)
             uint256 usdcIn = uint256(uint128(-dUsdc));
             uint256 toSeller = _split(info, out);
+            // forge-lint: disable-next-line(unsafe-typecast)
             st.revenueUsdc += uint128(usdcIn);
+            // forge-lint: disable-next-line(unsafe-typecast)
             st.tokensBurned += uint128((out * params.burnBps) / 10_000);
             ++st.revenueSwaps;
             emit RevenueSwap(
-                id,
-                info.agentId,
-                orderId,
-                usdcIn,
-                out,
-                (out * params.burnBps) / 10_000,
-                toSeller
+                id, info.agentId, orderId, usdcIn, out, (out * params.burnBps) / 10_000, toSeller
             );
             // out came from a uint128 delta.
             // forge-lint: disable-next-line(unsafe-typecast)
@@ -295,6 +291,7 @@ contract JobHook is IHooks, Ownable2Step {
             uint256 usdcOut = uint256(uint128(dUsdc));
             // forge-lint: disable-next-line(unsafe-typecast)
             uint256 tokensIn = uint256(uint128(-dToken));
+            // forge-lint: disable-next-line(unsafe-typecast)
             st.penaltyUsdc += uint128(usdcOut);
             ++st.penaltySwaps;
             emit PenaltySwap(id, info.agentId, orderId, tokensIn, usdcOut);
@@ -367,10 +364,12 @@ contract JobHook is IHooks, Ownable2Step {
     /// @dev Records the pre-swap price on the first swap of each block; returns the current price.
     function _observe(PoolId id, Ring storage ring) internal returns (uint160 price) {
         (price,,,) = POOL_MANAGER.getSlot0(id);
+        // forge-lint: disable-next-line(unsafe-typecast)
         uint8 last = ring.next == 0 ? uint8(OBSERVATIONS - 1) : ring.next - 1;
         if (ring.count != 0 && ring.entries[last].blockNumber == block.number) return price;
         ring.entries[ring.next] =
             Observation({blockNumber: uint64(block.number), sqrtPriceX96: price});
+        // forge-lint: disable-next-line(unsafe-typecast)
         ring.next = uint8((ring.next + 1) % OBSERVATIONS);
         if (ring.count < OBSERVATIONS) ++ring.count;
     }
