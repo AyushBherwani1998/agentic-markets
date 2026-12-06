@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { encodeFunctionData, type Address } from "viem";
 import { usePublicClient } from "wagmi";
 import { chain } from "@/lib/chain";
-import { mergeTimeline, readMandateEvents } from "@/lib/jobhook/activity";
+import { mergeTimeline, readExecutorRecords, readMandateEvents, recordKeys } from "@/lib/jobhook/activity";
 import { jobhookContracts, jobMandatesAbi, mandatesDeployed, SEPOLIA } from "@/lib/jobhook/contracts";
 import { readBuyerMandates, readMandateClaimable, type MandateView } from "@/lib/jobhook/mandates";
 import { sendSponsoredCalls, type BuyerSmartAccount } from "@/lib/smart-account";
@@ -39,7 +39,7 @@ export function useMandateClaimable(buyer: Address | undefined) {
 }
 
 /** The mandate's on-chain events merged with the agent's signed log (keyed by the mandate id), oldest first. */
-export function useMandateTimeline(mandate: MandateView) {
+export function useMandateTimeline(mandate: MandateView, executorName?: string | null) {
   const publicClient = usePublicClient({ chainId: chain.id });
   const logs = useOrderActivity(mandate.mandateId, mandate.seller);
   const token = useAgentToken(mandate.agentId).data;
@@ -54,8 +54,14 @@ export function useMandateTimeline(mandate: MandateView) {
       }),
     refetchInterval: 15_000,
   });
+  const records = useQuery({
+    queryKey: ["mandate-records", mandate.mandateId, executorName ?? null],
+    enabled: Boolean(publicClient && executorName),
+    queryFn: () => readExecutorRecords(publicClient!, executorName!, recordKeys("mandate", mandate.mandateId), mandate.blockNumber),
+    refetchInterval: 15_000,
+  });
   return {
-    items: mergeTimeline(events.data ?? [], logs.data ?? [], mandate.seller),
+    items: mergeTimeline(events.data ?? [], logs.data ?? [], mandate.seller, records.data ?? []),
     isPending: events.isPending || logs.isPending,
     isError: events.isError,
   };

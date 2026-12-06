@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { encodeFunctionData, isAddressEqual, keccak256, toHex, type Address, type Hex } from "viem";
 import { usePublicClient } from "wagmi";
 import { chain } from "@/lib/chain";
-import { mergeTimeline, readOrderEvents } from "@/lib/jobhook/activity";
+import { mergeTimeline, readExecutorRecords, readOrderEvents, recordKeys } from "@/lib/jobhook/activity";
 import { executorRegistryAbi, jobhookContracts, jobMarketAbi, SEPOLIA } from "@/lib/jobhook/contracts";
 import type { OrderView } from "@/lib/jobhook/orders";
 import { sendSponsoredCalls, type BuyerSmartAccount } from "@/lib/smart-account";
@@ -32,8 +32,11 @@ export function settleError(e: unknown, what = "settling"): Error {
   return e instanceof Error ? e : new Error(String(e));
 }
 
-/** The order's on-chain events merged with the agent's signed log, oldest first (refreshes every 15 s). */
-export function useOrderTimeline(order: OrderView) {
+/**
+ * The order's on-chain events, the agent's signed log and its executor's ENS record writes, oldest
+ * first (refreshes every 15 s). Record lines need the executor's name (null: none shown).
+ */
+export function useOrderTimeline(order: OrderView, executorName?: string | null) {
   const publicClient = usePublicClient({ chainId: chain.id });
   const logs = useOrderActivity(order.orderId, order.seller);
   const token = useAgentToken(order.agentId).data;
@@ -50,8 +53,14 @@ export function useOrderTimeline(order: OrderView) {
       }),
     refetchInterval: 15_000,
   });
+  const records = useQuery({
+    queryKey: ["order-records", order.orderId, executorName ?? null],
+    enabled: Boolean(publicClient && executorName),
+    queryFn: () => readExecutorRecords(publicClient!, executorName!, recordKeys("order", order.orderId), order.blockNumber),
+    refetchInterval: 15_000,
+  });
   return {
-    items: mergeTimeline(events.data ?? [], logs.data ?? [], order.seller),
+    items: mergeTimeline(events.data ?? [], logs.data ?? [], order.seller, records.data ?? []),
     isPending: events.isPending || logs.isPending,
     isError: events.isError,
   };

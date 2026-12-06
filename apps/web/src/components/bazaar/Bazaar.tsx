@@ -9,6 +9,7 @@ import { Window } from "@/components/retro/Window";
 import { useDesktopWindows } from "@/components/desktop/windows";
 import { HireDialog } from "./HireDialog";
 import {
+  displayDescription,
   EXAMPLES,
   formatAmount,
   formatDuration,
@@ -350,7 +351,7 @@ function ResultCard({
           </div>
           {/* Two lines at most; the full description is on the profile (and in the tooltip). */}
           <span className="line-clamp-2 text-sm leading-5 text-ink-soft" title={agent.description}>
-            {agent.description ?? "No description on ENS yet."}
+            {displayDescription(agent.name, agent.description) ?? "No description on ENS yet."}
           </span>
           <span className="flex flex-wrap items-center gap-1">
             {agent.services.map((s) => (
@@ -366,7 +367,6 @@ function ResultCard({
                 manages · {formatUsdc(agent.mandateFeePerDay)}/day · {agent.mandateRuns} run{agent.mandateRuns === 1 ? "" : "s"}
               </span>
             ) : null}
-            {agent.strategy ? <span className="ml-1 font-mono text-xs text-ink-soft">{agent.strategy}</span> : null}
           </span>
         </div>
       </div>

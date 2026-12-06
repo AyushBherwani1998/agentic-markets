@@ -1,7 +1,11 @@
-// One order's (or mandate's) activity: JobMarket's, JobMandates' and JobHook's on-chain events
-// merged with the seller agent's signed log, in time order. Pure helpers plus chain readers.
+// One order's (or mandate's) activity, in time order, from three sources:
+// - on-chain: JobMarket's, JobMandates' and JobHook's events;
+// - the seller agent (e.g. fairfill.eth): its EIP-712 signed log;
+// - the buyer's executor (e.g. ayush.fairfill.eth): the `jobhook.order.<id>.*` records the agent
+//   writes on the executor's ENS name (status milestones, the permission, the signed log's hash).
+// Pure helpers plus chain readers.
 
-import { decodeEventLog, type Hex, type PublicClient } from "viem";
+import { decodeEventLog, parseAbi, type Hex, type PublicClient } from "viem";
 import type { AgentLogEntry } from "../agent-logs/protocol.ts";
 import { formatAmount, formatUsdc, type OrderOutcome, type Token } from "../bazaar.ts";
 import { formatTokens } from "./agent-token.ts";
@@ -28,9 +32,102 @@ export type ChainEvent = {
   logIndex: number;
 };
 
+/** A write to one of the order's records on the executor's ENS name. */
+export type RecordEvent = {
+  /** The executor's ENS name, e.g. ayush.fairfill.eth. */
+  name: string;
+  key: string;
+  value: string;
+  text: string;
+  timestamp: number;
+  txHash: Hex;
+  blockNumber: bigint;
+  logIndex: number;
+};
+
 export type TimelineItem =
   | ({ source: "chain" } & ChainEvent)
-  | { source: "agent"; text: string; level: string; timestamp: number; seq: number; txHash: Hex | null; seller: string };
+  | { source: "agent"; text: string; level: string; timestamp: number; seq: number; txHash: Hex | null; seller: string }
+  | ({ source: "record" } & RecordEvent);
+
+/** ENSv2 PermissionedResolver: emitted on every text record write. */
+export const resolverTextAbi = parseAbi([
+  "event TextUpdated(uint256 indexed resource, string indexed keyHash, string key, string value)",
+]);
+
+const STATUS_WORDS: Record<string, string> = {
+  spawned: "set up",
+  waiting: "waiting for the right moment",
+  filled: "filled",
+  reverted: "a fill attempt reverted",
+  revoked: "revoked by you",
+  expired: "expired",
+  settled: "settled",
+  cancelled: "cancelled",
+  active: "active",
+  ended: "ended",
+};
+
+/** The record keys of one order (`jobhook.order.<id>.*`) or mandate (`jobhook.mandate.<id>.*`). */
+export function recordKeys(kind: "order" | "mandate", id: Hex): string[] {
+  const base = `jobhook.${kind}.${id.toLowerCase()}`;
+  return [`${base}.status`, `${base}.permission`, `${base}.logHash`];
+}
+
+/** Plain-language line for one record write, or null for keys we don't show. */
+export function describeRecord(key: string, value: string): string | null {
+  const field = key.slice(key.lastIndexOf(".") + 1);
+  if (field === "status") {
+    const [status, ...rest] = value.trim().split(/\s+/);
+    const detail = rest.join(" ");
+    return `Status: ${STATUS_WORDS[status] ?? status}${detail ? ` · ${detail}` : ""}`;
+  }
+  if (field === "permission") return "Published the permission you signed";
+  if (field === "logHash") return `Anchored the agent's signed log for this order (hash ${value.slice(0, 10)}…)`;
+  return null;
+}
+
+/** The order's (or mandate's) record writes on its executor's ENS name, oldest first. */
+export async function readExecutorRecords(
+  client: PublicClient,
+  executorName: string,
+  keys: string[],
+  fromBlock: bigint = JOB_MARKET_DEPLOY_BLOCK,
+): Promise<RecordEvent[]> {
+  const resolver = await client.getEnsResolver({ name: executorName });
+  const logs = await client.getContractEvents({
+    address: resolver,
+    abi: resolverTextAbi,
+    eventName: "TextUpdated",
+    args: { keyHash: keys },
+    fromBlock,
+  });
+  const times = new Map<string, number>();
+  await Promise.all(
+    [...new Set(logs.map((l) => l.blockNumber!))].map(async (n) => {
+      const b = await client.getBlock({ blockNumber: n });
+      times.set(n.toString(), Number(b.timestamp));
+    }),
+  );
+  return logs.flatMap((l) => {
+    const key = l.args.key ?? "";
+    const value = l.args.value ?? "";
+    const text = describeRecord(key, value);
+    if (!text || !keys.includes(key)) return [];
+    return [
+      {
+        name: executorName,
+        key,
+        value,
+        text,
+        timestamp: times.get(l.blockNumber!.toString()) ?? 0,
+        txHash: l.transactionHash!,
+        blockNumber: l.blockNumber!,
+        logIndex: l.logIndex!,
+      },
+    ];
+  });
+}
 
 /** A decoded event, loosely typed: JobMarket's or JobHook's. */
 export type DecodedEvent = { eventName: string; args: Record<string, unknown> };
@@ -295,10 +392,14 @@ async function blockTimes(client: PublicClient, logs: RawLog[]): Promise<Map<str
   return blocks;
 }
 
-/** Chain events and the agent's log, oldest first. Chain events win ties (they caused the agent's reaction). */
-export function mergeTimeline(chain: ChainEvent[], logs: AgentLogEntry[], seller: string): TimelineItem[] {
+/**
+ * Chain events, the agent's log and the executor's record writes, oldest first. Chain events win
+ * ties (they caused the agent's reaction), then the agent's lines, then the records it wrote.
+ */
+export function mergeTimeline(chain: ChainEvent[], logs: AgentLogEntry[], seller: string, records: RecordEvent[] = []): TimelineItem[] {
   const items: TimelineItem[] = [
     ...chain.map((e) => ({ source: "chain" as const, ...e })),
+    ...records.map((r) => ({ source: "record" as const, ...r })),
     ...logs.map((l) => ({
       source: "agent" as const,
       text: l.message,
@@ -309,6 +410,6 @@ export function mergeTimeline(chain: ChainEvent[], logs: AgentLogEntry[], seller
       seller,
     })),
   ];
-  const rank = (i: TimelineItem) => (i.source === "chain" ? 0 : 1);
+  const rank = (i: TimelineItem) => (i.source === "chain" ? 0 : i.source === "agent" ? 1 : 2);
   return items.sort((x, y) => x.timestamp - y.timestamp || rank(x) - rank(y) || (x.source === "agent" && y.source === "agent" ? x.seq - y.seq : 0));
 }

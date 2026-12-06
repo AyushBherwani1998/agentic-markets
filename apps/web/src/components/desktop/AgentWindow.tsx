@@ -7,6 +7,7 @@ import { usePublicClient } from "wagmi";
 import { Button } from "@/components/retro/Button";
 import { PixelIcon, type PixelIconName } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/AgentAvatar";
+import { PoweredByEns } from "@/components/retro/PoweredByEns";
 import { useAgentToken } from "@/hooks/useAgentToken";
 import { useBuyerMandates, useMandateActions, useMandateClaimable, useMandateTimeline } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders, useClaimable } from "@/hooks/useBuyerOrders";
@@ -166,7 +167,7 @@ export function AgentWindow({
         <div role="tabpanel" className="rt-inset flex min-h-[280px] min-w-0 flex-1 flex-col overflow-hidden md:min-h-0">
           {win.tab === "chat" ? (
             order ? (
-              <ChatPanel order={order} />
+              <ChatPanel order={order} buyerLabel={buyerLabel} />
             ) : (
               <Empty>
                 {orders.isPending
@@ -179,7 +180,13 @@ export function AgentWindow({
           ) : win.tab === "orders" ? (
             <OrdersPanel orders={mine} selected={order?.orderId} onPick={pickOrder} />
           ) : onMandates ? (
-            <MandatesPanel mandates={myMandates} selected={mandate} loading={mandates.isPending && Boolean(smartAccount)} onPick={pickMandate} />
+            <MandatesPanel
+              mandates={myMandates}
+              selected={mandate}
+              loading={mandates.isPending && Boolean(smartAccount)}
+              onPick={pickMandate}
+              buyerLabel={buyerLabel}
+            />
           ) : win.tab === "profile" ? (
             <ProfilePanel seller={win.seller} agentId={win.agentId} />
           ) : (
@@ -258,8 +265,9 @@ function Empty({ children }: { children: ReactNode }) {
 
 /* ---------------- Chat ---------------- */
 
-function ChatPanel({ order }: { order: OrderView }) {
-  const timeline = useOrderTimeline(order);
+function ChatPanel({ order, buyerLabel }: { order: OrderView; buyerLabel?: string }) {
+  const executor = useExecutorState(order, buyerLabel).data;
+  const timeline = useOrderTimeline(order, executor?.name);
   const bottom = useRef<HTMLDivElement>(null);
   const count = timeline.items.length;
   // Block body on purpose: scrollIntoView returns a Promise in current browsers, and an
@@ -292,7 +300,9 @@ function ChatPanel({ order }: { order: OrderView }) {
         <div ref={bottom} />
       </div>
       <p className="m-0 border-t-2 border-[#e3e0d2] px-3 py-1.5 text-xs leading-4 text-ink-soft">
-        Agent lines are signed by {order.seller} and checked against its ENS name. On-chain lines are JobMarket and JobHook events.
+        {order.seller} lines are signed by the seller agent and checked against its ENS name.
+        {executor?.name ? ` ${executor.name} lines are records on your executor's ENS name.` : ""} On-chain lines are JobMarket and
+        JobHook events.
       </p>
     </>
   );
@@ -300,6 +310,17 @@ function ChatPanel({ order }: { order: OrderView }) {
 
 function TimelineRow({ item }: { item: TimelineItem }) {
   const stamp = <span className="text-[#6a6a6a]">[{time(item.timestamp)}]</span>;
+  if (item.source === "record") {
+    return (
+      <li className="font-mono text-lg leading-6">
+        {stamp} <span className="font-bold text-[#0b3fb5]">{item.name}:</span> <span className="text-ink">{item.text}</span>{" "}
+        <PoweredByEns href={`${ensAppName(item.name)}?tab=records`} title={`${item.key} on ${item.name}. Open its records in the ENS app.`} />{" "}
+        <a href={etherscanTx(item.txHash)} target="_blank" rel="noopener noreferrer" className="font-sans text-xs underline">
+          tx
+        </a>
+      </li>
+    );
+  }
   if (item.source === "chain") {
     return (
       <li className="font-mono text-lg leading-6 text-[#6a4fa0]">
@@ -313,7 +334,7 @@ function TimelineRow({ item }: { item: TimelineItem }) {
   const tone = item.level === "error" ? "text-bad-ink" : item.level === "warn" ? "text-[#8a6412]" : "text-ink";
   return (
     <li className="font-mono text-lg leading-6">
-      {stamp} <span className="font-bold text-[#0f7d70]">{item.seller.split(".")[0]}:</span>{" "}
+      {stamp} <span className="font-bold text-[#0f7d70]">{item.seller}:</span>{" "}
       <span className={tone}>{item.text}</span>{" "}
       <span className="font-sans text-xs text-[#6a6a6a]" title="EIP-712 signed by the seller's key">
         ✓ signed
@@ -738,11 +759,13 @@ function MandatesPanel({
   selected,
   loading,
   onPick,
+  buyerLabel,
 }: {
   mandates: MandateView[];
   selected?: MandateView;
   loading: boolean;
   onPick: (id: Hex) => void;
+  buyerLabel?: string;
 }) {
   if (!mandates.length) {
     return (
@@ -779,13 +802,14 @@ function MandatesPanel({
           })}
         </ul>
       ) : null}
-      {selected ? <MandateDetail mandate={selected} /> : null}
+      {selected ? <MandateDetail mandate={selected} buyerLabel={buyerLabel} /> : null}
     </div>
   );
 }
 
-function MandateDetail({ mandate: m }: { mandate: MandateView }) {
-  const timeline = useMandateTimeline(m);
+function MandateDetail({ mandate: m, buyerLabel }: { mandate: MandateView; buyerLabel?: string }) {
+  const executor = useExecutorState({ ...m, orderId: m.mandateId }, buyerLabel).data;
+  const timeline = useMandateTimeline(m, executor?.name);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
     const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 15_000);

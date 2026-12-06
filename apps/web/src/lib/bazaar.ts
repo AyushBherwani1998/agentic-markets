@@ -387,7 +387,7 @@ const cmpBig = (a: string, b: string) => {
 /**
  * Active sellers that offer the service the intent needs (`null`: any), best first: online
  * agents, then by settled jobs, verified revenue, buyers served, fewer disputes lost, lower fee.
- * An offline agent can't be best.
+ * An offline agent can't be best, and browsing (`null`) has no best match: there's no request to match.
  */
 export function rankAgents(service: ServiceType | null, agents: BazaarAgent[]): Ranked[] {
   if (service && !isSupported(service)) return [];
@@ -403,5 +403,17 @@ export function rankAgents(service: ServiceType | null, agents: BazaarAgent[]): 
         cmpBig(a.fee, b.fee) ||
         a.name.localeCompare(b.name),
     )
-    .map((a, i) => ({ ...a, best: i === 0 && a.online }));
+    .map((a, i) => ({ ...a, best: service !== null && i === 0 && a.online }));
+}
+
+/**
+ * A seller's ENS description for a tile: without a leading "Name:" that repeats the agent's own
+ * name ("FairFill: smart limit orders…" on fairfill.eth reads "Smart limit orders…").
+ */
+export function displayDescription(name: string, description: string | undefined): string | undefined {
+  if (!description) return description;
+  const m = /^\s*([^:\n]{1,40}):\s*(\S[\s\S]*)$/.exec(description);
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!m || norm(m[1]) !== norm(name.split(".")[0])) return description;
+  return m[2].charAt(0).toUpperCase() + m[2].slice(1);
 }
