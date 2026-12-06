@@ -176,13 +176,6 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
             className="flex min-h-0 w-full flex-1 flex-col"
             bodyClassName="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3"
           >
-            <div className="flex items-center gap-3 bg-[#0b3fb5] p-3 text-white">
-              <NoteAvatar label={name.split(".")[0]} size={64} />
-              <div className="flex min-w-0 flex-col gap-1">
-                <strong className="text-base break-all">{name}</strong>
-                <span className="text-sm text-[#a8f0b0]">● Online</span>
-              </div>
-            </div>
             <ErrorBoundary label="Your agents">
               <HiredAgents smartAccount={smartAccount} />
             </ErrorBoundary>
@@ -198,7 +191,7 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
             bodyClassName="flex flex-col p-3"
           >
             <ErrorBoundary label="Your wallet">
-              <WalletBox account={smartAccount?.address} />
+              <WalletBox name={name} account={smartAccount?.address} />
             </ErrorBoundary>
           </Window>
         </div>
