@@ -1,14 +1,26 @@
-// One order's activity: JobMarket's and JobHook's on-chain events merged with the seller
-// agent's signed log, in time order. Pure helpers plus one chain reader.
+// One order's (or mandate's) activity: JobMarket's, JobMandates' and JobHook's on-chain events
+// merged with the seller agent's signed log, in time order. Pure helpers plus chain readers.
 
 import { decodeEventLog, type Hex, type PublicClient } from "viem";
 import type { AgentLogEntry } from "../agent-logs/protocol.ts";
 import { formatAmount, formatUsdc, type OrderOutcome, type Token } from "../bazaar.ts";
 import { formatTokens } from "./agent-token.ts";
-import { JOB_MARKET_DEPLOY_BLOCK, jobHookAbi, jobhookContracts, jobMarketAbi } from "./contracts.ts";
+import { JOB_MARKET_DEPLOY_BLOCK, jobHookAbi, jobhookContracts, jobMandatesAbi, jobMarketAbi } from "./contracts.ts";
 
 export type ChainEvent = {
-  kind: "created" | "filled" | "settled" | "slashed" | "cancelled" | "expired" | "disputed" | "resolved";
+  kind:
+    | "created"
+    | "filled"
+    | "settled"
+    | "slashed"
+    | "cancelled"
+    | "expired"
+    | "disputed"
+    | "resolved"
+    | "mandate-created"
+    | "mandate-run"
+    | "mandate-cancelled"
+    | "fee-collected";
   text: string;
   timestamp: number;
   txHash: Hex;
@@ -94,10 +106,71 @@ export function describeEvent(e: DecodedEvent, ctx: EventContext): Pick<ChainEve
   }
 }
 
+/** What describeMandateEvent needs to know about the mandate. */
+export type MandateEventContext = {
+  asset: Token;
+  seller: string;
+  tokenSymbol?: string;
+  /** JobHook.RevenueSwap from the same transaction as FeeCollected, if any. */
+  revenueSwap?: { tokensOut: bigint; burned: bigint };
+};
+
+/** Plain-language line for one JobMandates event about this mandate. */
+export function describeMandateEvent(e: DecodedEvent, ctx: MandateEventContext): Pick<ChainEvent, "kind" | "text"> | null {
+  const a = e.args;
+  const { seller, asset } = ctx;
+  const symbol = ctx.tokenSymbol ?? "its agent token";
+  switch (e.eventName) {
+    case "MandateCreated": {
+      const ends = new Date(Number(a.ends) * 1000).toLocaleString();
+      return {
+        kind: "mandate-created",
+        text: `You hired ${seller} to manage your position until ${ends}: at most ${formatAmount(a.cap as bigint, asset)} per run, a ${formatAmount(a.maxLoss as bigint, asset)} loss budget. The ${formatUsdc(a.fee as bigint)} fee is prepaid and paid out as time passes.`,
+      };
+    }
+    case "MandateRun": {
+      const before = a.valueBefore as bigint;
+      const after = a.valueAfter as bigint;
+      const change =
+        after === before
+          ? `your total value stayed ${formatAmount(after, asset)}`
+          : `your total value went ${formatAmount(before, asset)} → ${formatAmount(after, asset)}`;
+      return {
+        kind: "mandate-run",
+        text: `Run #${String(a.runs)}, checked by your delegation: ${change}. Loss budget used: ${formatAmount(a.lossUsed as bigint, asset)}.`,
+      };
+    }
+    case "MandateCancelled":
+      return {
+        kind: "mandate-cancelled",
+        text: `The mandate was cancelled: ${seller} can't act anymore. ${formatUsdc(a.refund as bigint)} of unused fee was credited back to you (Claim it).`,
+      };
+    case "FeeCollected": {
+      const amount = a.amount as bigint;
+      const boughtBack = a.boughtBack as bigint;
+      if (boughtBack === 0n) return { kind: "fee-collected", text: `${formatUsdc(amount)} of earned fee was paid to ${seller} in USDC.` };
+      const swap = ctx.revenueSwap;
+      const bought = swap
+        ? `bought ${formatTokens(swap.tokensOut)} ${symbol} for ${seller}; ${pct(swap.burned, swap.tokensOut)}% burned`
+        : `bought ${symbol} for ${seller}; 30% burned`;
+      const rest = amount > boughtBack ? ` ${formatUsdc(amount - boughtBack)} went to ${seller} in USDC.` : "";
+      return { kind: "fee-collected", text: `Earned fee collected: ${formatUsdc(boughtBack)} ${bought}.${rest}` };
+    }
+    default:
+      return null;
+  }
+}
+
 type RawLog = { address: Hex; data: Hex; topics: Hex[]; blockNumber: Hex | null; transactionHash: Hex | null; logIndex: Hex | null };
 
 function decode(log: RawLog): DecodedEvent | null {
-  const abi = log.address.toLowerCase() === jobhookContracts.jobHook.toLowerCase() ? jobHookAbi : jobMarketAbi;
+  const address = log.address.toLowerCase();
+  const abi =
+    address === jobhookContracts.jobHook.toLowerCase()
+      ? jobHookAbi
+      : address === jobhookContracts.jobMandates.toLowerCase()
+        ? jobMandatesAbi
+        : jobMarketAbi;
   try {
     const d = decodeEventLog({ abi, data: log.data, topics: log.topics as [Hex, ...Hex[]] });
     return { eventName: d.eventName, args: d.args as unknown as Record<string, unknown> };
@@ -136,13 +209,7 @@ export async function readOrderEvents(
   }
 
   const logs = marketLogs as RawLog[];
-  const blocks = new Map<string, number>();
-  await Promise.all(
-    [...new Set(logs.map((l) => l.blockNumber!))].map(async (n) => {
-      const b = await client.getBlock({ blockNumber: BigInt(n) });
-      blocks.set(n, Number(b.timestamp));
-    }),
-  );
+  const blocks = await blockTimes(client, logs);
   const out: ChainEvent[] = [];
   for (const log of logs) {
     const decoded = decode(log);
@@ -164,6 +231,68 @@ export async function readOrderEvents(
     });
   }
   return out;
+}
+
+/**
+ * All JobMandates events for `mandateId` (every event's first indexed topic), with JobHook's
+ * RevenueSwap for each fee collect (the mandateId is its third indexed topic).
+ */
+export async function readMandateEvents(
+  client: PublicClient,
+  mandateId: Hex,
+  fromBlock: bigint,
+  ctx: Omit<MandateEventContext, "revenueSwap">,
+): Promise<ChainEvent[]> {
+  const from = `0x${(fromBlock < JOB_MARKET_DEPLOY_BLOCK ? JOB_MARKET_DEPLOY_BLOCK : fromBlock).toString(16)}` as Hex;
+  const [mandateLogs, hookLogs] = await Promise.all([
+    client.request({
+      method: "eth_getLogs",
+      params: [{ address: jobhookContracts.jobMandates, topics: [null, mandateId], fromBlock: from, toBlock: "latest" }],
+    }),
+    client
+      .request({
+        method: "eth_getLogs",
+        params: [{ address: jobhookContracts.jobHook, topics: [null, null, null, mandateId], fromBlock: from, toBlock: "latest" }],
+      })
+      .catch(() => []),
+  ]);
+  const swaps = new Map<string, DecodedEvent>();
+  for (const log of hookLogs as RawLog[]) {
+    const d = decode(log);
+    if (d && log.transactionHash) swaps.set(`${d.eventName}:${log.transactionHash}`, d);
+  }
+  const logs = mandateLogs as RawLog[];
+  const blocks = await blockTimes(client, logs);
+  const out: ChainEvent[] = [];
+  for (const log of logs) {
+    const decoded = decode(log);
+    if (!decoded) continue;
+    const rev = swaps.get(`RevenueSwap:${log.transactionHash}`)?.args;
+    const d = describeMandateEvent(decoded, {
+      ...ctx,
+      revenueSwap: rev ? { tokensOut: rev.tokensOut as bigint, burned: rev.burned as bigint } : undefined,
+    });
+    if (!d) continue;
+    out.push({
+      ...d,
+      timestamp: blocks.get(log.blockNumber!) ?? 0,
+      txHash: log.transactionHash!,
+      blockNumber: BigInt(log.blockNumber!),
+      logIndex: Number(log.logIndex),
+    });
+  }
+  return out;
+}
+
+async function blockTimes(client: PublicClient, logs: RawLog[]): Promise<Map<string, number>> {
+  const blocks = new Map<string, number>();
+  await Promise.all(
+    [...new Set(logs.map((l) => l.blockNumber!))].map(async (n) => {
+      const b = await client.getBlock({ blockNumber: BigInt(n) });
+      blocks.set(n, Number(b.timestamp));
+    }),
+  );
+  return blocks;
 }
 
 /** Chain events and the agent's log, oldest first. Chain events win ties (they caused the agent's reaction). */

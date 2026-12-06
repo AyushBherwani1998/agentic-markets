@@ -3,8 +3,9 @@
 //
 // A JobHook v2 order (docs/design-v2.md) spends at most `amountIn` of one token and must
 // deliver an outcome: at least `minAmountOut` of a token (Balance: a swap on any venue) or of
-// vault value (VaultValue: a deposit into the best approved vault), before a deadline. So two
-// services can be hired today: limit-order swaps and yield. Stop-loss, DCA and rebalancing are
+// vault value (VaultValue: a deposit into the best vault, any ERC-4626 vault of the asset), before
+// a deadline. So two services can be hired today: limit-order swaps and yield. A yield agent that
+// lists a price per day can also be hired to manage the position over time (a JobMandates mandate). Stop-loss, DCA and rebalancing are
 // recognised but marked as not possible yet, with the reason.
 //
 // Pure module: no server or React imports, so it runs under node --test.
@@ -236,7 +237,7 @@ export function formatUsdc(units: bigint | string): string {
 export function describeDraft(d: DraftTerms) {
   const by = `within ${formatDuration(d.deadlineSeconds)}${d.defaultDeadline ? " (default)" : ""}`;
   if (d.outcome === 1) {
-    return `Deposit ${formatAmount(d.amountIn, d.tokenIn)} in the best approved vault, worth at least ${formatAmount(d.minAmountOut, d.tokenOut)} ${by}`;
+    return `Deposit ${formatAmount(d.amountIn, d.tokenIn)} in the best vault, worth at least ${formatAmount(d.minAmountOut, d.tokenOut)} ${by}`;
   }
   const price = `${Number(d.price).toLocaleString("en-US")} USDC per ETH or better`;
   return `Swap ${formatAmount(d.amountIn, d.tokenIn)} for at least ${formatAmount(d.minAmountOut, d.tokenOut)} (${price}) ${by}`;
@@ -286,6 +287,10 @@ export type BazaarAgent = AgentStatus & {
   disputesLost: number;
   /** Listed and in good standing on JobMarket: takes new orders. */
   active: boolean;
+  /** JobMandates price for managing a position over time, USDC base units per day ("0": not offered). */
+  mandateFeePerDay: string;
+  /** Mandate runs across all the agent's mandates. */
+  mandateRuns: number;
   /** The web app can call this agent's write routes (an API key is configured), so Hire works. */
   hireable: boolean;
 };

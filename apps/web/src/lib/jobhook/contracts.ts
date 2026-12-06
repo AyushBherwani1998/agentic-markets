@@ -41,6 +41,7 @@ const V2_DEFAULTS = {
   agentTokens: zeroAddress,
   jobHook: zeroAddress,
   jobMarketEnforcer: zeroAddress,
+  jobMandates: zeroAddress,
   /** Block the v2 JobMarket was deployed in: order and seller history is read from here. */
   deployBlock: 12277638n,
 } as const;
@@ -52,6 +53,7 @@ export const jobhookContracts = {
   agentTokens: addressOr(process.env.NEXT_PUBLIC_AGENT_TOKENS, V2_DEFAULTS.agentTokens),
   jobHook: addressOr(process.env.NEXT_PUBLIC_JOB_HOOK, V2_DEFAULTS.jobHook),
   jobMarketEnforcer: addressOr(process.env.NEXT_PUBLIC_JOB_MARKET_ENFORCER, V2_DEFAULTS.jobMarketEnforcer),
+  jobMandates: addressOr(process.env.NEXT_PUBLIC_JOB_MANDATES, V2_DEFAULTS.jobMandates),
 } as const;
 
 /** Block JobMarket was deployed in: order history is read from here. */
@@ -69,6 +71,7 @@ const ENV_NAME: Record<keyof typeof jobhookContracts, string> = {
   agentTokens: "NEXT_PUBLIC_AGENT_TOKENS",
   jobHook: "NEXT_PUBLIC_JOB_HOOK",
   jobMarketEnforcer: "NEXT_PUBLIC_JOB_MARKET_ENFORCER",
+  jobMandates: "NEXT_PUBLIC_JOB_MANDATES",
 };
 
 export class JobHookNotDeployedError extends Error {
@@ -85,6 +88,20 @@ export function requireDeployed(...names: (keyof typeof jobhookContracts)[]): vo
 }
 
 export const isDeployed = () => !isAddressEqual(jobhookContracts.jobMarket, zeroAddress);
+
+/** JobMandates (position management over time) is configured. */
+export const mandatesDeployed = () => !isAddressEqual(jobhookContracts.jobMandates, zeroAddress);
+
+/**
+ * ERC-4626 vaults the web app shows a buyer's position in: NEXT_PUBLIC_DEMO_VAULTS, comma-separated
+ * (the deployments JSON's DemoVaultA and DemoVaultB on Sepolia). Display only: on chain, any vault of
+ * the asset counts, and the enforcer measures the vaults each run calls.
+ */
+export const DEMO_VAULTS: Address[] = (process.env.NEXT_PUBLIC_DEMO_VAULTS ?? "")
+  .split(",")
+  .map((v) => v.trim())
+  .filter((v) => isAddress(v))
+  .map((v) => getAddress(v));
 
 // ---- ABIs ---------------------------------------------------------------------------------
 
@@ -135,7 +152,43 @@ export const jobHookAbi = parseAbi([
   "error PriceOffAverage(uint160 price, uint160 average)",
 ]);
 
-export const jobMarketEnforcerAbi = parseAbi(["function vaults() view returns (address[])"]);
+const MANDATE_TUPLE =
+  "(address buyer, uint64 start, uint64 ends, address executor, uint64 cancelledAt, address asset, uint32 minInterval, uint32 runs, uint8 status, uint128 cap, uint128 maxLoss, uint128 lossUsed, uint128 fee, uint128 feeCollected, uint64 lastRun, uint64 lastCollect, uint256 agentId, uint256 executorTokenId, bytes32 delegationHash)";
+
+/** JobMandates: a seller manages a buyer's position until a set end, for a prepaid fee per day. */
+export const jobMandatesAbi = parseAbi([
+  "function createMandate((uint256 agentId, address executor, uint256 executorTokenId, address asset, uint128 cap, uint128 maxLoss, uint64 ends, uint32 minInterval, bytes32 delegationHash, uint128 maxFee) p) returns (bytes32 mandateId)",
+  "function cancelMandate(bytes32 mandateId)",
+  "function collect(bytes32 mandateId)",
+  "function claim(address token)",
+  `function getMandate(bytes32 mandateId) view returns (${MANDATE_TUPLE})`,
+  "function mandateOf(address buyer, bytes32 delegationHash) view returns (bytes32)",
+  "function collectable(bytes32 mandateId) view returns (uint128)",
+  "function isActive(bytes32 mandateId) view returns (bool)",
+  "function quote(uint256 agentId, uint64 duration) view returns (uint256)",
+  "function feePerDay(uint256 agentId) view returns (uint128)",
+  "function agentRuns(uint256 agentId) view returns (uint256)",
+  "function claimable(address token, address account) view returns (uint256)",
+  "event MandatesListed(uint256 indexed agentId, uint128 feePerDay)",
+  "event MandateCreated(bytes32 indexed mandateId, uint256 indexed agentId, address indexed buyer, address executor, uint256 executorTokenId, address asset, uint128 cap, uint128 maxLoss, uint64 ends, uint32 minInterval, bytes32 delegationHash, uint128 fee)",
+  "event MandateRun(bytes32 indexed mandateId, uint256 indexed agentId, uint256 valueBefore, uint256 valueAfter, uint128 lossUsed, uint32 runs)",
+  "event MandateCancelled(bytes32 indexed mandateId, uint128 refund)",
+  "event FeeCollected(bytes32 indexed mandateId, uint256 indexed agentId, uint128 amount, uint256 boughtBack)",
+  "event Claimed(address indexed token, address indexed account, uint256 amount)",
+  "error NotOffered(uint256 agentId)",
+  "error SellerNotActive(uint256 agentId)",
+  "error InvalidMandate()",
+  "error ExecutorNotOwner()",
+  "error DelegationUsed()",
+  "error FeeAboveMax(uint256 fee, uint128 maxFee)",
+  "error NotActive(bytes32 mandateId)",
+  "error NotBuyer()",
+  "error NothingToCollect()",
+  "error NothingToClaim()",
+]);
+
+/** JobMandates.Status, by position. */
+export const MANDATE_STATUS = ["None", "Active", "Cancelled"] as const;
 
 export const demoVaultAbi = parseAbi([
   "function apyBps() view returns (uint16)",
@@ -248,7 +301,8 @@ export function frameworkEnforcers() {
 
 /**
  * The hire delegation, buyer → executor (docs/design-v2.md section 3):
- * JobMarketEnforcer (empty terms: ties it to the order, venue allowlist, measures and reports);
+ * JobMarketEnforcer (empty terms: ties it to the order, measures the result and reports it; any
+ * contract may be called, no ETH may be sent);
  * ERC20BalanceChange: at most `amountIn` of `tokenIn` leaves the buyer (0x01 ‖ token ‖ buyer ‖ amount);
  * Balance orders only: at least `minAmountOut` arrives, as ERC20BalanceChange (0x00 ‖ tokenOut ‖ buyer ‖ min)
  * or NativeBalanceChange for ETH (0x00 ‖ buyer ‖ min);
@@ -290,3 +344,57 @@ export function hireDelegation({
 /** True when the delegation carries the JobMarketEnforcer caveat (without it, a fill never reaches the market). */
 export const hasMarketCaveat = (d: Pick<OrderDelegation, "caveats">) =>
   d.caveats.some((c) => isAddress(c.enforcer) && isAddressEqual(c.enforcer, jobhookContracts.jobMarketEnforcer));
+
+// ---- the mandate delegation ---------------------------------------------------------------
+
+/** JobMarketEnforcer caveat terms for a mandate (an order's are empty). */
+export const MANDATE_ENFORCER_TERMS: Hex = "0x01";
+
+export type MandateDelegationTerms = {
+  /** ERC-20 the position is kept in (USDC for the demo vaults). */
+  asset: Address;
+  /** Most of `asset` one run may move out of the buyer's idle balance. */
+  cap: bigint;
+  /** Unix seconds: the mandate's end (createMandate's `ends`). */
+  ends: bigint;
+};
+
+/**
+ * The mandate delegation, buyer → executor, redeemable many times until `ends` or a cancel
+ * (packages/contracts/test/fork/JobFlowFork.t.sol, test_fork_mandateManagesThePositionOverTime):
+ * JobMarketEnforcer (terms 0x01: ties it to the mandate; each run's loss goes to its budget);
+ * ERC20BalanceChange: at most `cap` of `asset` leaves the buyer per run (0x01 ‖ asset ‖ buyer ‖ cap);
+ * Timestamp(0, ends); Redeemer(executor). No LimitedCalls.
+ */
+export function mandateDelegation({
+  buyer,
+  executor,
+  terms,
+  salt,
+}: {
+  buyer: Address;
+  executor: Address;
+  terms: MandateDelegationTerms;
+  salt: Hex;
+}): OrderDelegation {
+  requireDeployed("jobMarketEnforcer");
+  const e = frameworkEnforcers();
+  const caveat = (enforcer: Address, t: Hex) => ({ enforcer, terms: t, args: "0x" as Hex });
+  const caveats = [
+    caveat(jobhookContracts.jobMarketEnforcer, MANDATE_ENFORCER_TERMS),
+    caveat(e.erc20BalanceChange, encodePacked(["bool", "address", "address", "uint256"], [true, terms.asset, buyer, terms.cap])),
+    caveat(e.timestamp, encodePacked(["uint128", "uint128"], [0n, terms.ends])),
+    caveat(e.redeemer, encodePacked(["address"], [executor])),
+  ];
+  return { delegate: getAddress(executor), delegator: getAddress(buyer), authority: ROOT_AUTHORITY, caveats, salt, signature: "0x" };
+}
+
+/** True when the delegation carries the JobMarketEnforcer caveat with the mandate terms 0x01. */
+export const hasMandateCaveat = (d: Pick<OrderDelegation, "caveats">) =>
+  d.caveats.some(
+    (c) =>
+      isAddress(c.enforcer) &&
+      isAddressEqual(c.enforcer, jobhookContracts.jobMarketEnforcer) &&
+      typeof c.terms === "string" &&
+      c.terms.toLowerCase() === MANDATE_ENFORCER_TERMS,
+  );

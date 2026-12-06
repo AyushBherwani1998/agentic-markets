@@ -8,7 +8,8 @@ import type { OrderDelegation, OrderTerms } from "./contracts.ts";
 // deployment), so set it before the module loads. node --test runs each file in its own process.
 const ENFORCER = "0x93FeD7e641e27C7B62ceef89cEee42ccf3be893f";
 process.env.NEXT_PUBLIC_JOB_MARKET_ENFORCER = ENFORCER;
-const { hireDelegation, hasMarketCaveat, termsHash, requireDeployed, JobHookNotDeployedError, OUTCOME } = await import("./contracts.ts");
+const { hireDelegation, hasMarketCaveat, hasMandateCaveat, mandateDelegation, termsHash, requireDeployed, JobHookNotDeployedError, OUTCOME } =
+  await import("./contracts.ts");
 
 const BUYER = "0x00000000000000000000000000000000000000b1";
 const EXECUTOR = "0x00000000000000000000000000000000000000e1";
@@ -88,6 +89,51 @@ describe("hireDelegation (docs/design-v2.md section 3)", () => {
     const d = hireDelegation({ buyer: BUYER, executor: EXECUTOR, terms: terms(), salt: "0x07" });
     const signed = { ...d, signature: `0x${"11".repeat(65)}` as const };
     assert.equal(hashDelegation(JSON.parse(JSON.stringify(signed))), hashDelegation(signed));
+  });
+});
+
+describe("mandateDelegation (JobFlowFork.t.sol test_fork_mandateManagesThePositionOverTime)", () => {
+  const ENDS = 1_800_086_400n;
+  const mandate = () =>
+    mandateDelegation({ buyer: BUYER, executor: EXECUTOR, terms: { asset: USDC, cap: 100_000_000n, ends: ENDS }, salt: "0x07" });
+
+  it("delegates from the buyer to its executor at the root", () => {
+    const d = mandate();
+    assert.equal(d.delegate.toLowerCase(), EXECUTOR);
+    assert.equal(d.delegator.toLowerCase(), BUYER);
+    assert.equal(d.authority, `0x${"f".repeat(64)}`);
+    assert.equal(d.signature, "0x");
+  });
+
+  it("enforcer 0x01, per-run cap 0x01 ‖ asset ‖ buyer ‖ cap (73 bytes), Timestamp(0, ends), Redeemer; no LimitedCalls", () => {
+    const d = mandate();
+    assert.deepEqual(
+      d.caveats.map((c) => [c.enforcer, c.terms, c.args]),
+      [
+        [ENFORCER, "0x01", "0x"],
+        [ERC20_BALANCE_CHANGE, `0x01${hex(USDC)}${hex(BUYER)}${pad(100_000_000n)}`, "0x"],
+        [TIMESTAMP, `0x${"0".repeat(32)}${ENDS.toString(16).padStart(32, "0")}`, "0x"],
+        [REDEEMER, `0x${hex(EXECUTOR)}`, "0x"],
+      ],
+    );
+    assert.equal((d.caveats[1].terms.length - 2) / 2, 73);
+    assert.ok(!d.caveats.some((c) => c.enforcer === LIMITED_CALLS));
+  });
+
+  it("is told apart from an order delegation by the enforcer terms", () => {
+    const order = hireDelegation({ buyer: BUYER, executor: EXECUTOR, terms: terms(), salt: "0x07" });
+    assert.equal(hasMandateCaveat(mandate()), true);
+    assert.equal(hasMarketCaveat(mandate()), true);
+    assert.equal(hasMandateCaveat(order), false);
+    assert.equal(hasMandateCaveat({ caveats: [{ enforcer: ENFORCER, terms: "0x02", args: "0x" }] }), false);
+    assert.equal(hasMandateCaveat({ caveats: [{ enforcer: ERC20_BALANCE_CHANGE, terms: "0x01", args: "0x" }] }), false);
+  });
+
+  it("hashes the same after a JSON round trip, and differently from the order delegation", () => {
+    const signed = { ...mandate(), signature: `0x${"11".repeat(65)}` as const };
+    assert.equal(hashDelegation(JSON.parse(JSON.stringify(signed))), hashDelegation(signed));
+    const order = hireDelegation({ buyer: BUYER, executor: EXECUTOR, terms: terms(), salt: "0x07" });
+    assert.notEqual(hashDelegation(signed), hashDelegation(order));
   });
 });
 

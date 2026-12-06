@@ -255,8 +255,8 @@ export function Bazaar({ className = "" }: { className?: string }) {
           seller={hiring.name}
           draft={intent.draft}
           onClose={() => setHiring(null)}
-          onOpenAgent={(orderId) => {
-            openAgent(hiring.name, hiring.agentId, { tab: "chat", orderId });
+          onOpenAgent={({ orderId, mandateId }) => {
+            openAgent(hiring.name, hiring.agentId, mandateId ? { tab: "mandates", mandateId } : { tab: "chat", orderId });
             setHiring(null);
           }}
         />
@@ -283,7 +283,7 @@ function Understood({ intent, browsing }: { intent: Intent; browsing: boolean })
           <Term label={d.outcome === 1 ? "You deposit" : "You pay"} value={formatAmount(d.amountIn, d.tokenIn)} />
           <Term label={d.outcome === 1 ? "Vault value at least" : "You get at least"} value={formatAmount(d.minAmountOut, d.tokenOut)} />
           {d.outcome === 1 ? (
-            <Term label="Where" value="best approved vault" />
+            <Term label="Where" value="best vault (one-time or managed)" />
           ) : (
             <Term label="Price floor" value={`${Number(d.price).toLocaleString("en-US")} USDC/ETH`} />
           )}
@@ -363,6 +363,14 @@ function ResultCard({
                 {s}
               </span>
             ))}
+            {BigInt(agent.mandateFeePerDay) > 0n ? (
+              <span
+                className="border-2 border-[#1d1d1d] bg-[#c6f7c9] px-1.5 text-xs font-bold uppercase text-ink"
+                title={`Manages your position over time for ${formatUsdc(agent.mandateFeePerDay)} per day, prepaid; cancel any time for the unused part. ${agent.mandateRuns} run${agent.mandateRuns === 1 ? "" : "s"} so far.`}
+              >
+                manages · {formatUsdc(agent.mandateFeePerDay)}/day · {agent.mandateRuns} run{agent.mandateRuns === 1 ? "" : "s"}
+              </span>
+            ) : null}
           </span>
         </div>
       </div>

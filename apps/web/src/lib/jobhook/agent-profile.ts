@@ -5,6 +5,7 @@ import { getAddress, isAddressEqual, parseAbi, zeroAddress, type Address, type P
 import { chain } from "../chain.ts";
 import { ensEnv } from "../env.ts";
 import { isDeployed, jobhookContracts, jobMarketAbi } from "./contracts.ts";
+import { readMandateOffer, type MandateOffer } from "./mandates.ts";
 
 /** ERC-8004 IdentityRegistry v2.0.0 on Sepolia. */
 export const IDENTITY_REGISTRY: Address = "0x8004A818BFB912233c491871b3d84c89A494BD9e";
@@ -90,6 +91,8 @@ export type AgentProfile = {
     activeOrders: number;
     listed: boolean;
   } | null;
+  /** JobMandates: price per day for managing a position over time (0 = not offered) and runs so far. */
+  mandates: MandateOffer | null;
 };
 
 export async function readAgentProfile(client: PublicClient, name: string, agentId: bigint): Promise<AgentProfile> {
@@ -99,13 +102,14 @@ export async function readAgentProfile(client: PublicClient, name: string, agent
       .then((v) => v?.trim() || undefined)
       .catch(() => undefined);
   const id = { address: IDENTITY_REGISTRY, abi: identityAbi } as const;
-  const [owner, agentURI, link, seller, ...values] = await Promise.all([
+  const [owner, agentURI, link, seller, mandates, ...values] = await Promise.all([
     client.readContract({ ...id, functionName: "ownerOf", args: [agentId] }).catch(() => null),
     client.readContract({ ...id, functionName: "tokenURI", args: [agentId] }).catch(() => null),
     text(agentRegistrationKey(agentId)),
     isDeployed()
       ? client.readContract({ address: jobhookContracts.jobMarket, abi: jobMarketAbi, functionName: "getSeller", args: [agentId] }).catch(() => null)
       : Promise.resolve(null),
+    readMandateOffer(client, agentId).catch(() => null),
     ...PROFILE_RECORDS.map((k) => text(k)),
   ]);
   const registration = agentURI ? await readAgentURI(agentURI) : null;
@@ -139,5 +143,6 @@ export async function readAgentProfile(client: PublicClient, name: string, agent
           listed: seller.listed && !seller.delisted,
         }
       : null,
+    mandates,
   };
 }

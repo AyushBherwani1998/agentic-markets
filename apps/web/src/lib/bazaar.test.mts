@@ -112,7 +112,7 @@ describe("parseIntent: yield", () => {
     assert.equal(draft!.amountIn, 250n * USDC);
     assert.equal(draft!.minAmountOut, 249_750_000n);
     assert.equal(draft!.deadlineSeconds, 7200);
-    assert.match(describeDraft(draft!), /^Deposit 250 USDC in the best approved vault, worth at least 249.75 USDC within 2 hours$/);
+    assert.match(describeDraft(draft!), /^Deposit 250 USDC in the best vault, worth at least 249.75 USDC within 2 hours$/);
   });
 
   it("asks for a USDC amount", () => {
@@ -188,6 +188,8 @@ describe("agents", () => {
     disputesLost: 0,
     active: true,
     hireable: true,
+    mandateFeePerDay: "0",
+    mandateRuns: 0,
     ...over,
   });
 

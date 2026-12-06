@@ -8,6 +8,7 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/Tile";
 import { useAgentToken } from "@/hooks/useAgentToken";
+import { useBuyerMandates, useMandateActions, useMandateClaimable, useMandateTimeline } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders, useClaimable } from "@/hooks/useBuyerOrders";
 import { useExecutorState, useOrderActions, useOrderTimeline } from "@/hooks/useOrderActivity";
 import { useSellerActivity } from "@/hooks/useSellerActivity";
@@ -17,6 +18,7 @@ import type { TimelineItem } from "@/lib/jobhook/activity";
 import { IDENTITY_REGISTRY, readAgentProfile } from "@/lib/jobhook/agent-profile";
 import { formatTokens, formatUsd } from "@/lib/jobhook/agent-token";
 import { focusOrder, PROGRESS, progressIndex, timeLeft } from "@/lib/jobhook/buddy";
+import { earnedFee, focusMandate, nextRunAt, type MandateView } from "@/lib/jobhook/mandates";
 import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { useDesktopWindows, useFocusOnOpen, type AgentTab, type AgentWin } from "./windows";
@@ -24,6 +26,7 @@ import { useDesktopWindows, useFocusOnOpen, type AgentTab, type AgentWin } from 
 const TABS: { id: AgentTab; label: string }[] = [
   { id: "chat", label: "Chat" },
   { id: "orders", label: "Orders" },
+  { id: "mandates", label: "Mandates" },
   { id: "profile", label: "Profile" },
   { id: "activity", label: "Activity" },
 ];
@@ -78,8 +81,13 @@ export function AgentWindow({
   const orders = useBuyerOrders(smartAccount?.address);
   const mine = (orders.data ?? []).filter((o) => o.seller.toLowerCase() === win.seller.toLowerCase());
   const order = mine.find((o) => o.orderId === win.orderId) ?? focusOrder(mine);
+  const mandates = useBuyerMandates(smartAccount?.address);
+  const myMandates = (mandates.data ?? []).filter((m) => m.seller.toLowerCase() === win.seller.toLowerCase());
+  const mandate = myMandates.find((m) => m.mandateId === win.mandateId) ?? focusMandate(myMandates);
   const setTab = (tab: AgentTab) => update(win.id, { tab });
   const pickOrder = (orderId: Hex) => update(win.id, { orderId, tab: "chat" });
+  const pickMandate = (mandateId: Hex) => update(win.id, { mandateId });
+  const onMandates = win.tab === "mandates";
 
   return (
     <section
@@ -121,7 +129,7 @@ export function AgentWindow({
         </button>
       </div>
 
-      <Header seller={win.seller} order={order} buyerLabel={buyerLabel} />
+      <Header seller={win.seller} order={order} mandate={mandate} buyerLabel={buyerLabel} />
 
       <div role="tablist" aria-label={`${win.seller} views`} className="flex gap-1 overflow-x-auto px-3">
         {TABS.map((t) => {
@@ -139,6 +147,7 @@ export function AgentWindow({
             >
               {t.label}
               {t.id === "orders" && mine.length ? ` (${mine.length})` : ""}
+              {t.id === "mandates" && myMandates.length ? ` (${myMandates.length})` : ""}
             </button>
           );
         })}
@@ -153,11 +162,15 @@ export function AgentWindow({
               <Empty>
                 {orders.isPending
                   ? "Loading your orders…"
-                  : `You haven't hired ${win.seller} yet. Describe an order in the Bazaar and press Hire.`}
+                  : myMandates.length
+                    ? `No one-time orders with ${win.seller}. It manages your position: see the Mandates tab.`
+                    : `You haven't hired ${win.seller} yet. Describe an order in the Bazaar and press Hire.`}
               </Empty>
             )
           ) : win.tab === "orders" ? (
             <OrdersPanel orders={mine} selected={order?.orderId} onPick={pickOrder} />
+          ) : onMandates ? (
+            <MandatesPanel mandates={myMandates} selected={mandate} loading={mandates.isPending && Boolean(smartAccount)} onPick={pickMandate} />
           ) : win.tab === "profile" ? (
             <ProfilePanel seller={win.seller} agentId={win.agentId} />
           ) : (
@@ -167,7 +180,9 @@ export function AgentWindow({
         {order && (win.tab === "chat" || win.tab === "orders") ? <Sidebar order={order} /> : null}
       </div>
 
-      {order ? (
+      {onMandates && mandate ? (
+        <MandateActions mandate={mandate} smartAccount={smartAccount} />
+      ) : order && !onMandates ? (
         <OrderActions order={order} orders={mine} smartAccount={smartAccount} buyerLabel={buyerLabel} />
       ) : (
         <div className="mt-3 flex justify-end gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
@@ -178,8 +193,19 @@ export function AgentWindow({
   );
 }
 
-function Header({ seller, order, buyerLabel }: { seller: string; order?: OrderView; buyerLabel?: string }) {
-  const executor = useExecutorState(order, buyerLabel).data;
+function Header({
+  seller,
+  order,
+  mandate,
+  buyerLabel,
+}: {
+  seller: string;
+  order?: OrderView;
+  mandate?: MandateView;
+  buyerLabel?: string;
+}) {
+  const target = order ?? (mandate ? { ...mandate, orderId: mandate.mandateId } : undefined);
+  const executor = useExecutorState(target, buyerLabel).data;
   return (
     <div className="flex flex-wrap items-center gap-3 px-3 pt-3 pb-2">
       <span className="shadow-[3px_3px_0_#1d1d1d]">
@@ -187,10 +213,10 @@ function Header({ seller, order, buyerLabel }: { seller: string; order?: OrderVi
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <strong className="text-xl break-all">{seller}</strong>
-        {order ? (
+        {target ? (
           <span className="text-sm text-ink-soft">
             Your executor{" "}
-            <span className="font-mono text-lg text-ink">{executor?.name ?? shortAddress(order.executor)}</span>
+            <span className="font-mono text-lg text-ink">{executor?.name ?? shortAddress(target.executor)}</span>
             {executor ? (executor.live ? " · live" : " · revoked") : ""}
           </span>
         ) : (
@@ -591,6 +617,201 @@ function Point({ children, bad = false }: { children: ReactNode; bad?: boolean }
   );
 }
 
+/* ---------------- Mandates: position management over time ---------------- */
+
+const MANDATE_TONE: Record<MandateView["status"], { label: string; tone: string }> = {
+  Active: { label: "Managing", tone: "bg-[#fff1b8]" },
+  Ended: { label: "Ended", tone: "bg-[#c6f7c9]" },
+  Cancelled: { label: "Cancelled", tone: "bg-[#eeeeee]" },
+};
+
+function MandatesPanel({
+  mandates,
+  selected,
+  loading,
+  onPick,
+}: {
+  mandates: MandateView[];
+  selected?: MandateView;
+  loading: boolean;
+  onPick: (id: Hex) => void;
+}) {
+  if (!mandates.length) {
+    return (
+      <Empty>
+        {loading
+          ? "Loading your mandates…"
+          : "No mandates with this agent. For a yield request, pick \"Manage over time\" when you hire it."}
+      </Empty>
+    );
+  }
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {mandates.length > 1 ? (
+        <ul className="m-0 flex max-h-40 list-none flex-col overflow-auto border-b-2 border-[#e3e0d2] p-0">
+          {mandates.map((m) => {
+            const s = MANDATE_TONE[m.status];
+            return (
+              <li key={m.mandateId}>
+                <button
+                  type="button"
+                  onClick={() => onPick(m.mandateId)}
+                  className={`flex min-h-11 w-full flex-wrap items-center gap-3 border-b border-[#e3e0d2] px-3 py-1.5 text-left text-sm text-ink hover:bg-[#f4f2e8] ${
+                    m.mandateId === selected?.mandateId ? "bg-[#dbe6fb]" : ""
+                  }`}
+                >
+                  <span className={`border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
+                  <span className="flex-1 font-mono text-lg">
+                    ≤ {formatAmount(m.cap, m.asset)} per run · {m.runs} run{m.runs === 1 ? "" : "s"}
+                  </span>
+                  <span className="text-ink-soft">{m.status === "Active" ? timeLeft(m.ends) : `ended ${time(m.cancelledAt || m.ends)}`}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {selected ? <MandateDetail mandate={selected} /> : null}
+    </div>
+  );
+}
+
+function MandateDetail({ mandate: m }: { mandate: MandateView }) {
+  const timeline = useMandateTimeline(m);
+  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  useEffect(() => {
+    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 15_000);
+    return () => clearInterval(t);
+  }, []);
+  const s = MANDATE_TONE[m.status];
+  const earned = earnedFee(m, now);
+  const next = nextRunAt(m, now);
+  const lossPct = m.maxLoss ? Math.min(100, Number((m.lossUsed * 100n) / m.maxLoss)) : m.lossUsed ? 100 : 0;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+      <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#e3e0d2] px-3 py-2 text-sm text-ink">
+        Mandate <span className="font-mono text-lg">{m.mandateId.slice(0, 10)}…</span> · manages up to {formatAmount(m.cap, m.asset)} per run
+        <span className={`ml-auto border-2 border-[#1d1d1d] px-1.5 text-xs font-bold ${s.tone}`}>{s.label}</span>
+      </div>
+      <dl className="m-0 grid grid-cols-2 gap-2 p-3 sm:grid-cols-4">
+        <Stat label="runs" value={String(m.runs)} hint={next === null ? "no more runs" : next <= now ? "may run now" : `next run ${time(next)}`} />
+        <Stat
+          label="loss budget used"
+          value={`${formatAmount(m.lossUsed, m.asset)} / ${formatAmount(m.maxLoss, m.asset)}`}
+          hint={`${lossPct}% of the whole mandate's budget`}
+        />
+        <Stat
+          label={m.status === "Active" ? "ends" : m.status === "Cancelled" ? "cancelled" : "ended"}
+          value={time(m.cancelledAt || m.ends)}
+          hint={m.status === "Active" ? timeLeft(m.ends, now) : undefined}
+        />
+        <Stat
+          label={m.status === "Cancelled" ? "fee earned (rest refunded)" : "fee earned / prepaid"}
+          value={m.status === "Cancelled" ? formatUsdc(m.fee) : `${formatUsdc(earned)} / ${formatUsdc(m.fee)}`}
+          hint={`${formatUsdc(m.feeCollected)} paid out${m.collectable ? `, ${formatUsdc(m.collectable)} ready to collect` : ""}`}
+        />
+      </dl>
+      <p className="m-0 px-3 text-xs leading-4 text-ink-soft">
+        Each run may move at most {formatAmount(m.cap, m.asset)} out of your account, at most once every{" "}
+        {m.minInterval >= 3600 ? `${m.minInterval / 3600} h` : `${Math.max(1, Math.round(m.minInterval / 60))} min`}. Any drop in your
+        total value is charged to the loss budget; a run that would exceed it reverts.
+        {m.status === "Cancelled" ? " The unused fee was credited back to you." : ""}
+      </p>
+      <div className="flex-1 p-3" aria-live="polite">
+        {timeline.isPending ? (
+          <p className="m-0 text-sm text-ink-soft">Loading the mandate&apos;s history…</p>
+        ) : timeline.items.length === 0 ? (
+          <p className="m-0 text-sm text-ink-soft">No activity yet.</p>
+        ) : (
+          <ol className="m-0 flex list-none flex-col gap-1.5 p-0">
+            {timeline.items.map((item, i) => (
+              <TimelineRow key={`${item.source}-${i}`} item={item} />
+            ))}
+          </ol>
+        )}
+        {timeline.isError ? <p className="m-0 mt-2 text-xs text-ink-soft">Couldn&apos;t read on-chain events; retrying.</p> : null}
+      </div>
+      <p className="m-0 border-t-2 border-[#e3e0d2] px-3 py-1.5 text-xs leading-4 text-ink-soft">
+        On-chain lines are JobMandates and JobHook events. Agent lines are signed by {m.seller}.{" "}
+        <a href={etherscanTx(m.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
+          Mandate tx
+        </a>
+      </p>
+    </div>
+  );
+}
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5 border-2 border-[#7f9db9] bg-white px-2 py-1.5">
+      <dd className="m-0 truncate font-mono text-lg leading-6 text-ink" title={value}>
+        {value}
+      </dd>
+      <dt className="order-first text-xs text-ink-soft">{label}</dt>
+      {hint ? <span className="text-xs text-ink-soft">{hint}</span> : null}
+    </div>
+  );
+}
+
+const MANDATE_ACTION_TEXT = {
+  cancel: { pending: "Cancelling the mandate…", done: "Mandate cancelled: the agent can't act anymore. The unused fee was credited back: press Claim." },
+  collect: { pending: "Collecting the earned fee: it buys the agent's token…", done: "Earned fee collected: it bought the agent's token (30% burned)." },
+  claim: { pending: "Withdrawing your refund…", done: "Refund withdrawn to your account." },
+} as const;
+
+function MandateActions({ mandate, smartAccount }: { mandate: MandateView; smartAccount?: BuyerSmartAccount }) {
+  const actions = useMandateActions(smartAccount, mandate);
+  const claimable = useMandateClaimable(smartAccount?.address).data ?? 0n;
+  const busy = actions.isPending;
+  const canCancel = mandate.status === "Active";
+  return (
+    <>
+      <div className="flex flex-col gap-2 px-3 pt-3">
+        {busy && actions.variables ? (
+          <p role="status" className="m-0 border-2 border-[#7f9db9] bg-white p-2 text-sm">
+            {MANDATE_ACTION_TEXT[actions.variables.kind].pending}{" "}
+            <span className="text-ink-soft">(usually 15–30 seconds while the transaction is included)</span>
+          </p>
+        ) : null}
+        {actions.isSuccess && actions.variables ? (
+          <p role="status" className="m-0 border-2 border-go bg-[#e9f9ea] p-2 text-sm">
+            {MANDATE_ACTION_TEXT[actions.variables.kind].done}{" "}
+            <a href={etherscanTx(actions.data.transactionHash)} target="_blank" rel="noopener noreferrer" className="underline">
+              tx
+            </a>
+          </p>
+        ) : null}
+        {actions.isError ? (
+          <p role="alert" className="m-0 border-2 border-bar bg-white p-2 text-sm break-words">
+            {(actions.error as Error).message}
+          </p>
+        ) : null}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-2 border-t-2 border-[#c9c5b2] px-3 py-3">
+        <Button
+          disabled={busy || !canCancel}
+          onClick={() => actions.mutate({ kind: "cancel" })}
+          title={canCancel ? "Stops the agent now; the unused fee is credited back" : "The mandate is over"}
+        >
+          Cancel mandate
+        </Button>
+        <Button
+          disabled={busy || mandate.collectable === 0n}
+          onClick={() => actions.mutate({ kind: "collect" })}
+          title="Anyone may do this: the fee earned so far buys the agent's token"
+        >
+          Collect {mandate.collectable ? formatUsdc(mandate.collectable) : "fee"}
+        </Button>
+        {claimable > 0n ? (
+          <Button variant="go" disabled={busy} onClick={() => actions.mutate({ kind: "claim" })} title="Unused fees JobMandates credited to you">
+            Claim {formatUsdc(claimable)}
+          </Button>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
 /* ---------------- Profile: plain first, Advanced folded ---------------- */
 
 function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) {
@@ -629,6 +850,13 @@ function ProfilePanel({ seller, agentId }: { seller: string; agentId: bigint }) 
           <Big value={String(p.market.disputesLost)} label="disputes lost" />
           <Big value={String(p.market.activeOrders)} label="open orders" />
           <Big value={p.market.listed ? "Yes" : "No"} label="taking orders" />
+        </div>
+      ) : null}
+
+      {p.mandates ? (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Big value={p.mandates.feePerDay ? formatUsdc(p.mandates.feePerDay) : "not offered"} label="per day to manage your position over time" />
+          <Big value={p.mandates.runs.toString()} label="mandate runs, all buyers" />
         </div>
       ) : null}
 

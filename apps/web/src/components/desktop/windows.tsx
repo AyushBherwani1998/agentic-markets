@@ -3,7 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Hex } from "viem";
 
-export type AgentTab = "chat" | "orders" | "profile" | "activity";
+export type AgentTab = "chat" | "orders" | "mandates" | "profile" | "activity";
 
 /** One open agent window on the desktop. */
 export type AgentWin = {
@@ -13,6 +13,8 @@ export type AgentWin = {
   tab: AgentTab;
   /** The order the Chat tab shows; the agent's most relevant order when unset. */
   orderId?: Hex;
+  /** The mandate the Mandates tab shows; the most relevant one when unset. */
+  mandateId?: Hex;
   minimized: boolean;
 };
 
@@ -20,8 +22,8 @@ type Api = {
   windows: AgentWin[];
   /** Back to front: the last id is the focused window. */
   stack: string[];
-  openAgent: (seller: string, agentId: bigint, opts?: { tab?: AgentTab; orderId?: Hex }) => void;
-  update: (id: string, patch: Partial<Pick<AgentWin, "tab" | "orderId">>) => void;
+  openAgent: (seller: string, agentId: bigint, opts?: { tab?: AgentTab; orderId?: Hex; mandateId?: Hex }) => void;
+  update: (id: string, patch: Partial<Pick<AgentWin, "tab" | "orderId" | "mandateId">>) => void;
   focus: (id: string) => void;
   close: (id: string) => void;
   /** Taskbar click: restore and focus, or minimize when it's already in front. */
@@ -49,10 +51,21 @@ export function DesktopWindowsProvider({ children }: { children: ReactNode }) {
         const existing = ws.find((w) => w.id === id);
         if (existing) {
           return ws.map((w) =>
-            w.id === id ? { ...w, minimized: false, tab: opts?.tab ?? w.tab, orderId: opts?.orderId ?? w.orderId } : w,
+            w.id === id
+              ? {
+                  ...w,
+                  minimized: false,
+                  tab: opts?.tab ?? w.tab,
+                  orderId: opts?.orderId ?? w.orderId,
+                  mandateId: opts?.mandateId ?? w.mandateId,
+                }
+              : w,
           );
         }
-        return [...ws, { id, seller, agentId, tab: opts?.tab ?? "chat", orderId: opts?.orderId, minimized: false }];
+        return [
+          ...ws,
+          { id, seller, agentId, tab: opts?.tab ?? "chat", orderId: opts?.orderId, mandateId: opts?.mandateId, minimized: false },
+        ];
       });
       toFront(id);
     },

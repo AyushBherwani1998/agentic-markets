@@ -3,11 +3,13 @@ import { parseHealth, type AgentStatus, type BazaarAgent } from "@/lib/bazaar";
 import { agentDescription, agentEndpoint, agentKey, serverClient } from "@/lib/jobhook/agent-endpoints";
 import { readAgentToken } from "@/lib/jobhook/agent-token";
 import { JobHookNotDeployedError } from "@/lib/jobhook/contracts";
+import { readMandateOffer } from "@/lib/jobhook/mandates";
 import { readSellers } from "@/lib/jobhook/sellers";
 
 // GET /api/bazaar: every seller on JobMarket, read from the chain (SellerRegistered + getSeller),
 // with its agent token (pool price, JobHook revenue stats), its ENS description and its agent's
-// live /health (which also advertises its services: ["swap"], ["yield"]; missing = ["swap"]). No hard-coded list: a seller appears
+// live /health (which also advertises its services: ["swap"], ["yield"]; missing = ["swap"]), and
+// its JobMandates offer (price per day, runs). No hard-coded list: a seller appears
 // once it registers. The agent's URL is its ENS agent-endpoint[api] record, or a
 // SELLER_AGENT_URLS override. Cached per instance for 30 s.
 
@@ -33,10 +35,11 @@ async function load(): Promise<BazaarAgent[]> {
       .filter((s) => s.listed && !s.delisted)
       .map(async (s): Promise<BazaarAgent> => {
         const url = await agentEndpoint(s.name);
-        const [h, description, token] = await Promise.all([
+        const [h, description, token, offer] = await Promise.all([
           health(s.name, url),
           agentDescription(s.name),
           readAgentToken(serverClient(), s.agentId).catch(() => null),
+          readMandateOffer(serverClient(), s.agentId).catch(() => null),
         ]);
         const { services, ...status } = h;
         return {
@@ -52,6 +55,8 @@ async function load(): Promise<BazaarAgent[]> {
           disputesLost: s.disputesLost,
           active: s.active,
           hireable: Boolean(url && agentKey(s.name)),
+          mandateFeePerDay: (offer?.feePerDay ?? 0n).toString(),
+          mandateRuns: Number(offer?.runs ?? 0n),
         };
       }),
   );

@@ -8,7 +8,9 @@
 //
 // Env: FORK_RPC (default http://127.0.0.1:8546) and the v2 addresses as NEXT_PUBLIC_JOB_MARKET,
 // NEXT_PUBLIC_AGENT_TOKENS, NEXT_PUBLIC_JOB_HOOK, NEXT_PUBLIC_JOB_MARKET_ENFORCER,
-// JOB_SWAP_ADAPTER (defaults: the shared fork deployment).
+// JOB_SWAP_ADAPTER (defaults: the shared fork deployment). For the mandate part also
+// NEXT_PUBLIC_JOB_MANDATES and NEXT_PUBLIC_DEMO_VAULTS (DemoVaultA,DemoVaultB); it is skipped
+// without them.
 //
 // Steps (the agent's /spawn is replaced by impersonating the seller on the fork):
 //   0. fairfill.eth onboards on the v2 market if it hasn't: registerSeller (resolver and executor
@@ -22,6 +24,14 @@
 //   5. the executor redeems the delegation: [USDC.approve(adapter), adapter.swapExactIn] on a real
 //      Sepolia native ETH/USDC pool; the order is Filled and the buyer got ETH;
 //   6. after the challenge window, settle: the fee buys the agent token (JobHook.stats).
+// Then a mandate (JobMandates), with the same buyer and executor:
+//   7. the seller lists mandates (listMandates) if it hasn't;
+//   8. the buyer signs mandateDelegation() and calls createMandate (fee from JobMandates.quote);
+//   9. the attach route's mandate checks pass;
+//  10. the executor redeems the same delegation twice, a minute apart: deposit into DemoVaultA,
+//      then move everything to DemoVaultB; a run over the cap reverts;
+//  11. the web readers (readBuyerMandates, readMandateEvents) see it; collect buys the agent
+//      token; the buyer cancels and claims the unused fee.
 
 import { contracts, ExecutionMode, Implementation, toMetaMaskSmartAccount } from "@metamask/smart-accounts-kit";
 import { hashDelegation } from "@metamask/smart-accounts-kit/utils";
@@ -59,6 +69,8 @@ const { readOrderEvents } = await import("../src/lib/jobhook/activity.ts");
 const { readBuyerOrders, readClaimable } = await import("../src/lib/jobhook/orders.ts");
 const { readSellers } = await import("../src/lib/jobhook/sellers.ts");
 const { TOKENS } = await import("../src/lib/bazaar.ts");
+const M = await import("../src/lib/jobhook/mandates.ts");
+const { readMandateEvents } = await import("../src/lib/jobhook/activity.ts");
 const { jobhookContracts: J, jobMarketAbi, ORDER_STATUS, OUTCOME } = C;
 
 const SELLER = "fairfill.eth";
@@ -311,6 +323,192 @@ async function main() {
   check("timeline: created, filled, settled", events.map((e) => e.kind).join(",") === "created,filled,settled");
   check("claimable is zero (nothing refunded)", (await readClaimable(client, buyer.address)) === 0n);
   console.log("\nv2 hire flow OK on the Sepolia fork.");
+
+  if (!C.mandatesDeployed() || C.DEMO_VAULTS.length < 2) {
+    console.log("\n(mandate part skipped: set NEXT_PUBLIC_JOB_MANDATES and NEXT_PUBLIC_DEMO_VAULTS=<vaultA>,<vaultB>)");
+    return;
+  }
+  await mandateFlow({ buyer, executor, tokenId, owner: owner.address });
+}
+
+const MANDATE_FEE_PER_DAY = 2_400_000n; // 2.40 USDC a day
+const listMandatesAbi = parseAbi(["function listMandates(uint128 fee)"]);
+const vaultAbi = parseAbi([
+  "function deposit(uint256 assets, address receiver) returns (uint256)",
+  "function redeem(uint256 shares, address receiver, address owner) returns (uint256)",
+  "function previewRedeem(uint256 shares) view returns (uint256)",
+  "function balanceOf(address account) view returns (uint256)",
+]);
+
+async function mandateFlow({
+  buyer,
+  executor,
+  tokenId,
+  owner,
+}: {
+  buyer: Awaited<ReturnType<typeof toMetaMaskSmartAccount<Implementation.Hybrid>>>;
+  executor: Address;
+  tokenId: bigint;
+  owner: Address;
+}) {
+  const mandates = { address: J.jobMandates, abi: C.jobMandatesAbi } as const;
+  const [vaultA, vaultB] = C.DEMO_VAULTS;
+
+  step("mandates: the seller lists them at 2.40 USDC a day (listMandates) if it hasn't");
+  if ((await client.readContract({ ...mandates, functionName: "feePerDay", args: [AGENT_ID] })) !== MANDATE_FEE_PER_DAY) {
+    await sendAs(SELLER_ACCOUNT, J.jobMandates, encodeFunctionData({ abi: listMandatesAbi, functionName: "listMandates", args: [MANDATE_FEE_PER_DAY] }));
+  }
+  const offer = await M.readMandateOffer(client, AGENT_ID);
+  check("readMandateOffer: feePerDay", offer?.feePerDay === MANDATE_FEE_PER_DAY);
+  const runsBefore = offer!.runs;
+
+  step("mandate terms from the hire form: manage 10 USDC for 1 day, max loss 0.05 USDC, a run a minute at most");
+  await setUsdc(buyer.address, 50_000_000n);
+  const parsed = M.parseMandateForm({ amount: "10", maxLoss: "0.05", durationSeconds: 86400, intervalSeconds: 60 });
+  if (!parsed.draft) throw new Error(parsed.error);
+  const draft = parsed.draft;
+  const ends = M.mandateEnds(draft, (await client.getBlock()).timestamp);
+  const maxFee = await client.readContract({
+    ...mandates,
+    functionName: "quote",
+    args: [AGENT_ID, BigInt(draft.durationSeconds + M.MANDATE_START_BUFFER)],
+  });
+  check("quote = feePerDay × (duration + buffer) / 1 day", maxFee === M.quoteMandateFee(MANDATE_FEE_PER_DAY, draft.durationSeconds + M.MANDATE_START_BUFFER));
+
+  step("sign: the web app's mandateDelegation (buyer → executor), signed through the kit");
+  const unsigned = C.mandateDelegation({
+    buyer: buyer.address,
+    executor,
+    terms: { asset: draft.asset.address, cap: draft.cap, ends },
+    salt: toHex(crypto.getRandomValues(new Uint8Array(32))),
+  });
+  const { delegate, delegator, authority, caveats, salt } = unsigned;
+  const signature = await buyer.signDelegation({ delegation: { delegate, delegator, authority, caveats, salt } });
+  const delegation = { ...unsigned, signature };
+  const delegationHash = hashDelegation(delegation);
+  const onChainHash = await client.readContract({
+    address: DELEGATION_MANAGER,
+    abi: parseAbi([
+      "function getDelegationHash((address delegate, address delegator, bytes32 authority, (address enforcer, bytes terms, bytes args)[] caveats, uint256 salt, bytes signature) delegation) pure returns (bytes32)",
+    ]),
+    functionName: "getDelegationHash",
+    args: [{ ...delegation, salt: BigInt(delegation.salt) }],
+  });
+  check("hashDelegation = DelegationManager.getDelegationHash", onChainHash === delegationHash);
+
+  step("mandate: the buyer approves the fee and calls createMandate (one userOp in the web app)");
+  await sendAs(buyer.address, USDC, approve(J.jobMandates, maxFee));
+  const receipt = await sendAs(
+    buyer.address,
+    J.jobMandates,
+    encodeFunctionData({
+      abi: C.jobMandatesAbi,
+      functionName: "createMandate",
+      args: [
+        {
+          agentId: AGENT_ID,
+          executor,
+          executorTokenId: tokenId,
+          asset: draft.asset.address,
+          cap: draft.cap,
+          maxLoss: draft.maxLoss,
+          ends,
+          minInterval: draft.minInterval,
+          delegationHash,
+          maxFee,
+        },
+      ],
+    }),
+  );
+  const created = parseEventLogs({ abi: C.jobMandatesAbi, eventName: "MandateCreated", logs: receipt.logs })[0];
+  const mandateId = created.args.mandateId;
+  console.log(`  mandate ${mandateId}, fee prepaid ${created.args.fee} (max ${maxFee})`);
+  check("fee at most maxFee", created.args.fee <= maxFee && created.args.fee > 0n);
+
+  step("attach checks (as /api/hire/attach kind: mandate)");
+  const m = await client.readContract({ ...mandates, functionName: "getMandate", args: [mandateId] });
+  check("mandateOf(buyer, hash) = mandateId", (await client.readContract({ ...mandates, functionName: "mandateOf", args: [buyer.address, delegationHash] })) === mandateId);
+  check("mandate is active", await client.readContract({ ...mandates, functionName: "isActive", args: [mandateId] }));
+  check("delegation from the mandate's buyer, to its executor", isAddressEqual(delegation.delegator, m.buyer) && isAddressEqual(delegation.delegate, m.executor));
+  check("JobMarketEnforcer caveat with terms 0x01", C.hasMandateCaveat(delegation));
+  check("JSON round trip keeps the hash", hashDelegation(JSON.parse(JSON.stringify(delegation))) === delegationHash);
+
+  const redeemAs = (calls: { target: Address; callData: Hex }[]) =>
+    sendAs(
+      executor,
+      DELEGATION_MANAGER,
+      contracts.DelegationManager.encode.redeemDelegations({
+        delegations: [[delegation]],
+        modes: [ExecutionMode.BatchDefault],
+        executions: [calls.map((c) => ({ ...c, value: 0n }))],
+      }),
+    );
+  const deposit = (vault: Address, amount: bigint) => [
+    { target: USDC, callData: approve(vault, amount) },
+    { target: vault, callData: encodeFunctionData({ abi: vaultAbi, functionName: "deposit", args: [amount, buyer.address] }) },
+  ];
+
+  step(`run 1: the executor deposits ${draft.cap} USDC units into DemoVaultA ${vaultA}`);
+  const run1 = await redeemAs(deposit(vaultA, draft.cap));
+  const r1 = parseEventLogs({ abi: C.jobMandatesAbi, eventName: "MandateRun", logs: run1.logs })[0];
+  console.log(`  value ${r1.args.valueBefore} → ${r1.args.valueAfter}, loss used ${r1.args.lossUsed}`);
+  check("MandateRun #1", r1.args.runs === 1 && r1.args.mandateId === mandateId);
+
+  step("run 2, a minute later: move everything from DemoVaultA to DemoVaultB (any vault works)");
+  await test.increaseTime({ seconds: 61 });
+  await test.mine({ blocks: 1 });
+  const shares = await client.readContract({ address: vaultA, abi: vaultAbi, functionName: "balanceOf", args: [buyer.address] });
+  const assets = await client.readContract({ address: vaultA, abi: vaultAbi, functionName: "previewRedeem", args: [shares] });
+  const run2 = await redeemAs([
+    { target: vaultA, callData: encodeFunctionData({ abi: vaultAbi, functionName: "redeem", args: [shares, buyer.address, buyer.address] }) },
+    ...deposit(vaultB, assets),
+  ]);
+  const r2 = parseEventLogs({ abi: C.jobMandatesAbi, eventName: "MandateRun", logs: run2.logs })[0];
+  console.log(`  value ${r2.args.valueBefore} → ${r2.args.valueAfter}, loss used ${r2.args.lossUsed}`);
+  check("MandateRun #2", r2.args.runs === 2);
+
+  step("a run over the per-run cap reverts (the framework's ERC20BalanceChange caveat)");
+  await test.increaseTime({ seconds: 61 });
+  await test.mine({ blocks: 1 });
+  const over = await redeemAs(deposit(vaultA, draft.cap + 1n)).then(
+    () => false,
+    () => true,
+  );
+  check("over-cap run reverted", over);
+
+  step("web readers on the mandate");
+  const views = await M.readBuyerMandates(client, buyer.address);
+  const view = views.find((v) => v.mandateId === mandateId);
+  check("readBuyerMandates: Active, 2 runs, the seller's name", view?.status === "Active" && view.runs === 2 && view.seller === SELLER);
+  const offerAfter = await M.readMandateOffer(client, AGENT_ID);
+  check("agentRuns + 2", offerAfter!.runs === runsBefore + 2n);
+
+  step("collect: an hour later anyone collects the earned fee; it buys the agent token");
+  await test.increaseTime({ seconds: 3601 });
+  await test.mine({ blocks: 1 });
+  const collectable = await client.readContract({ ...mandates, functionName: "collectable", args: [mandateId] });
+  const collectReceipt = await sendAs(owner, J.jobMandates, encodeFunctionData({ abi: C.jobMandatesAbi, functionName: "collect", args: [mandateId] }));
+  const fc = parseEventLogs({ abi: C.jobMandatesAbi, eventName: "FeeCollected", logs: collectReceipt.logs })[0];
+  console.log(`  collected ${fc.args.amount} (expected about ${collectable}), bought back ${fc.args.boughtBack}`);
+  check("FeeCollected bought the agent token", fc.args.amount > 0n && fc.args.boughtBack > 0n);
+
+  step("cancel: the buyer cancels; the unused fee is credited and claimed");
+  const cancelReceipt = await sendAs(buyer.address, J.jobMandates, encodeFunctionData({ abi: C.jobMandatesAbi, functionName: "cancelMandate", args: [mandateId] }));
+  const refund = parseEventLogs({ abi: C.jobMandatesAbi, eventName: "MandateCancelled", logs: cancelReceipt.logs })[0].args.refund;
+  check("refund credited", (await M.readMandateClaimable(client, buyer.address)) === refund && refund > 0n);
+  await sendAs(buyer.address, J.jobMandates, encodeFunctionData({ abi: C.jobMandatesAbi, functionName: "claim", args: [USDC] }));
+  check("claimed", (await M.readMandateClaimable(client, buyer.address)) === 0n);
+  const cancelled = (await M.readBuyerMandates(client, buyer.address)).find((v) => v.mandateId === mandateId);
+  check("readBuyerMandates: Cancelled", cancelled?.status === "Cancelled");
+
+  const token = await readAgentToken(client, AGENT_ID);
+  const events = await readMandateEvents(client, mandateId, receipt.blockNumber, { asset: TOKENS.USDC, seller: SELLER, tokenSymbol: token?.symbol });
+  for (const e of events) console.log(`  [${e.kind}] ${e.text}`);
+  check(
+    "timeline: created, run, run, collected, cancelled",
+    events.map((e) => e.kind).join(",") === "mandate-created,mandate-run,mandate-run,fee-collected,mandate-cancelled",
+  );
+  console.log("\nMandate flow OK on the Sepolia fork.");
 }
 
 main().catch((e: unknown) => {

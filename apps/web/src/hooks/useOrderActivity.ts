@@ -15,8 +15,11 @@ import { buyerOrdersKey, claimableKey, useOrderActivity } from "./useBuyerOrders
 /** JobHook.PriceOffAverage(uint160,uint160): the revenue buy was front-run; settle again in a later block. */
 const PRICE_OFF_AVERAGE = "19090119";
 
-/** Plain message for a failed settle: a front-run makes JobHook refuse the fee buy for a block or two. */
-export function settleError(e: unknown): Error {
+/**
+ * Plain message for a failed settle (or mandate fee collect): a front-run makes JobHook refuse the
+ * fee buy for a block or two.
+ */
+export function settleError(e: unknown, what = "settling"): Error {
   const parts: string[] = [];
   for (let c: unknown = e; c && parts.length < 8; c = (c as { cause?: unknown }).cause) {
     const err = c as { message?: string; details?: string; data?: unknown };
@@ -24,7 +27,7 @@ export function settleError(e: unknown): Error {
   }
   const text = parts.join(" ").toLowerCase();
   if (text.includes(PRICE_OFF_AVERAGE) || text.includes("priceoffaverage")) {
-    return new Error("The agent token's price moved (someone traded just before the fee buy), so JobHook paused settling. Try again in a minute.");
+    return new Error(`The agent token's price moved (someone traded just before the fee buy), so JobHook paused ${what}. Try again in a minute.`);
   }
   return e instanceof Error ? e : new Error(String(e));
 }
@@ -60,7 +63,10 @@ export type ExecutorState = { registry: Address; name: string | null; live: bool
  * The order's executor: its ENS name (`<buyer label>.<seller>` when the token matches) and
  * whether it's still live. Revoked (unregistered) or expired names make every fill revert.
  */
-export function useExecutorState(maybeOrder: OrderView | undefined, buyerLabel: string | undefined) {
+export function useExecutorState(
+  maybeOrder: (Pick<OrderView, "orderId" | "agentId" | "executor" | "executorTokenId" | "seller">) | undefined,
+  buyerLabel: string | undefined,
+) {
   const publicClient = usePublicClient({ chainId: chain.id });
   return useQuery({
     queryKey: ["executor-state", maybeOrder?.orderId, buyerLabel],
