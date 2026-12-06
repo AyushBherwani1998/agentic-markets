@@ -6,9 +6,9 @@ import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useBuyerMandates } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders } from "@/hooks/useBuyerOrders";
 import { formatAmount } from "@/lib/bazaar";
-import { BUDDY_GROUPS, buddyGroup, focusOrder, timeLeft, type BuddyGroup } from "@/lib/jobhook/buddy";
-import { focusMandate, mandatesBySeller, type MandateView } from "@/lib/jobhook/mandates";
-import { groupBySeller, type OrderView } from "@/lib/jobhook/orders";
+import { BUDDY_GROUPS, buddyRows, focusOrder, timeLeft, type BuddyGroup } from "@/lib/jobhook/buddy";
+import { focusMandate, type MandateView } from "@/lib/jobhook/mandates";
+import type { OrderView } from "@/lib/jobhook/orders";
 import type { BuyerSmartAccount } from "@/lib/smart-account";
 import { useDesktopWindows } from "./windows";
 
@@ -100,7 +100,9 @@ function treeSummary(items: TreeItem[]): string {
 
 /**
  * The agents this buyer hired, as an IM buddy list: grouped into Working for you,
- * Fee on hold and Finished, each with a status dot. Clicking one opens its window.
+ * Fee on hold and Finished, each with a status dot. An agent shows in every group it has
+ * orders or mandates in (working on one order, a settled one under Finished), each row
+ * covering only that group's items. Clicking one opens its window.
  * An agent with more than one live order or mandate gets a [+]/[−] box that shows
  * them as a tree (like Device Manager); clicking one opens it in the agent's window.
  */
@@ -140,20 +142,13 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
     );
   }
 
-  const byOrders = new Map(groupBySeller(orders.data).map((g) => [g.seller.toLowerCase(), g]));
-  const byMandates = mandatesBySeller(mandateList);
-  const names = new Map<string, string>();
-  for (const o of orders.data) names.set(o.seller.toLowerCase(), o.seller);
-  for (const m of mandateList) names.set(m.seller.toLowerCase(), m.seller);
-  const buddies = [...names.entries()].map(([key, seller]) => {
-    const list = byOrders.get(key)?.orders ?? [];
-    const ms = byMandates.get(key) ?? [];
+  const buddies = buddyRows(orders.data, mandateList).map(({ seller, group, orders: list, mandates: ms }) => {
     const top = focusOrder(list);
     const mandate = focusMandate(ms);
     // An active mandate leads unless an order is open; with no orders, the mandate always does.
     const showMandate = Boolean(mandate && (!top || (mandate.status === "Active" && top.status !== "Open")));
     const items = liveItems(list, ms);
-    return { seller, list, ms, items, group: buddyGroup(list, ms), top, mandate, showMandate, agentId: (top?.agentId ?? mandate?.agentId)! };
+    return { seller, list, ms, items, group, top, mandate, showMandate, agentId: (top?.agentId ?? mandate?.agentId)! };
   });
 
   return (
@@ -179,7 +174,7 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
                   const tree = b.items.length > 1;
                   const treeOpen = tree && !folded[b.seller];
                   return (
-                    <li key={b.seller}>
+                    <li key={`${b.seller}|${g.id}`}>
                       <div className="flex items-stretch">
                         {tree ? (
                           <button

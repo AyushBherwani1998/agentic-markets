@@ -1,5 +1,6 @@
-// Agent List as an IM buddy list: each hired agent sits in one group, decided by
-// its orders and mandates with this buyer.
+// Agent List as an IM buddy list. Each order and mandate belongs to one group (working,
+// fee on hold, finished); an agent shows once in every group it has something in, so
+// finished work stays visible while the agent is also working on something else.
 
 import type { MandateView } from "./mandates.ts";
 import type { OrderView } from "./orders.ts";
@@ -19,13 +20,50 @@ export function buddyGroup(orders: OrderView[], mandates: MandateView[] = []): B
   return "done";
 }
 
-/** The order the buddy line and the Chat tab show: open first, then on hold, then the newest. */
+/** The group one order belongs to. */
+export function orderGroup(o: OrderView): BuddyGroup {
+  if (o.status === "Open") return "working";
+  if (o.status === "Filled" || o.status === "Disputed") return "hold";
+  return "done";
+}
+
+/** The group one mandate belongs to. */
+export function mandateGroup(m: MandateView): BuddyGroup {
+  return m.status === "Active" ? "working" : "done";
+}
+
+/**
+ * The order the buddy line and the Chat tab show: open first, then on hold, then the best
+ * finished outcome (settled, refunded, then the newest expired or cancelled one).
+ */
 export function focusOrder(orders: OrderView[]): OrderView | undefined {
   return (
     orders.find((o) => o.status === "Open") ??
     orders.find((o) => o.status === "Filled" || o.status === "Disputed") ??
+    orders.find((o) => o.status === "Settled") ??
+    orders.find((o) => o.status === "Refunded") ??
     orders[0]
   );
+}
+
+/**
+ * One Agent List row per (agent, group): the agent's orders and mandates in that group. An
+ * agent with an open order and a settled one shows under Working for you and under Finished.
+ */
+export function buddyRows<O extends OrderView, M extends MandateView>(
+  orders: O[],
+  mandates: M[],
+): { seller: string; group: BuddyGroup; orders: O[]; mandates: M[] }[] {
+  const rows = new Map<string, { seller: string; group: BuddyGroup; orders: O[]; mandates: M[] }>();
+  const row = (seller: string, group: BuddyGroup) => {
+    const key = `${seller.toLowerCase()}|${group}`;
+    let r = rows.get(key);
+    if (!r) rows.set(key, (r = { seller, group, orders: [], mandates: [] }));
+    return r;
+  };
+  for (const o of orders) row(o.seller, orderGroup(o)).orders.push(o);
+  for (const m of mandates) row(m.seller, mandateGroup(m)).mandates.push(m);
+  return [...rows.values()];
 }
 
 /** "2h 40m left", "5 min left", "passed". */
