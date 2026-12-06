@@ -11,6 +11,7 @@ import {
   parseDeadline,
   parseHealth,
   parseIntent,
+  displayDescription,
   rankAgents,
   SELLER_PROTOCOL_VERSION,
   type BazaarAgent,
@@ -221,6 +222,10 @@ describe("agents", () => {
     assert.deepEqual(rankAgents("dca", [agent("a.eth")]), []);
   });
 
+  it("rankAgents: browsing (null) has no best match", () => {
+    assert.ok(rankAgents(null, [agent("a.eth"), agent("b.eth")]).every((r) => !r.best));
+  });
+
   it("rankAgents: filters by the intent's service; null lists every active agent", () => {
     const agents = [agent("swapper.eth"), agent("yielder.eth", { services: ["yield"] }), agent("both.eth", { services: ["swap", "yield"] })];
     assert.deepEqual(rankAgents("yield", agents).map((r) => r.name), ["both.eth", "yielder.eth"]);
@@ -241,5 +246,15 @@ describe("seller protocol", () => {
     const src = readFileSync(new URL("../../../../packages/seller-sdk/src/agent/server.ts", import.meta.url), "utf8");
     const sdk = /export const SELLER_PROTOCOL_VERSION = "([^"]+)"/.exec(src)?.[1];
     assert.equal(sdk, SELLER_PROTOCOL_VERSION);
+  });
+});
+
+describe("tiles", () => {
+  it("displayDescription drops a leading 'Name:' that repeats the agent's name", () => {
+    assert.equal(displayDescription("fairfill.eth", "FairFill: smart limit orders on Uniswap v4."), "Smart limit orders on Uniswap v4.");
+    assert.equal(displayDescription("trader-agent.eth", "Trader Agent: best execution"), "Best execution");
+    assert.equal(displayDescription("fairfill.eth", "Note: something else"), "Note: something else");
+    assert.equal(displayDescription("fairfill.eth", "Fills at 10:30 daily"), "Fills at 10:30 daily");
+    assert.equal(displayDescription("fairfill.eth", undefined), undefined);
   });
 });

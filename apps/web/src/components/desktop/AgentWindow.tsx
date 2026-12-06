@@ -8,6 +8,8 @@ import { Button } from "@/components/retro/Button";
 import { PixelIcon, type PixelIconName } from "@/components/retro/PixelIcon";
 import { AgentAvatar } from "@/components/retro/AgentAvatar";
 import { useAgentToken } from "@/hooks/useAgentToken";
+import { useTokenHistory } from "@/hooks/useTokenHistory";
+import { TokenPriceChart } from "@/components/bazaar/TokenPriceChart";
 import { useBuyerMandates, useMandateActions, useMandateClaimable, useMandateTimeline } from "@/hooks/useBuyerMandates";
 import { useBuyerOrders, useClaimable } from "@/hooks/useBuyerOrders";
 import { useExecutorState, useOrderActions, useOrderTimeline } from "@/hooks/useOrderActivity";
@@ -16,7 +18,7 @@ import { formatAmount, formatUsdc } from "@/lib/bazaar";
 import { chain, ensAppName, etherscanAddress, etherscanTx, shortAddress } from "@/lib/chain";
 import type { TimelineItem } from "@/lib/jobhook/activity";
 import { IDENTITY_REGISTRY, readAgentProfile } from "@/lib/jobhook/agent-profile";
-import { formatTokens, formatUsd } from "@/lib/jobhook/agent-token";
+import { formatTokens, formatUsd, type AgentTokenView } from "@/lib/jobhook/agent-token";
 import { focusOrder, PROGRESS, progressIndex, timeLeft } from "@/lib/jobhook/buddy";
 import { earnedFee, focusMandate, nextRunAt, type MandateView } from "@/lib/jobhook/mandates";
 import type { OrderView } from "@/lib/jobhook/orders";
@@ -1203,6 +1205,7 @@ function AgentTokenSection({ agentId }: { agentId: bigint }) {
             <Big value={formatTokens(t.tokensBurned)} label="tokens burned" />
             <Big value={BigInt(t.penaltyUsdc) ? formatUsdc(t.penaltyUsdc) : "none"} label={`penalties · ${t.penaltySwaps}`} />
           </div>
+          <TokenHistory token={t} />
           <Grid
             rows={[
               ["Token", t.token],
@@ -1223,6 +1226,15 @@ function AgentTokenSection({ agentId }: { agentId: bigint }) {
       )}
     </div>
   );
+}
+
+/** The token's price chart (launch, trades, revenue buys, penalty sales), from its pool's events. */
+function TokenHistory({ token }: { token: AgentTokenView }) {
+  const history = useTokenHistory(token);
+  if (history.isPending) return <p className="m-0 text-sm text-ink-soft">Reading the pool&apos;s price history…</p>;
+  if (history.isError) return <p className="m-0 text-sm">Couldn&apos;t read the price history: {(history.error as Error).message}</p>;
+  if (!history.data.length) return null;
+  return <TokenPriceChart points={history.data} symbol={token.symbol} />;
 }
 
 function Big({ value, label }: { value: string; label: string }) {
