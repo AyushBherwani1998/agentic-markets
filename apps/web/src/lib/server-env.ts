@@ -15,6 +15,15 @@ export function getServerEnv() {
     sellerAgentUrls: process.env.SELLER_AGENT_URLS?.trim() || undefined,
     // API keys for the agents' POST routes: "name.eth=<key>,…" (server only).
     sellerAgentKeys: process.env.SELLER_AGENT_KEYS?.trim() || undefined,
+    // Vercel AI Gateway, for the Bazaar search fallback. Optional on Vercel, where
+    // the project's OIDC token is used instead (locally: `vercel env pull`).
+    aiGatewayApiKey: process.env.AI_GATEWAY_API_KEY?.trim() || undefined,
+    // Or an OpenAI key, to call OpenAI directly (e.g. testing locally without Vercel).
+    // Used only when AI_GATEWAY_API_KEY is not set.
+    openaiApiKey: process.env.OPENAI_API_KEY?.trim() || undefined,
+    // Gateway model id (provider/model) for the Bazaar search fallback.
+    bazaarIntentModel:
+      process.env.BAZAAR_INTENT_MODEL?.trim() || "openai/gpt-5.4-nano",
     // Postgres for agent logs. The Vercel Marketplace Neon integration sets
     // DATABASE_URL (and POSTGRES_URL).
     databaseUrl:

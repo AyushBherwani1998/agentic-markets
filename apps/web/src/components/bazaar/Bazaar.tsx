@@ -1,5 +1,6 @@
 "use client";
 
+import { usePrivy } from "@privy-io/react-auth";
 import { useQuery } from "@tanstack/react-query";
 import { useId, useState, type FormEvent } from "react";
 import { Button } from "@/components/retro/Button";
@@ -24,6 +25,7 @@ import {
   type Ranked,
 } from "@/lib/bazaar";
 import { etherscanAddress } from "@/lib/chain";
+import { needsRewrite } from "@/lib/intent-rewrite";
 import { formatTokens, formatUsd } from "@/lib/jobhook/agent-token";
 
 
@@ -73,6 +75,31 @@ function useAgentStatuses() {
 }
 
 /**
+ * The search fallback: a model rewrites a request the parser couldn't read ("yeild on
+ * one hundred dollars") in the parser's own form, and the parser reads that instead.
+ * Null when there's nothing to rewrite or the model couldn't; the strict reading stands.
+ */
+function useIntentRewrite(query: string | null) {
+  const { getAccessToken } = usePrivy();
+  return useQuery({
+    queryKey: ["bazaar-intent", query],
+    enabled: query !== null,
+    queryFn: async (): Promise<string | null> => {
+      const accessToken = await getAccessToken();
+      const res = await fetch("/api/bazaar/intent", {
+        method: "POST",
+        headers: { "content-type": "application/json", ...(accessToken ? { authorization: `Bearer ${accessToken}` } : {}) },
+        body: JSON.stringify({ query }),
+      });
+      if (!res.ok) return null;
+      return ((await res.json()) as { rewrite: string | null }).rewrite;
+    },
+    staleTime: Infinity,
+    retry: false,
+  });
+}
+
+/**
  * The Bazaar: a search-engine style window. Type what you want done, see the
  * order it becomes, and get the seller agents that can take it.
  */
@@ -98,11 +125,17 @@ export function Bazaar({ className = "" }: { className?: string }) {
   }
 
   const browsing = submitted === BROWSE;
+  const parsed = submitted && !browsing ? parseIntent(submitted) : null;
+  const rewrite = useIntentRewrite(parsed && needsRewrite(parsed) ? submitted : null);
+  // The rewrite is used only when it reads as a complete order; otherwise the strict reading
+  // (with what's missing) stands.
+  const rewritten = rewrite.data ? parseIntent(rewrite.data) : null;
+  const readAs = rewritten?.draft ? rewrite.data! : null;
   const intent: Intent | null = browsing
     ? { service: "limit-order", summary: "Every agent listed on JobMarket", missing: [] }
-    : submitted
-      ? parseIntent(submitted)
-      : null;
+    : readAs && rewritten
+      ? rewritten
+      : parsed;
   const results = intent ? rankAgents(browsing ? null : intent.service, statuses.data ?? []) : [];
   const serviceWord = browsing ? "jobs" : intent?.service === "yield" ? "yield jobs" : "swaps";
   const address = submitted
@@ -205,7 +238,9 @@ export function Bazaar({ className = "" }: { className?: string }) {
             </form>
 
             {/* Browsing lists every agent: there's no request to read back. */}
-            {intent && !browsing ? <Understood intent={intent} browsing={browsing} /> : null}
+            {intent && !browsing ? (
+              <Understood intent={intent} browsing={browsing} readAs={readAs} reading={rewrite.isFetching} />
+            ) : null}
 
             {intent && isSupported(intent.service) ? (
               <>
@@ -261,11 +296,35 @@ export function Bazaar({ className = "" }: { className?: string }) {
 }
 
 /** How the request was read: the draft order, what's missing, or why it can't be an order yet. */
-function Understood({ intent, browsing }: { intent: Intent; browsing: boolean }) {
+function Understood({
+  intent,
+  browsing,
+  readAs,
+  reading,
+}: {
+  intent: Intent;
+  browsing: boolean;
+  /** The fallback's rewrite of the request, when that's what the order was read from. */
+  readAs: string | null;
+  /** The fallback is still reading the request. */
+  reading: boolean;
+}) {
   const reason = UNSUPPORTED[intent.service];
   const d = intent.draft;
+  if (reading) {
+    return (
+      <div className="border-2 border-[#b8892a] bg-[#fff8dc] px-3 py-2 text-base" aria-live="polite">
+        Reading your request…
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-2 border-2 border-[#b8892a] bg-[#fff8dc] px-3 py-2 text-base">
+      {readAs ? (
+        <p className="m-0 text-sm leading-5 text-ink">
+          Read as &ldquo;{readAs}&rdquo;. Check the order below before you hire.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <strong className="text-[#6b4c0e]">We understood:</strong>
         <span className="border-2 border-[#1d1d1d] bg-amber px-2 text-sm font-bold">{SERVICE_LABEL[intent.service]}</span>
