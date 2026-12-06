@@ -10,4 +10,4 @@ Design work for the JobHook retro desktop UI.
 
 Canvas pages: Desktop, Onboarding, VT323 font test, App v2 (proposal), Less info: XP-style hire, Profile options, Agent List: agents + orders, Hire: setting up progress.
 
-Working notes and decisions: [`../HANDOFF.md`](../HANDOFF.md).
+How designs are made, what each canvas page became, and the design decisions: [`../docs/ui-design-handoff.md`](../docs/ui-design-handoff.md).
