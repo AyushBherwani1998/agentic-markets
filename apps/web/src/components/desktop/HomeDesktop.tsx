@@ -6,7 +6,7 @@ import { Bazaar } from "@/components/bazaar/Bazaar";
 import { AgentWindow } from "@/components/desktop/AgentWindow";
 import { HiredAgents } from "@/components/desktop/HiredAgents";
 import { HireBalloon, HireRunners, HireTray, useVisibleJob } from "@/components/desktop/HireJobs";
-import { DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
+import { BAZAAR_ID, DesktopWindowsProvider, useDesktopWindows } from "@/components/desktop/windows";
 import { ErrorBoundary } from "@/components/retro/ErrorBoundary";
 import { useBuyerOrders } from "@/hooks/useBuyerOrders";
 import { useEnsAvatar, useSetEnsAvatar } from "@/hooks/useEnsAvatar";
@@ -148,13 +148,24 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
   const { note, dismiss } = useOrderNotes(smartAccount);
   const job = useVisibleJob();
   const buyerLabel = name.split(".")[0];
+  // The window actually in front: the topmost of the Bazaar and the agent windows that aren't minimized.
+  const topId =
+    [...desk.stack].reverse().find((id) => id === BAZAAR_ID || desk.windows.some((w) => w.id === id && !w.minimized)) ?? BAZAAR_ID;
 
   return (
     <div className="relative flex min-h-dvh w-full flex-col overflow-hidden bg-[#3a8ee6] text-ink">
       <Wallpaper />
 
       <div className="relative flex flex-1 flex-col gap-4 p-3 pb-16 md:h-dvh md:flex-row md:items-stretch md:p-4 md:pb-16">
-        <Bazaar className="order-first w-full flex-1 md:order-none md:min-w-0" />
+        {/* Stacks with the agent windows: in front when it was clicked last. */}
+        <div
+          className="relative order-first flex w-full flex-1 md:order-none md:min-w-0"
+          style={{ zIndex: 30 + desk.stack.indexOf(BAZAAR_ID) }}
+          onMouseDownCapture={() => desk.focus(BAZAAR_ID)}
+          onFocusCapture={() => desk.focus(BAZAAR_ID)}
+        >
+          <Bazaar className="w-full min-w-0 flex-1" />
+        </div>
         <Window
           title="Agent List"
           titleId={listTitleId}
@@ -326,21 +337,26 @@ function Desktop({ name, verified, onLogOff, smartAccount }: DesktopProps) {
           <PixelIcon name="logo" size={20} />
           JobHook
         </button>
-        <span className="hidden h-8 min-w-[140px] items-center border-2 border-[#0b3fb5] bg-[#3d7bf0] px-3 text-base text-white sm:flex">
-          Agent List
-        </span>
-        <span className="hidden h-8 min-w-[180px] items-center border-2 border-[#0b3fb5] bg-[#1e4fbf] px-3 text-base text-white sm:flex">
+        <button
+          type="button"
+          aria-pressed={topId === BAZAAR_ID}
+          title="Bring the Bazaar to the front"
+          onClick={() => desk.raise(BAZAAR_ID)}
+          className={`rt-press hidden h-8 min-w-[180px] items-center border-2 border-[#0b3fb5] px-3 text-base text-white sm:flex ${
+            topId === BAZAAR_ID ? "bg-[#1e4fbf] shadow-[inset_2px_2px_0_rgba(0,0,0,.35)]" : "bg-[#3d7bf0]"
+          }`}
+        >
           Bazaar · find an agent
-        </span>
+        </button>
         {desk.windows.map((w) => {
-          const front = !w.minimized && desk.stack.at(-1) === w.id;
+          const front = topId === w.id;
           return (
             <button
               key={w.id}
               type="button"
               aria-pressed={front}
-              title={w.minimized ? `Restore ${w.seller}` : front ? `Minimize ${w.seller}` : `Bring ${w.seller} to the front`}
-              onClick={() => desk.toggle(w.id)}
+              title={w.minimized ? `Restore ${w.seller}` : `Bring ${w.seller} to the front`}
+              onClick={() => desk.raise(w.id)}
               className={`rt-press flex h-8 max-w-[180px] min-w-0 items-center gap-2 border-2 border-[#0b3fb5] px-2 text-base text-white ${
                 front ? "bg-[#1e4fbf] shadow-[inset_2px_2px_0_rgba(0,0,0,.35)]" : "bg-[#3d7bf0]"
               }`}

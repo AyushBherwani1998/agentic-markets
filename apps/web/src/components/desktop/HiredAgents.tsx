@@ -125,9 +125,9 @@ export function HiredAgents({ smartAccount }: { smartAccount?: BuyerSmartAccount
                       onClick={() =>
                         b.showMandate
                           ? openAgent(b.seller, b.agentId, { tab: "mandates", mandateId: b.mandate!.mandateId })
-                          : openAgent(b.seller, b.agentId, { tab: "chat", orderId: b.top!.orderId })
+                          : openAgent(b.seller, b.agentId, { tab: "orders", orderId: b.top!.orderId })
                       }
-                      title={`Open ${b.seller}`}
+                      title={b.showMandate ? `Open ${b.seller}'s mandates` : `Open ${b.seller}'s orders`}
                       className="rt-press flex min-h-[52px] w-full items-center gap-2.5 px-2.5 py-1.5 text-left text-ink hover:bg-[#dbe6fb]"
                     >
                       <span className="relative shrink-0">
