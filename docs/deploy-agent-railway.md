@@ -49,7 +49,7 @@ cast call 0xf633e7FC17e2bbE0D0965D18ec1821dcB754a3d3 "isAvailable(string)(bool)"
 
 Preview first (no key needed), then run it. Onboarding registers the ERC-8004 identity, commits and registers `<name>.eth` (with a 60 s wait), deploys the resolvers and executor registry, then on JobMarket v2 calls `registerSeller` (locks the bond), `AgentTokens.launch` (the seller's agent token; `--token-name`, `--token-symbol`, defaults `<name>.eth` and the uppercase label, at most 8 characters), `approve` + `addStake` (the token stake) and `listService` (a flat fee per job, `--fee 0.10` USDC by default).
 
-Until the v2 defaults are filled in `packages/seller-sdk/src/addresses.ts` (after `DeployJobHook` v2 broadcasts), put the v2 addresses in `packages/seller-sdk/.env`: `JOBHOOK_MARKET` and `JOBHOOK_AGENT_TOKENS` (the JobMarket steps show as `blocked` without them).
+The v2 addresses ship as defaults in `packages/seller-sdk/src/addresses.ts` (the Sepolia deployment at block 12280453). Only set `JOBHOOK_*` in `packages/seller-sdk/.env` to point at a different deployment, and remove any left over from before v2.
 
 ```bash
 # Preview
@@ -99,12 +99,7 @@ railway variable set --service jobhook-trader --skip-deploys \
   CORS_ORIGIN=https://agentic-markets-nu.vercel.app
 ```
 
-The v2 contracts, until their defaults ship in the SDK (the agent refuses to start while one it needs is unset). The swap agent needs all three; the yield agent (`agents/yield-agent`, `RAILWAY_DOCKERFILE_PATH=agents/yield-agent/Dockerfile`) doesn't need the adapter:
-
-```bash
-railway variable set --service jobhook-trader --skip-deploys \
-  JOBHOOK_MARKET=0x… JOBHOOK_ENFORCER=0x… JOBHOOK_SWAP_ADAPTER=0x…
-```
+The v2 contract addresses ship as SDK defaults, so the agent needs no `JOBHOOK_*` variables. Remove any set before the v2 deployment (an old `JOBHOOK_MARKET` would point the agent at the wrong market). The yield agent runs from `agents/yield-agent` (`RAILWAY_DOCKERFILE_PATH=agents/yield-agent/Dockerfile`).
 
 The agent's API key, generated straight into Railway (never printed). It protects the agent's write routes (`POST /spawn`, `POST /executors/:label/order`), which spend the seller's gas:
 
