@@ -6,6 +6,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 
+import {IJobMandates} from "./interfaces/IJobMandates.sol";
 import {IJobMarket} from "./interfaces/IJobMarket.sol";
 import {IPermissionedRegistry} from "./interfaces/ens/IENSv2.sol";
 
@@ -18,43 +19,45 @@ struct Execution {
 
 /// @title JobMarketEnforcer
 /// @notice MetaMask Delegation Framework caveat enforcer that ties a buyer's delegation to a
-///         JobMarket order. It is the only caveat JobHook adds to the framework's own
-///         (Timestamp, LimitedCalls, ERC20BalanceChange) in a hire delegation.
+///         JobMarket order or a JobMandates mandate, and checks the result of every execution.
+///         It is the only caveat JobHook adds to the framework's own (Timestamp, LimitedCalls,
+///         ERC20BalanceChange, Redeemer) in a hire delegation.
 ///
-/// `beforeHook`, before the seller's calls run from the buyer's account:
-/// - the delegator recorded this delegation for an open, unexpired order (orders are keyed by
-///   delegator and delegation hash), and the order's executor is redeeming it;
-/// - the seller is active (bonded, staked, listed) and its ENS names still check out, and the
+/// **Any venue.** There is no allowlist: the seller may call any contract, with any calldata,
+/// from the buyer's account (no ETH may be sent). What protects the buyer is the result check.
+///
+/// `beforeHook`, before the seller's calls run:
+/// - the delegator recorded this delegation for an open, unexpired order or mandate (keyed by
+///   delegator and delegation hash), and its executor is redeeming it;
+/// - the seller is active (bonded, staked, listed), its ENS names still check out, and the
 ///   executor's subname is still the pinned one (the buyer's kill switch: revoke it and every
 ///   execution reverts);
-/// - every call is an approved venue call (`allowedCall[target][selector]`), or an ERC-20
-///   `approve` to an approved spender, with no ETH sent. Single calls and batches are both
-///   accepted, unlike the framework's AllowedTargets/AllowedMethods enforcers, because real jobs
-///   need an approve and an action;
 /// - it records the buyer's balances.
 ///
-/// `afterHook`: measures what the buyer spent (`tokenIn`, at most `amountIn`) and gained (the
-/// order's outcome, at least `minAmountOut`), and reports both to `JobMarket.onExecuted`, which
-/// starts the challenge window.
+/// `afterHook` measures the result:
+/// - **Order** (empty caveat terms): the buyer spent at most `amountIn` of `tokenIn` and gained at
+///   least `minAmountOut` of the outcome, then reports both to `JobMarket.onExecuted`.
+/// - **Mandate** (caveat terms `0x01`): the buyer's idle asset dropped by at most the cap, and
+///   their total value (idle asset + vault value) before and after goes to
+///   `JobMandates.onManaged`, which charges any drop to the mandate's loss budget.
 ///
-/// The owner curates the venues and vaults: an outcome check is only as good as the contracts it
-/// trusts (a fake vault could report fake value). See docs/design-v2.md.
+/// **Vault value** (the VaultValue outcome, and mandates): the value in the asset of the buyer's
+/// shares in the vaults this execution calls. Every call target that answers ERC-4626 `asset()`
+/// with the order's asset counts as a vault and is valued with `convertToAssets`; vaults the
+/// execution doesn't call can't change during it. A vault reports its own value, so a fake vault
+/// can fake a result. See docs/design-v2.md.
 contract JobMarketEnforcer is Ownable2Step {
-    bytes4 internal constant APPROVE = IERC20.approve.selector;
-    uint256 public constant MAX_VAULTS = 16;
+    /// @dev What a measured execution is, in transient storage.
+    uint256 internal constant KIND_ORDER = 1;
+    uint256 internal constant KIND_MANDATE = 2;
 
     IJobMarket public immutable MARKET;
     address public immutable DELEGATION_MANAGER;
     /// @notice ENSv2 `.eth` registry, where sellers' names live.
     IPermissionedRegistry public immutable ETH_REGISTRY;
 
-    /// @notice Calls a seller may make from the buyer's account.
-    mapping(address target => mapping(bytes4 selector => bool)) public allowedCall;
-    /// @notice Contracts the buyer's tokens may be approved to. Each must only ever pull from
-    ///         `msg.sender`, so a leftover allowance can't be used outside an execution.
-    mapping(address spender => bool) public approvedSpender;
-    /// @notice ERC-4626 vaults counted by the VaultValue outcome.
-    address[] internal _vaults;
+    /// @notice JobMandates, whose delegations carry the caveat terms `0x01`.
+    IJobMandates public mandates;
 
     /// @notice Which check failed in `beforeHook`.
     enum Check {
@@ -69,24 +72,18 @@ contract JobMarketEnforcer is Ownable2Step {
         ExecutorName
     }
 
-    event CallAllowed(address indexed target, bytes4 indexed selector, bool allowed);
-    event SpenderApproved(address indexed spender, bool approved);
-    event VaultAdded(address indexed vault);
-    event VaultRemoved(address indexed vault);
+    event MandatesSet(address indexed mandates);
 
     error ZeroAddress();
+    error AlreadySet();
     error NotDelegationManager();
+    error BadTerms();
     error CheckFailed(bytes32 orderId, Check check);
     error UnsupportedMode(bytes32 mode);
-    error CallNotAllowed(address target, bytes4 selector);
-    error SpenderNotApproved(address spender);
     error ValueNotAllowed();
     error NotMeasured();
     error SpentTooMuch(uint256 spent, uint128 amountIn);
     error ReceivedTooLittle(uint256 received, uint128 minAmountOut);
-    error TooManyVaults();
-    error VaultExists();
-    error VaultMissing();
 
     constructor(
         address owner_,
@@ -103,47 +100,12 @@ contract JobMarketEnforcer is Ownable2Step {
         ETH_REGISTRY = ethRegistry;
     }
 
-    // ---------------------------------------------------------------------------------------
-    // Venue registry (owner)
-    // ---------------------------------------------------------------------------------------
-
-    function setAllowedCall(address target, bytes4 selector, bool allowed) external onlyOwner {
-        if (target == address(0)) revert ZeroAddress();
-        allowedCall[target][selector] = allowed;
-        emit CallAllowed(target, selector, allowed);
-    }
-
-    function setApprovedSpender(address spender, bool approved) external onlyOwner {
-        if (spender == address(0)) revert ZeroAddress();
-        approvedSpender[spender] = approved;
-        emit SpenderApproved(spender, approved);
-    }
-
-    function addVault(address vault) external onlyOwner {
-        if (vault == address(0)) revert ZeroAddress();
-        if (_vaults.length >= MAX_VAULTS) revert TooManyVaults();
-        for (uint256 i; i < _vaults.length; ++i) {
-            if (_vaults[i] == vault) revert VaultExists();
-        }
-        _vaults.push(vault);
-        emit VaultAdded(vault);
-    }
-
-    function removeVault(address vault) external onlyOwner {
-        uint256 n = _vaults.length;
-        for (uint256 i; i < n; ++i) {
-            if (_vaults[i] == vault) {
-                _vaults[i] = _vaults[n - 1];
-                _vaults.pop();
-                emit VaultRemoved(vault);
-                return;
-            }
-        }
-        revert VaultMissing();
-    }
-
-    function vaults() external view returns (address[] memory) {
-        return _vaults;
+    /// @notice Sets JobMandates once. Its constructor fixes this enforcer.
+    function setMandates(IJobMandates mandates_) external onlyOwner {
+        if (address(mandates_) == address(0)) revert ZeroAddress();
+        if (address(mandates) != address(0)) revert AlreadySet();
+        mandates = mandates_;
+        emit MandatesSet(address(mandates_));
     }
 
     // ---------------------------------------------------------------------------------------
@@ -171,7 +133,7 @@ contract JobMarketEnforcer is Ownable2Step {
     ) external pure {}
 
     function beforeHook(
-        bytes calldata,
+        bytes calldata terms,
         bytes calldata,
         bytes32 mode,
         bytes calldata executionCallData,
@@ -180,8 +142,9 @@ contract JobMarketEnforcer is Ownable2Step {
         address redeemer
     ) external {
         if (msg.sender != DELEGATION_MANAGER) revert NotDelegationManager();
+        bool mandate = _isMandate(terms);
         // Keyed by the delegator: an order someone else recorded for this hash never matches.
-        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegator, delegationHash);
+        IJobMarket.ExecutionTerms memory t = _terms(mandate, delegator, delegationHash);
         if (t.orderId == bytes32(0) || t.status != IJobMarket.OrderStatus.Open) {
             revert CheckFailed(t.orderId, Check.Order);
         }
@@ -190,34 +153,47 @@ contract JobMarketEnforcer is Ownable2Step {
         if (redeemer != t.executor) revert CheckFailed(t.orderId, Check.Redeemer);
         if (!t.sellerActive) revert CheckFailed(t.orderId, Check.SellerInactive);
         _checkEns(t);
-        _checkExecutions(mode, executionCallData);
+        address[] memory targets = _targets(mode, executionCallData);
 
-        _tstore(delegationHash, 0, _balance(t.tokenIn, t.buyer));
-        _tstore(delegationHash, 1, _outcome(t));
-        _tstore(delegationHash, 2, 1);
+        uint256 idle = _balance(t.tokenIn, t.buyer);
+        _tstore(delegationHash, 0, idle);
+        if (mandate) {
+            _tstore(delegationHash, 1, idle + _vaultValue(t.tokenOut, t.buyer, targets));
+        } else {
+            _tstore(delegationHash, 1, _outcome(t, targets));
+        }
+        _tstore(delegationHash, 2, mandate ? KIND_MANDATE : KIND_ORDER);
     }
 
     function afterHook(
         bytes calldata,
         bytes calldata,
-        bytes32,
-        bytes calldata,
+        bytes32 mode,
+        bytes calldata executionCallData,
         bytes32 delegationHash,
         address delegator,
         address
     ) external {
         if (msg.sender != DELEGATION_MANAGER) revert NotDelegationManager();
-        if (_tload(delegationHash, 2) != 1) revert NotMeasured();
+        uint256 kind = _tload(delegationHash, 2);
+        if (kind == 0) revert NotMeasured();
         _tstore(delegationHash, 2, 0);
-        IJobMarket.ExecutionTerms memory t = MARKET.executionTerms(delegator, delegationHash);
+        bool mandate = kind == KIND_MANDATE;
+        IJobMarket.ExecutionTerms memory t = _terms(mandate, delegator, delegationHash);
+        address[] memory targets = _targets(mode, executionCallData);
 
-        uint256 inBefore = _tload(delegationHash, 0);
-        uint256 inAfter = _balance(t.tokenIn, t.buyer);
-        uint256 spent = inAfter >= inBefore ? 0 : inBefore - inAfter;
+        uint256 idleBefore = _tload(delegationHash, 0);
+        uint256 idleAfter = _balance(t.tokenIn, t.buyer);
+        uint256 spent = idleAfter >= idleBefore ? 0 : idleBefore - idleAfter;
         if (spent > t.amountIn) revert SpentTooMuch(spent, t.amountIn);
 
+        if (mandate) {
+            uint256 valueAfter = idleAfter + _vaultValue(t.tokenOut, t.buyer, targets);
+            mandates.onManaged(delegator, delegationHash, _tload(delegationHash, 1), valueAfter);
+            return;
+        }
         uint256 outBefore = _tload(delegationHash, 1);
-        uint256 outAfter = _outcome(t);
+        uint256 outAfter = _outcome(t, targets);
         uint256 received = outAfter > outBefore ? outAfter - outBefore : 0;
         if (received < t.minAmountOut) revert ReceivedTooLittle(received, t.minAmountOut);
 
@@ -228,53 +204,63 @@ contract JobMarketEnforcer is Ownable2Step {
     // Internals
     // ---------------------------------------------------------------------------------------
 
-    /// @dev Mode byte 0 is the ERC-7579 call type (0x00 single, 0x01 batch), byte 1 the exec
-    ///      type (0x00 default: revert on failure). Nothing else is accepted.
-    function _checkExecutions(bytes32 mode, bytes calldata data) internal view {
+    /// @dev Empty terms: a one-off JobMarket order. `0x01`: a JobMandates mandate.
+    function _isMandate(bytes calldata terms) internal view returns (bool) {
+        if (terms.length == 0) return false;
+        if (terms.length != 1 || terms[0] != 0x01 || address(mandates) == address(0)) {
+            revert BadTerms();
+        }
+        return true;
+    }
+
+    function _terms(bool mandate, address delegator, bytes32 delegationHash)
+        internal
+        view
+        returns (IJobMarket.ExecutionTerms memory)
+    {
+        return mandate
+            ? mandates.executionTerms(delegator, delegationHash)
+            : MARKET.executionTerms(delegator, delegationHash);
+    }
+
+    /// @dev The distinct call targets of the execution. Mode byte 0 is the ERC-7579 call type
+    ///      (0x00 single, 0x01 batch), byte 1 the exec type (0x00 default: revert on failure).
+    ///      Nothing else is accepted, and no call may send ETH (native ETH isn't measured unless
+    ///      it is the outcome).
+    function _targets(bytes32 mode, bytes calldata data)
+        internal
+        pure
+        returns (address[] memory targets)
+    {
         bytes1 callType = mode[0];
         if (mode[1] != 0x00 || (callType != 0x00 && callType != 0x01)) {
             revert UnsupportedMode(mode);
         }
         if (callType == 0x00) {
             // abi.encodePacked(target, value, callData)
-            _checkCall(address(bytes20(data[:20])), uint256(bytes32(data[20:52])), data[52:]);
-        } else {
-            Execution[] memory calls = abi.decode(data, (Execution[]));
-            for (uint256 i; i < calls.length; ++i) {
-                _checkCallMem(calls[i].target, calls[i].value, calls[i].callData);
+            if (uint256(bytes32(data[20:52])) != 0) revert ValueNotAllowed();
+            targets = new address[](1);
+            targets[0] = address(bytes20(data[:20]));
+            return targets;
+        }
+        Execution[] memory calls = abi.decode(data, (Execution[]));
+        targets = new address[](calls.length);
+        uint256 n;
+        for (uint256 i; i < calls.length; ++i) {
+            if (calls[i].value != 0) revert ValueNotAllowed();
+            address target = calls[i].target;
+            bool seen;
+            for (uint256 j; j < n; ++j) {
+                if (targets[j] == target) {
+                    seen = true;
+                    break;
+                }
             }
+            if (!seen) targets[n++] = target;
         }
-    }
-
-    function _checkCall(address target, uint256 value, bytes calldata callData) internal view {
-        if (value != 0) revert ValueNotAllowed();
-        bytes4 selector = callData.length >= 4 ? bytes4(callData[:4]) : bytes4(0);
-        if (selector == APPROVE && callData.length >= 36) {
-            address spender = address(uint160(uint256(bytes32(callData[4:36]))));
-            if (!approvedSpender[spender]) revert SpenderNotApproved(spender);
-            return;
+        assembly {
+            mstore(targets, n)
         }
-        if (!allowedCall[target][selector]) revert CallNotAllowed(target, selector);
-    }
-
-    function _checkCallMem(address target, uint256 value, bytes memory callData) internal view {
-        if (value != 0) revert ValueNotAllowed();
-        bytes4 selector;
-        bytes32 word;
-        if (callData.length >= 4) {
-            assembly {
-                selector := mload(add(callData, 32))
-            }
-        }
-        if (selector == APPROVE && callData.length >= 36) {
-            assembly {
-                word := mload(add(callData, 36))
-            }
-            address spender = address(uint160(uint256(word)));
-            if (!approvedSpender[spender]) revert SpenderNotApproved(spender);
-            return;
-        }
-        if (!allowedCall[target][selector]) revert CallNotAllowed(target, selector);
     }
 
     /// @dev Seller: still owns `<label>.eth` (unexpired) and still points it at the resolver and
@@ -298,15 +284,35 @@ contract JobMarketEnforcer is Ownable2Step {
         }
     }
 
-    function _outcome(IJobMarket.ExecutionTerms memory t) internal view returns (uint256 value) {
+    function _outcome(IJobMarket.ExecutionTerms memory t, address[] memory targets)
+        internal
+        view
+        returns (uint256)
+    {
         if (t.outcome == IJobMarket.Outcome.Balance) return _balance(t.tokenOut, t.buyer);
-        uint256 n = _vaults.length;
-        for (uint256 i; i < n; ++i) {
-            IERC4626 v = IERC4626(_vaults[i]);
-            if (v.asset() != t.tokenOut) continue;
-            uint256 shares = v.balanceOf(t.buyer);
+        return _vaultValue(t.tokenOut, t.buyer, targets);
+    }
+
+    /// @dev Value in `asset` of `account`'s shares in the call targets that are ERC-4626 vaults
+    ///      of `asset` (`asset()` answers it). Other targets are skipped.
+    function _vaultValue(address asset, address account, address[] memory targets)
+        internal
+        view
+        returns (uint256 value)
+    {
+        for (uint256 i; i < targets.length; ++i) {
+            if (!_isVaultOf(targets[i], asset)) continue;
+            IERC4626 v = IERC4626(targets[i]);
+            uint256 shares = v.balanceOf(account);
             if (shares != 0) value += v.convertToAssets(shares);
         }
+    }
+
+    function _isVaultOf(address target, address asset) internal view returns (bool) {
+        if (target.code.length == 0) return false;
+        (bool ok, bytes memory ret) =
+            target.staticcall(abi.encodeWithSelector(IERC4626.asset.selector));
+        return ok && ret.length == 32 && abi.decode(ret, (address)) == asset;
     }
 
     function _balance(address token, address account) internal view returns (uint256) {

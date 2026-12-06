@@ -15,6 +15,9 @@ import {JobHookRecords} from "../src/JobHookRecords.sol";
 import {JobMarket} from "../src/JobMarket.sol";
 import {JobMarketEnforcer} from "../src/JobMarketEnforcer.sol";
 import {JobSwapAdapter} from "../src/JobSwapAdapter.sol";
+import {JobMandates} from "../src/JobMandates.sol";
+import {IAgentTokens} from "../src/interfaces/IJobMarket.sol";
+import {IJobMandates} from "../src/interfaces/IJobMandates.sol";
 import {SellerVerifier} from "../src/SellerVerifier.sol";
 import {IJobMarket} from "../src/interfaces/IJobMarket.sol";
 import {IIdentityRegistry} from "../src/interfaces/IERC8004.sol";
@@ -29,8 +32,8 @@ import {JobHookSepolia} from "./base/JobHookSepolia.sol";
 /// - AgentTokens (agent token launches, revenue and penalty swaps);
 /// - JobHook, at a mined CREATE2 address carrying exactly its permission bits
 ///   (beforeInitialize | beforeSwap | afterSwap | afterSwapReturnDelta);
-/// - JobMarketEnforcer (the hire delegation's caveat), with its venue registry filled in:
-///   JobSwapAdapter swaps and the DemoVault deposits;
+/// - JobMarketEnforcer (the hire delegation's caveat; any venue, the result is checked);
+/// - JobMandates (position management over time, through the same enforcer);
 /// - JobSwapAdapter and two DemoVaults (testnet yield venues, clearly named as demos).
 ///
 /// JobHookRecords and SellerVerifier are reused from the v1 deployment (sellers' resolvers fix the
@@ -65,6 +68,7 @@ contract DeployJobHook is Script {
         JobHook hook;
         bytes32 hookSalt;
         JobMarketEnforcer enforcer;
+        JobMandates mandates;
         JobSwapAdapter adapter;
         DemoVault vaultA;
         DemoVault vaultB;
@@ -117,7 +121,10 @@ contract DeployJobHook is Script {
         d.adapter = new JobSwapAdapter(IPoolManager(poolManager));
         d.vaultA = new DemoVault(usdc, "JobHook Demo Vault A (testnet)", "jhdvA", 450, owner);
         d.vaultB = new DemoVault(usdc, "JobHook Demo Vault B (testnet)", "jhdvB", 610, owner);
-        _registerVenues(d);
+        d.mandates =
+            new JobMandates(d.market, IAgentTokens(address(d.agentTokens)), address(d.enforcer));
+        d.agentTokens.setMandates(address(d.mandates));
+        d.enforcer.setMandates(IJobMandates(address(d.mandates)));
 
         d.market.setEnforcer(address(d.enforcer));
         d.market.setAgentTokens(address(d.agentTokens));
@@ -176,19 +183,6 @@ contract DeployJobHook is Script {
         );
     }
 
-    /// @dev What a seller may do from a buyer's account: swap through the adapter (any v4
-    ///      pool) and deposit into the demo vaults, after approving either.
-    function _registerVenues(Deployed memory d) internal {
-        d.enforcer.setAllowedCall(address(d.adapter), JobSwapAdapter.swapExactIn.selector, true);
-        d.enforcer.setApprovedSpender(address(d.adapter), true);
-        DemoVault[2] memory vaults = [d.vaultA, d.vaultB];
-        for (uint256 i; i < vaults.length; ++i) {
-            d.enforcer.setAllowedCall(address(vaults[i]), vaults[i].deposit.selector, true);
-            d.enforcer.setApprovedSpender(address(vaults[i]), true);
-            d.enforcer.addVault(address(vaults[i]));
-        }
-    }
-
     function _config() internal view returns (JobMarket.Config memory) {
         return JobMarket.Config({
             minBond: uint128(vm.envOr("MIN_BOND", uint256(10e6))), // 10 USDC
@@ -229,6 +223,7 @@ contract DeployJobHook is Script {
         vm.serializeAddress(k, "JobMarket", address(d.market));
         vm.serializeAddress(k, "AgentTokens", address(d.agentTokens));
         vm.serializeAddress(k, "JobMarketEnforcer", address(d.enforcer));
+        vm.serializeAddress(k, "JobMandates", address(d.mandates));
         vm.serializeAddress(k, "JobSwapAdapter", address(d.adapter));
         vm.serializeAddress(k, "DemoVaultA", address(d.vaultA));
         vm.serializeAddress(k, "DemoVaultB", address(d.vaultB));
@@ -245,6 +240,7 @@ contract DeployJobHook is Script {
         console2.log("AgentTokens:      ", address(d.agentTokens));
         console2.log("JobHook:          ", address(d.hook));
         console2.log("JobMarketEnforcer:", address(d.enforcer));
+        console2.log("JobMandates:      ", address(d.mandates));
         console2.log("JobSwapAdapter:   ", address(d.adapter));
         console2.log("DemoVaultA:       ", address(d.vaultA));
         console2.log("DemoVaultB:       ", address(d.vaultB));

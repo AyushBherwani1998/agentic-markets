@@ -136,27 +136,29 @@ contract JobFlowTest is JobStack {
         assertEq(uint8(market.getOrder(orderId).status), uint8(IJobMarket.OrderStatus.Filled));
     }
 
-    function test_rejectsCallsOutsideTheVenueRegistry() public {
+    /// @dev No venue allowlist: any call runs, and the result check stops what would hurt the
+    ///      buyer.
+    function test_resultCheckStopsTheftOnAnyCall() public {
         (, bytes memory ctx) = _order(AMOUNT_IN, MIN_OUT);
-        // Straight transfer of the buyer's USDC to the seller.
+        // Straight transfer of the buyer's USDC to the seller: spent, nothing received.
         bytes memory steal = abi.encodePacked(
             address(usdc), uint256(0), abi.encodeCall(IERC20.transfer, (seller, AMOUNT_IN))
         );
         vm.expectRevert(
-            abi.encodeWithSelector(
-                JobMarketEnforcer.CallNotAllowed.selector, address(usdc), IERC20.transfer.selector
-            )
+            abi.encodeWithSelector(JobMarketEnforcer.ReceivedTooLittle.selector, 0, MIN_OUT)
         );
         _redeem(ctx, SINGLE, steal);
 
-        // Approving a spender that isn't registered.
-        bytes memory approveSeller = abi.encodePacked(
-            address(usdc), uint256(0), abi.encodeCall(IERC20.approve, (seller, AMOUNT_IN))
+        // Taking more than amountIn, even while delivering the outcome.
+        bytes memory overspend = abi.encodePacked(
+            address(usdc), uint256(0), abi.encodeCall(IERC20.transfer, (seller, AMOUNT_IN + 1))
         );
         vm.expectRevert(
-            abi.encodeWithSelector(JobMarketEnforcer.SpenderNotApproved.selector, seller)
+            abi.encodeWithSelector(
+                JobMarketEnforcer.SpentTooMuch.selector, AMOUNT_IN + 1, AMOUNT_IN
+            )
         );
-        _redeem(ctx, SINGLE, approveSeller);
+        _redeem(ctx, SINGLE, overspend);
 
         // Sending ETH from the buyer's account.
         bytes memory withValue = abi.encodePacked(
@@ -295,30 +297,15 @@ contract JobFlowTest is JobStack {
         enforcer.afterHook("", "", BATCH, "", bytes32(uint256(1)), address(buyer), executor);
     }
 
-    function test_venueRegistryIsOwnerOnly() public {
-        vm.startPrank(stranger);
+    function test_setMandatesIsOwnerOnlyAndOnce() public {
+        vm.prank(stranger);
         vm.expectRevert(
             abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
         );
-        enforcer.setAllowedCall(address(usdc), IERC20.transfer.selector, true);
-        vm.expectRevert(
-            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
-        );
-        enforcer.setApprovedSpender(stranger, true);
-        vm.expectRevert(
-            abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, stranger)
-        );
-        enforcer.addVault(stranger);
-        vm.stopPrank();
-
-        vm.startPrank(owner);
-        vm.expectRevert(JobMarketEnforcer.VaultExists.selector);
-        enforcer.addVault(address(vault));
-        enforcer.removeVault(address(vault));
-        assertEq(enforcer.vaults().length, 0);
-        vm.expectRevert(JobMarketEnforcer.VaultMissing.selector);
-        enforcer.removeVault(address(vault));
-        vm.stopPrank();
+        enforcer.setMandates(mandates);
+        vm.prank(owner);
+        vm.expectRevert(JobMarketEnforcer.AlreadySet.selector);
+        enforcer.setMandates(mandates);
     }
 
     // ---------------------------------------------------------------------------------------

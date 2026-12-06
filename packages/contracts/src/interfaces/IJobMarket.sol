@@ -83,7 +83,7 @@ interface IAgentTokens {
 
     /// @notice Swaps `usdcAmount` (pulled from the caller) into the agent's token through its
     ///         JobHook pool as a revenue swap. Returns the USDC actually spent; the rest is sent
-    ///         back. Market only.
+    ///         back. JobMarket or JobMandates only.
     /// @param force Past the settle grace period: buy up to a price limit instead of reverting
     ///        when the pool price is off its recent average.
     function buyback(uint256 agentId, bytes32 orderId, uint256 usdcAmount, bool force)

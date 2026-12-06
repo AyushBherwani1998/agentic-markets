@@ -18,12 +18,15 @@ import {AgentTokens} from "../../src/AgentTokens.sol";
 import {DemoVault} from "../../src/DemoVault.sol";
 import {JobHook} from "../../src/JobHook.sol";
 import {JobHookRecords} from "../../src/JobHookRecords.sol";
+import {JobMandates} from "../../src/JobMandates.sol";
 import {JobMarket} from "../../src/JobMarket.sol";
 import {JobMarketEnforcer, Execution} from "../../src/JobMarketEnforcer.sol";
 import {JobSwapAdapter} from "../../src/JobSwapAdapter.sol";
 import {SellerVerifier} from "../../src/SellerVerifier.sol";
 import {Caveat, Delegation, IDelegationManager} from "../../src/interfaces/IDelegationManager.sol";
-import {IJobMarket} from "../../src/interfaces/IJobMarket.sol";
+import {IAgentTokens, IJobMarket} from "../../src/interfaces/IJobMarket.sol";
+import {IJobMandates} from "../../src/interfaces/IJobMandates.sol";
+import {IERC4626} from "@openzeppelin/contracts/interfaces/IERC4626.sol";
 import {IIdentityRegistry} from "../../src/interfaces/IERC8004.sol";
 import {
     Grant,
@@ -90,6 +93,8 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
     AgentTokens internal agentTokens;
     JobHook internal hook;
     JobMarketEnforcer internal enforcer;
+    JobMandates internal mandates;
+    DemoVault internal vaultB;
     JobSwapAdapter internal adapter;
     DemoVault internal vault;
     IERC20 internal agentToken;
@@ -181,6 +186,78 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         _redeem(ctx, _swapCalls(AMOUNT_IN));
     }
 
+    /// @dev One delegation, redeemed three times through the real DelegationManager (no
+    ///      LimitedCalls caveat): deposit, rebalance to a better vault, partial withdraw. The
+    ///      real ERC20BalanceChange caveat caps each run's USDC outflow; the streamed fee then
+    ///      buys the agent token.
+    function test_fork_mandateManagesThePositionOverTime() public {
+        vm.prank(seller);
+        mandates.listMandates(2.4e6); // 2.40 USDC a day
+        Caveat[] memory c = new Caveat[](4);
+        c[0] = Caveat(address(enforcer), hex"01", "");
+        c[1] = Caveat(
+            JobHookSepolia.ERC20_BALANCE_CHANGE_ENFORCER,
+            abi.encodePacked(true, address(USDC), buyer, uint256(AMOUNT_IN)),
+            ""
+        );
+        c[2] = Caveat(
+            JobHookSepolia.TIMESTAMP_ENFORCER,
+            abi.encodePacked(uint128(0), uint128(block.timestamp + 1 days)),
+            ""
+        );
+        c[3] = Caveat(JobHookSepolia.REDEEMER_ENFORCER, abi.encodePacked(executor), "");
+        (bytes memory ctx, bytes32 h) = _sign(c);
+        vm.startPrank(buyer);
+        USDC.approve(address(mandates), 2.4e6);
+        bytes32 id = mandates.createMandate(
+            JobMandates.CreateMandateParams({
+                agentId: agentId,
+                executor: executor,
+                executorTokenId: executorTokenId,
+                asset: address(USDC),
+                cap: AMOUNT_IN,
+                maxLoss: 0.01e6,
+                ends: uint64(block.timestamp + 1 days),
+                minInterval: 60,
+                delegationHash: h,
+                maxFee: 2.4e6
+            })
+        );
+        vm.stopPrank();
+
+        _redeem(ctx, _depositCalls(vault, AMOUNT_IN));
+        vm.warp(block.timestamp + 60);
+        uint256 shares = vault.balanceOf(buyer);
+        uint256 assets = vault.previewRedeem(shares);
+        Execution[] memory r = new Execution[](3);
+        r[0] = Execution(address(vault), 0, abi.encodeCall(IERC4626.redeem, (shares, buyer, buyer)));
+        r[1] =
+            Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(vaultB), assets)));
+        r[2] = Execution(address(vaultB), 0, abi.encodeCall(IERC4626.deposit, (assets, buyer)));
+        _redeem(ctx, abi.encode(r));
+        vm.warp(block.timestamp + 60);
+        Execution[] memory w = new Execution[](1);
+        w[0] =
+            Execution(address(vaultB), 0, abi.encodeCall(IERC4626.withdraw, (10e6, buyer, buyer)));
+        _redeem(ctx, abi.encode(w));
+
+        JobMandates.Mandate memory m = mandates.getMandate(id);
+        assertEq(m.runs, 3);
+        assertEq(vault.balanceOf(buyer), 0);
+        assertApproxEqAbs(vaultB.convertToAssets(vaultB.balanceOf(buyer)), AMOUNT_IN - 10e6, 2);
+
+        // A run over the per-run cap is stopped by the framework's own balance caveat.
+        vm.warp(block.timestamp + 60);
+        vm.expectRevert();
+        _redeem(ctx, _depositCalls(vault, AMOUNT_IN + 1));
+
+        vm.warp(block.timestamp + 6 hours);
+        mandates.collect(id);
+        (uint128 revenueUsdc,,, uint64 revenueSwaps,) = hook.stats(agentId);
+        assertGt(revenueUsdc, 0);
+        assertEq(revenueSwaps, 1);
+    }
+
     // ---------------------------------------------------------------------------------------
     // Setup
     // ---------------------------------------------------------------------------------------
@@ -247,16 +324,15 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         );
         adapter = new JobSwapAdapter(POOL_MANAGER);
         vault = new DemoVault(USDC, "Demo Vault", "dv", 500, owner);
+        vaultB = new DemoVault(USDC, "Demo Vault B", "dvB", 900, owner);
+        mandates = new JobMandates(market, IAgentTokens(address(agentTokens)), address(enforcer));
+        agentTokens.setMandates(address(mandates));
 
         vm.startPrank(owner);
         market.setEnforcer(address(enforcer));
         market.setAgentTokens(address(agentTokens));
         records.setMarket(address(market));
-        enforcer.setAllowedCall(address(adapter), JobSwapAdapter.swapExactIn.selector, true);
-        enforcer.setApprovedSpender(address(adapter), true);
-        enforcer.setAllowedCall(address(vault), vault.deposit.selector, true);
-        enforcer.setApprovedSpender(address(vault), true);
-        enforcer.addVault(address(vault));
+        enforcer.setMandates(IJobMandates(address(mandates)));
         vm.stopPrank();
     }
 
@@ -441,21 +517,8 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         internal
         returns (bytes32 orderId, bytes memory ctx)
     {
-        Delegation memory d = Delegation({
-            delegate: executor,
-            delegator: buyer,
-            authority: DM.ROOT_AUTHORITY(),
-            caveats: caveats,
-            salt: ++salt,
-            signature: ""
-        });
-        bytes32 h = DM.getDelegationHash(d);
-        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", DM.getDomainHash(), h));
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(buyerSignerKey, digest);
-        d.signature = abi.encodePacked(r, s, v);
-        Delegation[] memory chain = new Delegation[](1);
-        chain[0] = d;
-        ctx = abi.encode(chain);
+        bytes32 h;
+        (ctx, h) = _sign(caveats);
 
         JobMarket.CreateOrderParams memory p = JobMarket.CreateOrderParams({
             agentId: agentId,
@@ -474,6 +537,32 @@ contract JobFlowForkTest is Test, JobHookEnsSetup {
         USDC.approve(address(market), FEE);
         orderId = market.createOrder(p);
         vm.stopPrank();
+    }
+
+    /// @dev Signs a root delegation buyer → executor with `caveats`.
+    function _sign(Caveat[] memory caveats) internal returns (bytes memory ctx, bytes32 h) {
+        Delegation memory d = Delegation({
+            delegate: executor,
+            delegator: buyer,
+            authority: DM.ROOT_AUTHORITY(),
+            caveats: caveats,
+            salt: ++salt,
+            signature: ""
+        });
+        h = DM.getDelegationHash(d);
+        bytes32 digest = keccak256(abi.encodePacked("\x19\x01", DM.getDomainHash(), h));
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(buyerSignerKey, digest);
+        d.signature = abi.encodePacked(r, s, v);
+        Delegation[] memory chain = new Delegation[](1);
+        chain[0] = d;
+        ctx = abi.encode(chain);
+    }
+
+    function _depositCalls(IERC4626 v, uint256 amount) internal view returns (bytes memory) {
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(address(USDC), 0, abi.encodeCall(IERC20.approve, (address(v), amount)));
+        calls[1] = Execution(address(v), 0, abi.encodeCall(IERC4626.deposit, (amount, buyer)));
+        return abi.encode(calls);
     }
 
     function _swapCalls(uint128 amountIn) internal view returns (bytes memory) {

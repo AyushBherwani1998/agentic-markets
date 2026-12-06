@@ -146,7 +146,8 @@ contract MockSmartAccount {
 }
 
 /// @dev DelegationManager stand-in with the parts JobMarketEnforcer relies on: the caller is the
-///      leaf's delegate, nothing is disabled, each delegation redeems once (like LimitedCalls(1)),
+///      leaf's delegate, nothing is disabled, a hire delegation redeems once (like the
+///      LimitedCalls(1) caveat it carries; a mandate's, whose caveat terms are 0x01, redeems again),
 ///      and every caveat's `beforeHook` runs before the execution and `afterHook` after it, with
 ///      the delegation hash, root delegator and redeemer. The root delegator's account runs the
 ///      execution. The framework's own enforcers are covered by the Sepolia fork test.
@@ -159,6 +160,14 @@ contract MockDelegationManager {
     error NotDelegate();
     error Disabled();
     error AlreadyUsed();
+
+    function _isMandate(Delegation memory d) internal pure returns (bool) {
+        for (uint256 i; i < d.caveats.length; ++i) {
+            bytes memory t = d.caveats[i].terms;
+            if (t.length == 1 && t[0] == 0x01) return true;
+        }
+        return false;
+    }
 
     function disable(bytes32 h) external {
         disabledDelegations[h] = true;
@@ -187,8 +196,10 @@ contract MockDelegationManager {
         if (d.delegate != msg.sender) revert NotDelegate();
         bytes32 h = this.getDelegationHash(d);
         if (disabledDelegations[h]) revert Disabled();
-        if (used[h]) revert AlreadyUsed();
-        used[h] = true;
+        if (!_isMandate(d)) {
+            if (used[h]) revert AlreadyUsed();
+            used[h] = true;
+        }
 
         for (uint256 i; i < d.caveats.length; ++i) {
             IMockEnforcer(d.caveats[i].enforcer)

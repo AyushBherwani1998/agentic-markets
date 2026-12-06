@@ -87,9 +87,12 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
     address internal immutable DEPLOYER;
 
     IHooks public hook;
+    /// @notice JobMandates, which buys back streamed mandate fees like the market does.
+    address public mandates;
     mapping(uint256 agentId => Agent) internal _agents;
 
     event HookSet(address indexed hook);
+    event MandatesSet(address indexed mandates);
     event AgentLaunched(
         uint256 indexed agentId,
         address indexed token,
@@ -151,6 +154,15 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
         emit HookSet(address(hook_));
     }
 
+    /// @notice Sets JobMandates once (it is deployed after this contract).
+    function setMandates(address mandates_) external {
+        if (msg.sender != DEPLOYER) revert NotDeployer();
+        if (mandates_ == address(0)) revert ZeroAddress();
+        if (mandates != address(0)) revert AlreadySet();
+        mandates = mandates_;
+        emit MandatesSet(mandates_);
+    }
+
     // ---------------------------------------------------------------------------------------
     // Launch
     // ---------------------------------------------------------------------------------------
@@ -210,7 +222,9 @@ contract AgentTokens is IAgentTokens, IUnlockCallback, ReentrancyGuard {
         nonReentrant
         returns (uint256 spent)
     {
-        if (msg.sender != MARKET) revert NotMarket();
+        if (msg.sender != MARKET && (msg.sender != mandates || mandates == address(0))) {
+            revert NotMarket();
+        }
         Agent storage a = _launched(agentId);
         PoolKey memory key = _key(a);
         bool zeroForOne = !a.tokenIs0; // sell USDC for the token

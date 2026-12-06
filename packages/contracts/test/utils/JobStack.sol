@@ -15,12 +15,14 @@ import {AgentTokens} from "../../src/AgentTokens.sol";
 import {DemoVault} from "../../src/DemoVault.sol";
 import {JobHook} from "../../src/JobHook.sol";
 import {JobHookRecords} from "../../src/JobHookRecords.sol";
+import {JobMandates} from "../../src/JobMandates.sol";
 import {JobMarket} from "../../src/JobMarket.sol";
 import {JobMarketEnforcer, Execution} from "../../src/JobMarketEnforcer.sol";
 import {JobSwapAdapter} from "../../src/JobSwapAdapter.sol";
 import {SellerVerifier} from "../../src/SellerVerifier.sol";
 import {Caveat, Delegation} from "../../src/interfaces/IDelegationManager.sol";
-import {IJobMarket} from "../../src/interfaces/IJobMarket.sol";
+import {IAgentTokens, IJobMarket} from "../../src/interfaces/IJobMarket.sol";
+import {IJobMandates} from "../../src/interfaces/IJobMandates.sol";
 import {IIdentityRegistry} from "../../src/interfaces/IERC8004.sol";
 import {
     IPermissionedRegistry,
@@ -90,6 +92,7 @@ abstract contract JobStack is Test {
     SellerVerifier internal verifier;
     JobMarket internal market;
     JobMarketEnforcer internal enforcer;
+    JobMandates internal mandates;
     AgentTokens internal agentTokens;
     JobHook internal hook;
     JobSwapAdapter internal adapter;
@@ -153,6 +156,8 @@ abstract contract JobStack is Test {
             address(dm),
             IPermissionedRegistry(address(ethRegistry))
         );
+        mandates = new JobMandates(market, IAgentTokens(address(agentTokens)), address(enforcer));
+        agentTokens.setMandates(address(mandates));
         adapter = new JobSwapAdapter(manager);
         vault = new DemoVault(IERC20(address(usdc)), "Demo Vault A", "dvA", 600, owner);
 
@@ -160,11 +165,7 @@ abstract contract JobStack is Test {
         market.setEnforcer(address(enforcer));
         market.setAgentTokens(address(agentTokens));
         records.setMarket(address(market));
-        enforcer.setAllowedCall(address(adapter), JobSwapAdapter.swapExactIn.selector, true);
-        enforcer.setApprovedSpender(address(adapter), true);
-        enforcer.setAllowedCall(address(vault), vault.deposit.selector, true);
-        enforcer.setApprovedSpender(address(vault), true);
-        enforcer.addVault(address(vault));
+        enforcer.setMandates(IJobMandates(address(mandates)));
         vm.stopPrank();
 
         jobKey = _jobPoolKey();
